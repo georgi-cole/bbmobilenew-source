@@ -36,6 +36,7 @@ const CreatePlayer = lazy(() => import('./screens/CreatePlayer/CreatePlayer'))
 const GameOver = lazy(() => import('./screens/GameOver/GameOver'))
 const SelfEvicted = lazy(() => import('./screens/SelfEvicted/SelfEvicted'))
 const Rules = lazy(() => import('./screens/Rules/Rules'))
+const PracticeDay = lazy(() => import('./screens/PracticeDay/PracticeDay'))
 const VoxPopuliRules = lazy(() => import('./screens/Rules/VoxPopuliRules'))
 const PublicMeter = lazy(() => import('./screens/PublicMeter/PublicMeter'))
 const AdvertisingPrivacy = lazy(() => import('./services/ads/AdvertisingPrivacy'))
@@ -223,6 +224,7 @@ export const router = createHashRouter([
       { path: 'game-over', element: load(<GameOver />) },
       { path: 'self-evicted', element: load(<SelfEvicted />) },
       { path: 'rules', element: load(<Rules />) },
+      { path: 'how-to-play/tutorial', element: load(<PracticeDay />) },
       { path: 'vox-populi-rules', element: load(<VoxPopuliRules />) },
       { path: 'public-meter', element: load(<PublicMeter />) },
       { path: 'player-privacy', element: load(<AdvertisingPrivacy />) },
