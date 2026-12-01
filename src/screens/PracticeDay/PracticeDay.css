@@ -13,32 +13,6 @@
   pointer-events: none;
 }
 
-.practice-day-exit {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  min-height: 24px;
-  padding: 0 7px;
-  border: 1px solid #9c743c;
-  border-radius: 999px;
-  color: #ffe0a6;
-  background: #382412;
-  font: inherit;
-  font-size: 0.65rem;
-  font-weight: 750;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.practice-day-exit:hover {
-  background: #51351b;
-}
-
-.practice-day-exit:focus-visible {
-  outline: 2px solid #ffd98c;
-  outline-offset: -2px;
-}
-
 [data-practice-spotlight='action']:not(.dock-hit-area--play),
 .game-control-dock:has(.dock-hit-area--play[data-practice-spotlight])
   .game-control-dock__play-face {

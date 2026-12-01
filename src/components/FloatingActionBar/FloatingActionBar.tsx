@@ -8,6 +8,7 @@ import {
   type SocialOpportunity,
 } from '../../social/socialOpportunity'
 import { hasPresentationEventClaim } from '../../broadcasting/fauxTvPresentation'
+import { exitPracticeDay, isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import {
   endFinaleReunionDebugPreview,
@@ -995,6 +996,10 @@ export default function FloatingActionBar({
   )
 
   const handleReturnHome = useCallback(() => {
+    if (isPracticeDayRuntime) {
+      exitPracticeDay()
+      return
+    }
     if (isSurvivorRunTerminal(reduxStore.getState().game)) {
       void handleExitEndedSurvivor().catch((cause: unknown) => {
         showSurvivorBlockedMessage(cause instanceof Error ? cause.message : 'Please try again.')
@@ -1312,7 +1317,7 @@ export default function FloatingActionBar({
           !tribunalDecisionPending
             ? {
                 ...socialOpportunity,
-                flash: incomingBlockedMessage === null,
+                flash: !isPracticeDayRuntime && incomingBlockedMessage === null,
                 onClick: () => handleSocialOpportunityClick(socialOpportunity),
               }
             : undefined
@@ -1338,7 +1343,7 @@ export default function FloatingActionBar({
           weekendSocialSpotlightKey !== null &&
           completedWeekendSocialSpotlightKey !== weekendSocialSpotlightKey
         }
-        chatFlash={!socialModulesUnavailable && isFlashing}
+        chatFlash={!isPracticeDayRuntime && !socialModulesUnavailable && isFlashing}
         incomingRequestsBadgeCount={
           !incomingSocialModuleUnavailable && incomingBadgeCount > 0
             ? incomingBadgeCount
@@ -1347,13 +1352,13 @@ export default function FloatingActionBar({
         publicMeterBadgeCount={
           game.publicModeEnabled === true && publicRequestCount > 0 ? publicRequestCount : undefined
         }
-        primaryPulse={primaryPulse && !tribunalDecisionPending}
+        primaryPulse={!isPracticeDayRuntime && primaryPulse && !tribunalDecisionPending}
         confessionalBadgeCount={
           !isSurvivorMode && confessionalAlertCount > 0 ? confessionalAlertCount : undefined
         }
-        confessionalFlash={isConfessionalFlashing}
+        confessionalFlash={!isPracticeDayRuntime && isConfessionalFlashing}
         confessionalFlashTick={confessionalFlashTick}
-        confessionalPersistentFlash={confessionalPersistentFlash}
+        confessionalPersistentFlash={!isPracticeDayRuntime && confessionalPersistentFlash}
         confessionalSpecialStream={weekendTribunalStreamAvailable}
         confessionalIconRef={confessionalIconRef}
         socialIconRef={socialIconRef}

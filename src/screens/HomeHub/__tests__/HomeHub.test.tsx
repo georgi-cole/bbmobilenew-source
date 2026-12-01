@@ -248,9 +248,7 @@ describe('HomeHub', () => {
     expect(screen.getByRole('navigation', { name: 'How to play menu' })).toBeInTheDocument()
     expect(tutorial).toHaveAttribute('data-has-icon', 'true')
     fireEvent.click(tutorial)
-    expect(mockNavigate).toHaveBeenCalledWith('/how-to-play/tutorial', {
-      state: { fromHelpMenu: true },
-    })
+    expect(mockNavigate).toHaveBeenCalledWith('/how-to-play/tutorial')
     fireEvent.click(screen.getByRole('button', { name: 'Read the rules' }))
     expect(mockNavigate).toHaveBeenCalledWith('/rules')
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))

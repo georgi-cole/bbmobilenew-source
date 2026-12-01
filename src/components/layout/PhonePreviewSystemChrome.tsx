@@ -70,10 +70,9 @@ function BatteryIcon() {
   )
 }
 
-export default function PhonePreviewSystemChrome() {
+export default function PhonePreviewSystemChrome({ immersive }: { immersive: boolean }) {
   const location = useLocation()
   const platform = getPreviewPlatform(location.search)
-  const immersive = location.pathname === '/game'
 
   useEffect(() => {
     if (!platform) return undefined

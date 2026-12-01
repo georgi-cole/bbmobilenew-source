@@ -23,6 +23,7 @@ export const hubLessons: Partial<Record<Phase, PracticeLesson>> = {
     title: 'Day 1 in the Hub',
     copy: 'Watch the TV for announcements and use Play to advance. Hold a portrait for a quick look at a Hubmate. In this practice day, you get to try both Classic powers.',
     target: PLAY,
+    tip: 'Tap Home to leave the tutorial.',
   },
   loh_comp_announcement: {
     title: 'Play for the lead',

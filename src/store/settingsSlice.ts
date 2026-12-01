@@ -272,6 +272,7 @@ export function loadSettings(): SettingsState {
   if (isPracticeDayRuntime) {
     return {
       ...DEFAULT_SETTINGS,
+      audio: { ...DEFAULT_SETTINGS.audio, musicOn: false },
       gameUX: {
         ...DEFAULT_SETTINGS.gameUX,
         castSize: 16,

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, useReducedMotion } from 'framer-motion';
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime';
 
 const SPOTLIGHT_TOTAL_DURATION_MS = 4400;
 const SPOTLIGHT_REDUCED_DURATION_MS = 2800;
@@ -63,9 +64,10 @@ export default function ConfessionalSpotlightOverlay({
     prefersReducedMotion ? SPOTLIGHT_REDUCED_DURATION_MS : SPOTLIGHT_TOTAL_DURATION_MS
   );
   const [targetRect, setTargetRect] = useState<SpotlightRect | null>(null);
+  const showSpotlight = active && !isPracticeDayRuntime;
 
   useLayoutEffect(() => {
-    if (!active) return;
+    if (!showSpotlight) return;
 
     let animationFrameId = 0;
 
@@ -110,7 +112,7 @@ export default function ConfessionalSpotlightOverlay({
       window.visualViewport?.removeEventListener('scroll', updateTargetRect);
       resizeObserver?.disconnect();
     };
-  }, [active, targetRef]);
+  }, [showSpotlight, targetRef]);
 
   useEffect(() => {
     if (!active) return;
@@ -144,7 +146,7 @@ export default function ConfessionalSpotlightOverlay({
     };
   }, [targetRect]);
 
-  if (!active || overlayMetrics === null || typeof document === 'undefined') {
+  if (!showSpotlight || overlayMetrics === null || typeof document === 'undefined') {
     return null;
   }
 

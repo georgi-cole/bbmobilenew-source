@@ -16,7 +16,7 @@ import HomeHub from './screens/HomeHub/HomeHub'
 import NotFound from './screens/NotFound/NotFound'
 import { Suspense, type ReactNode } from 'react'
 import { lazyWithChunkRecovery } from './utils/lazyWithChunkRecovery'
-import { isPracticeDayRuntime } from './onboarding/practiceDayRuntime'
+import { isPracticeDayRuntime, PRACTICE_DAY_PATH } from './onboarding/practiceDayRuntime'
 
 const lazy = lazyWithChunkRecovery
 const includeQaTools = import.meta.env.VITE_CINEMATIC_PACK_EXTERNAL !== 'true'
@@ -226,7 +226,7 @@ const appRoutes: RouteObject[] = [
       { path: 'game-over', element: load(<GameOver />) },
       { path: 'self-evicted', element: load(<SelfEvicted />) },
       { path: 'rules', element: load(<Rules />) },
-      { path: 'how-to-play/tutorial', element: load(<PracticeDay />) },
+      { path: PRACTICE_DAY_PATH, element: load(<PracticeDay />) },
       { path: 'vox-populi-rules', element: load(<VoxPopuliRules />) },
       { path: 'public-meter', element: load(<PublicMeter />) },
       { path: 'player-privacy', element: load(<AdvertisingPrivacy />) },

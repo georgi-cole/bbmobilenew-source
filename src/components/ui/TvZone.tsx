@@ -12,8 +12,6 @@ import {
   type CSSProperties,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
-import PracticeDayExit from '../../screens/PracticeDay/PracticeDayExit'
 import type { BroadcastOverride, CupidArrowPair, Phase, Player } from '../../types'
 import { useStore } from 'react-redux'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
@@ -2081,11 +2079,6 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
               className="tv-zone__head-chip"
             />
           </li>
-          {isPracticeDayRuntime && gameState.week === 1 && (
-            <li>
-              <PracticeDayExit />
-            </li>
-          )}
           {props.audiencePreviewAction && (
             <li>
               <button

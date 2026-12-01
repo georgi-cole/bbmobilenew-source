@@ -7,7 +7,6 @@ import { setConfessionalMusicMode } from '../../store/uiSlice'
 import { preloadImages } from '../../utils/preloadImages'
 import PlayerAvatar from '../../components/PlayerAvatar/PlayerAvatar'
 import GameBackButton from '../../components/ui/GameBackButton/GameBackButton'
-import PracticeDayExit from '../PracticeDay/PracticeDayExit'
 import RequiredConfessionalDecision from './RequiredConfessionalDecision'
 import {
   getRequiredConfessionalPresentation,
@@ -182,7 +181,6 @@ export default function RequiredConfessionalSession({
             </span>
           )}
           <h1 className="diary-room__title">🚪 Confessional</h1>
-          <PracticeDayExit />
         </header>
 
         <div className="diary-room__body required-confessional__body">
