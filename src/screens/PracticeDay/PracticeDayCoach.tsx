@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router'
 import useSpotlightTarget, { findSpotlightTarget } from '../../onboarding/useSpotlightTarget'
-import { PRACTICE_DAY_EXIT } from '../../onboarding/practiceDayRuntime'
+import { exitPracticeDay } from '../../onboarding/practiceDayRuntime'
 import { selectRequiredIncomingDecision } from '../../social/incomingDecisions'
 import { selectIncomingInboxOpen, selectSocialPanelOpen } from '../../social/socialSlice'
 import { selectActiveConfessionalDecision } from '../../store/confessionalDecisionSelectors'
@@ -50,10 +50,6 @@ function findLesson(...lessons: (PracticeLesson | undefined)[]): ActiveLesson | 
     }
   }
   return null
-}
-
-function exitPracticeDay(): void {
-  window.parent.postMessage(PRACTICE_DAY_EXIT, '*')
 }
 
 export default function PracticeDayCoach() {
@@ -249,9 +245,6 @@ export default function PracticeDayCoach() {
 
   return createPortal(
     <aside className="practice-coach" aria-label="Day 1 practice guide">
-      <button type="button" className="practice-coach__exit" onClick={exitPracticeDay}>
-        Exit tutorial
-      </button>
       {inlineHost ? createPortal(lessonCard, inlineHost) : lessonCard}
     </aside>,
     document.body

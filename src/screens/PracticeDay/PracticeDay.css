@@ -13,18 +13,30 @@
   pointer-events: none;
 }
 
-.practice-coach__exit {
-  position: fixed;
-  top: max(8px, var(--app-safe-area-top, 0px));
-  right: max(8px, var(--safe-right, 0px));
-  padding: 6px 9px;
-  border: 1px solid #9a7eb4;
-  border-radius: 6px;
-  color: #f7f1ff;
-  background: #21152f;
+.practice-day-exit {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 24px;
+  padding: 0 7px;
+  border: 1px solid #9c743c;
+  border-radius: 999px;
+  color: #ffe0a6;
+  background: #382412;
   font: inherit;
-  font-size: 0.72rem;
-  pointer-events: auto;
+  font-size: 0.65rem;
+  font-weight: 750;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.practice-day-exit:hover {
+  background: #51351b;
+}
+
+.practice-day-exit:focus-visible {
+  outline: 2px solid #ffd98c;
+  outline-offset: -2px;
 }
 
 [data-practice-spotlight='action']:not(.dock-hit-area--play),
