@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useStore } from 'react-redux'
+import { isPracticeDayRuntime } from '../../../onboarding/practiceDayRuntime'
 import {
   applyF3MinigameWinner,
   applyMinigameWinner,
@@ -326,7 +327,7 @@ export function useCompetitionFlow({
       const capturedParticipants = pendingChallenge.participants
       const capturedGameKey = pendingChallenge.game.key
       const scheduledWinnerId =
-        partial && pendingChallenge.forcedWinnerId === humanPlayer?.id
+        partial && !isPracticeDayRuntime && pendingChallenge.forcedWinnerId === humanPlayer?.id
           ? undefined
           : pendingChallenge.forcedWinnerId
       // prizeType was recorded at challenge-start and is reliable even
@@ -739,7 +740,9 @@ export function useCompetitionFlow({
       const winnerNames = winnerPlayers.map((player) => player.name).join(' & ')
       const managerOverrideCopy =
         scheduledWinnerId && explicitWinnerId && scheduledWinnerId !== explicitWinnerId
-          ? ' Game Manager override.'
+          ? isPracticeDayRuntime
+            ? ' Practice power awarded for the tutorial.'
+            : ' Game Manager override.'
           : ''
       const voxLastPlaceCopy = voxLastPlace
         ? ` ${voxLastPlace.name} finishes last and is nominated.`

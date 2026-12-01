@@ -13,6 +13,7 @@ import PhonePreviewSystemChrome from './PhonePreviewSystemChrome'
 import { lazyWithChunkRecovery } from '../../utils/lazyWithChunkRecovery'
 import { IS_RELEASE_BUILD } from '../../config/buildTarget'
 import { isDebugAccessGranted } from '../../utils/debugMode'
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 import './AppShell.css'
 
 const lazy = lazyWithChunkRecovery
@@ -56,6 +57,7 @@ export default function AppShell() {
     searchParams.get('phonePreview') === 'true' || window.name.startsWith('phone-preview:')
   const debugToolsVisible =
     !IS_RELEASE_BUILD &&
+    !isPracticeDayRuntime &&
     !phonePreview &&
     ((window as Window & { __E2E__?: boolean }).__E2E__ === true ||
       isDebugAccessGranted(searchParams, window.location.hostname))

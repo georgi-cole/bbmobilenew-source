@@ -18,6 +18,7 @@ import { lazyWithChunkRecovery } from '../../utils/lazyWithChunkRecovery'
 import { getTribunalMembers } from '../../rules/tribunalPolicy'
 import { LayoutGroup, AnimatePresence } from 'framer-motion'
 import { useStore } from 'react-redux'
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import { gameScreenGameEquality } from './gameScreenGameEquality'
 import { getPresentedRosterPlayers } from '../../features/reserveEntrants/wildcardReplacement'
@@ -1176,7 +1177,7 @@ export default function GameScreen() {
   // consumes the legacy last-place marker and never shows a separate popup.
   const isFinal3Week = alivePlayers.length <= 3
   const competitionRetryInResultsEnabled = useMemo(() => {
-    if (!pendingChallenge) return false
+    if (isPracticeDayRuntime || !pendingChallenge) return false
     const prizeType = pendingChallenge.prizeType ?? (game.phase === 'pos_comp' ? 'POS' : 'LOH')
     if (prizeType !== 'LOH' && prizeType !== 'POS') return false
     // Keep the offer visible when advertising needs setup; the request itself
@@ -2224,8 +2225,11 @@ export default function GameScreen() {
             }}
             onPhaseChange={handleMinigameHostPhaseChange}
             onMusicVariantChange={handleMinigameMusicVariantChange}
-            onOpenPremiumMarketplace={(competitionReturn) =>
-              navigate('/store', { state: { competitionReturn, shelf: 'all-access' } })
+            onOpenPremiumMarketplace={
+              isPracticeDayRuntime
+                ? undefined
+                : (competitionReturn) =>
+                    navigate('/store', { state: { competitionReturn, shelf: 'all-access' } })
             }
             competitionRetry={{
               enabled: competitionRetryInResultsEnabled,

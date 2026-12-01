@@ -5,6 +5,7 @@ import { clearEvictionVoteBreakdownUnlock } from '../features/evictionVoteBreakd
 import { expandCupidIds } from '../features/twists/cupidArrow'
 import type { GameState, TvEvent } from '../types'
 import { GUEST_SAVE_REMINDER_COPY, isGuestSaveReminderEvent } from './guestSaveReminder'
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 import {
   addTvEvent,
   consumeBroadcastEvent,
@@ -164,6 +165,7 @@ function addGuestModeSaveWarning(
   const profile = after.profiles
   const canSaveRun = Boolean(profile && !profile.isGuest && profile.activeProfileId)
   if (
+    isPracticeDayRuntime ||
     actionType !== 'game/advance' ||
     before.game.phase !== 'week_start' ||
     before.game.week !== 1 ||

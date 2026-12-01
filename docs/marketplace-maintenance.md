@@ -756,3 +756,9 @@ store listings or change configured prices.
   uses the existing verified VIP pack for VIP-only artwork. The question update
   applies to the Standard ruleset. Existing prices, access and Premium Challenges
   and VIP catalog coverage continue to apply.
+
+- 2026-12-01: Reviewed the Day 1 tutorial's use of the live game screens. The
+  tutorial runs Classic with standard challenges in an isolated guest session.
+  Ads, purchases and account access are disabled in the practice session.
+  The practice vote moves directly to the tie-break or day-end flow.
+  The existing Marketplace offers, prices and season entitlements are unchanged.
