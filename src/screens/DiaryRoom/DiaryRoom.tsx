@@ -25,7 +25,6 @@ import {
   type FormEvent,
 } from 'react'
 import GameBackButton from '../../components/ui/GameBackButton/GameBackButton'
-import PracticeDayExit from '../PracticeDay/PracticeDayExit'
 import { useBlocker, useNavigate } from 'react-router'
 import { useStore } from 'react-redux'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
@@ -1718,7 +1717,6 @@ export default function DiaryRoom() {
             <GameBackButton className="diary-room__back" onClick={() => navigate(-1)} />
           )}
           <h1 className="diary-room__title">🚪 Confessional</h1>
-          <PracticeDayExit />
         </div>
 
         <div className="diary-room__body">

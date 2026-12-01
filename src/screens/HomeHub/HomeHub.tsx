@@ -50,6 +50,7 @@ import ConfirmExitModal from '../../components/ConfirmExitModal/ConfirmExitModal
 import SurvivorRulesModal from '../../components/ConfirmExitModal/SurvivorRulesModal'
 import { SoundManager } from '../../services/sound/SoundManager'
 import { beginGameplayAudioExit } from '../../services/sound/audioRouteOwnership'
+import { PRACTICE_DAY_PATH } from '../../onboarding/practiceDayRuntime'
 import { trackProductEvent } from '../../services/liveOps/productTelemetry'
 import {
   getAnalyticsGameMode,
@@ -987,8 +988,7 @@ export default function HomeHub() {
                         label: 'Day 1 tutorial',
                         icon: <HomeHubButtonIcon name="play" />,
                         variant: 'primary_large',
-                        onClick: () =>
-                          navigate('/how-to-play/tutorial', { state: { fromHelpMenu: true } }),
+                        onClick: () => navigate(PRACTICE_DAY_PATH),
                       },
                       {
                         key: 'rules',

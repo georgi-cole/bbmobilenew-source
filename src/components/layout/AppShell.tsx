@@ -13,7 +13,11 @@ import PhonePreviewSystemChrome from './PhonePreviewSystemChrome'
 import { lazyWithChunkRecovery } from '../../utils/lazyWithChunkRecovery'
 import { IS_RELEASE_BUILD } from '../../config/buildTarget'
 import { isDebugAccessGranted } from '../../utils/debugMode'
-import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
+import {
+  inheritPracticeDayDisplay,
+  isPracticeDayRuntime,
+  PRACTICE_DAY_PATH,
+} from '../../onboarding/practiceDayRuntime'
 import './AppShell.css'
 
 const lazy = lazyWithChunkRecovery
@@ -52,12 +56,14 @@ const LANDSCAPE_FRIENDLY_MINIGAMES = new Set([
  */
 export default function AppShell() {
   const location = useLocation()
+  const practiceDayOpen = location.pathname === PRACTICE_DAY_PATH
   const searchParams = new URLSearchParams(location.search)
   const phonePreview =
     searchParams.get('phonePreview') === 'true' || window.name.startsWith('phone-preview:')
   const debugToolsVisible =
     !IS_RELEASE_BUILD &&
     !isPracticeDayRuntime &&
+    !practiceDayOpen &&
     !phonePreview &&
     ((window as Window & { __E2E__?: boolean }).__E2E__ === true ||
       isDebugAccessGranted(searchParams, window.location.hostname))
@@ -78,12 +84,18 @@ export default function AppShell() {
   const pendingMinigameKey = useAppSelector((s) => s.game.pendingMinigame?.key)
   const pendingChallengeKey = useAppSelector((s) => s.challenge.pending?.game.key)
   const allowsLandscape =
-    (pendingMinigameKey != null && LANDSCAPE_FRIENDLY_MINIGAMES.has(pendingMinigameKey)) ||
-    (pendingChallengeKey != null && LANDSCAPE_FRIENDLY_MINIGAMES.has(pendingChallengeKey))
+    !practiceDayOpen &&
+    ((pendingMinigameKey != null && LANDSCAPE_FRIENDLY_MINIGAMES.has(pendingMinigameKey)) ||
+      (pendingChallengeKey != null && LANDSCAPE_FRIENDLY_MINIGAMES.has(pendingChallengeKey)))
+  const activePlay = location.pathname === '/game' || practiceDayOpen
 
   // Gameplay owns the full native display. Menus restore the phone controls;
   // measured cutout and gesture insets still protect interactive content.
-  useGameMode(location.pathname === '/game', allowsLandscape)
+  useGameMode(activePlay, allowsLandscape)
+
+  useLayoutEffect(() => {
+    if (isPracticeDayRuntime) return inheritPracticeDayDisplay()
+  }, [])
 
   // React Router keeps this persistent scroll container mounted between
   // screens. Reset it before the next screen paints so a long form (notably
@@ -159,7 +171,7 @@ export default function AppShell() {
 
   return (
     <div className={`app-shell${allowsLandscape ? ' app-shell--landscape-game' : ''}`}>
-      {remoteBroadcast && (
+      {!practiceDayOpen && remoteBroadcast && (
         <aside
           className={`app-shell__broadcast app-shell__broadcast--${remoteBroadcast.priority ?? 'normal'}`}
           role="status"
@@ -169,7 +181,10 @@ export default function AppShell() {
           <span>{remoteBroadcast.message}</span>
         </aside>
       )}
-      <main ref={mainRef} className="app-shell__main">
+      <main
+        ref={mainRef}
+        className={`app-shell__main${practiceDayOpen ? ' app-shell__main--practice' : ''}`}
+      >
         <Outlet />
       </main>
       <NavBar />
@@ -201,8 +216,8 @@ export default function AppShell() {
         </Suspense>
       )}
       {!allowsLandscape && <PortraitOrientationGuard />}
-      <SaveRecoveryNotice />
-      <PhonePreviewSystemChrome />
+      {!practiceDayOpen && <SaveRecoveryNotice />}
+      <PhonePreviewSystemChrome immersive={activePlay} />
     </div>
   )
 }

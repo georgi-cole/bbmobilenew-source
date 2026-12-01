@@ -762,3 +762,7 @@ store listings or change configured prices.
   Ads, purchases and account access are disabled in the practice session.
   The practice vote moves directly to the tie-break or day-end flow.
   The existing Marketplace offers, prices and season entitlements are unchanged.
+
+- 2026-12-02: Reviewed the tutorial's new default audio setting. It applies
+  only to Day 1 practice, whose guest session has no ads, purchases, or
+  premium unlocks.
