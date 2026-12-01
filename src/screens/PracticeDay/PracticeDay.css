@@ -1,0 +1,304 @@
+.practice-day {
+  --practice-text: #f7f1ff;
+  --practice-muted: #cbbede;
+  --practice-line: #5d4676;
+  --practice-light: #ffd98c;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-height: 100%;
+  padding: 14px clamp(12px, 4vw, 22px) max(20px, var(--safe-bottom, 0px));
+  background: radial-gradient(ellipse at 50% 0%, #312143, #130c1f 65%);
+  color: var(--practice-text);
+}
+
+.practice-day__header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.practice-day__header .game-back-button {
+  width: 44px !important;
+  height: 44px !important;
+}
+
+.practice-day h1,
+.practice-day h2,
+.practice-day p {
+  margin: 0;
+}
+
+.practice-day h1 {
+  font-size: clamp(1.25rem, 5vw, 1.65rem);
+  line-height: 1.12;
+}
+
+.practice-day__header progress {
+  display: block;
+  width: min(100%, 12rem);
+  height: 5px;
+  margin-top: 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  background: #4a355d;
+  accent-color: var(--practice-light);
+}
+
+.practice-day__header progress::-webkit-progress-bar {
+  background: #4a355d;
+}
+
+.practice-day__header progress::-webkit-progress-value {
+  background: var(--practice-light);
+}
+
+.practice-day__day,
+.practice-day__station {
+  color: var(--practice-light);
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.practice-day__tv {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: end;
+  justify-items: start;
+  gap: 4px;
+  min-height: 120px;
+  overflow: hidden;
+  padding: 12px;
+  border: 1px solid var(--practice-line);
+  border-radius: 14px;
+  background: #251435;
+}
+
+.practice-day__scenery,
+.practice-day__tv::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+}
+
+.practice-day__scenery {
+  object-fit: cover;
+  object-position: center 38%;
+}
+
+.practice-day__tv::after {
+  content: '';
+  background: linear-gradient(180deg, #180e23b0, #180e2385 28%, #180e23 96%);
+}
+
+.practice-day__station {
+  align-self: start;
+  margin-bottom: 8px;
+}
+
+.practice-day__tv strong {
+  font-size: clamp(1.06rem, 4.5vw, 1.38rem);
+  line-height: 1.15;
+}
+
+.practice-day__tv p,
+.practice-day__guide p,
+.practice-day__interaction p,
+.practice-day__log ol {
+  color: var(--practice-muted);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.practice-day__roster {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 3px;
+  margin: 0;
+  padding: 6px 0 0;
+  list-style: none;
+}
+
+.practice-day__roster li {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 0;
+  font-size: 0.72rem;
+  line-height: 1.12;
+}
+
+.practice-day__portrait {
+  display: block;
+  width: min(96%, 2.45rem);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border: 1px solid var(--practice-line);
+  border-radius: 50%;
+  background: #2b1d3d;
+}
+
+.practice-day__roster li[data-status='leader'] {
+  color: var(--practice-light);
+}
+
+.practice-day__roster li[data-status='block'] {
+  color: #ffafb7;
+}
+
+.practice-day__roster li[data-status='safe'] {
+  color: #9af4de;
+}
+
+.practice-day__roster li[data-status] .practice-day__portrait {
+  border: 2px solid currentcolor;
+}
+
+.practice-day__guide {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--practice-light);
+  border-radius: 9px;
+  background: #21152f;
+}
+
+.practice-day__guide h2 {
+  outline: none;
+  font-size: 1.1rem;
+  line-height: 1.2;
+}
+
+.practice-day__interaction,
+.practice-day__dock,
+.practice-day__finish {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--practice-line);
+  border-radius: 12px;
+  background: #1d132b;
+}
+
+.practice-day__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 6px;
+}
+
+.practice-day__choice,
+.practice-day__confirm,
+.practice-day__dock-button {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px;
+  border: 1px solid var(--practice-line);
+  border-radius: 9px;
+  background: #352349;
+  color: var(--practice-text);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.14;
+  text-align: center;
+  cursor: pointer;
+}
+
+.practice-day__choice .practice-day__portrait {
+  width: 2rem;
+}
+
+.practice-day__confirm,
+.practice-day__choice[data-lit='true'] {
+  border-color: #efc074;
+  background: #f1ca83;
+  color: #20132d;
+}
+
+.practice-day__choice[aria-pressed='true'] {
+  border-color: var(--practice-light);
+  background: #59406c;
+}
+
+.practice-day__choice:disabled,
+.practice-day__confirm:disabled,
+.practice-day__dock-button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.practice-day__confirm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--practice-muted);
+  font-size: 0.8rem;
+}
+
+.practice-day__dock {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.practice-day__dock-button {
+  min-height: 59px;
+  padding-inline: 1px;
+  font-size: clamp(0.625rem, 2.6vw, 0.75rem);
+}
+
+.practice-day__dock-button img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+.practice-day [data-spotlight='true'] {
+  border-color: var(--practice-light);
+  box-shadow:
+    0 0 0 2px #ffd98c33,
+    0 0 18px #ffcf7838;
+}
+
+.practice-day button:focus-visible,
+.practice-day summary:focus-visible {
+  outline: 2px solid #fff2c6;
+  outline-offset: -3px;
+}
+
+.practice-day__log {
+  padding: 0 12px;
+  border: 1px solid var(--practice-line);
+  border-radius: 9px;
+  background: #21152f;
+}
+
+.practice-day__log summary {
+  align-content: center;
+  min-height: 44px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.practice-day__log ol {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+
+.practice-day__finish {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}

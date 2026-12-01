@@ -114,7 +114,7 @@ function HomeHubButtonIcon({ name }: { name: HomeHubIconName }) {
 
 const HUB_BUTTONS = [
   { to: '/game', label: 'Play', icon: 'play', variant: 'primary_large' },
-  { to: '/rules', label: 'Rules', icon: 'rules', variant: 'secondary_medium' },
+  { to: '/?menu=how-to-play', label: 'How to play', icon: 'rules', variant: 'secondary_medium' },
   { to: '/profile/account', label: 'Profile', icon: 'profile', variant: 'secondary_medium' },
   { to: '/housemates', label: 'Hubmates', icon: 'housemates', variant: 'secondary_wide' },
   { to: '/store', label: 'Market', icon: 'market', variant: 'secondary_wide' },
@@ -142,7 +142,7 @@ interface HomeHubBackgroundState {
   ready: boolean
 }
 
-interface PlaySelectionButton {
+interface HubMenuButton {
   key: string
   label: string
   icon: ReactNode
@@ -157,8 +157,7 @@ interface HomeHubAssetLayerProps {
   menuVisible: boolean
   backgroundReady: boolean
   holidayTheme: ReturnType<typeof getHolidayTheme>
-  playSelectionOpen: boolean
-  playSelectionButtons: PlaySelectionButton[]
+  submenu?: { label: string; buttons: HubMenuButton[] }
   onPlay: () => void
   onOpenHousemates: () => void
   onNavigate: NavigateFunction
@@ -170,8 +169,7 @@ function HomeHubAssetLayer({
   menuVisible,
   backgroundReady,
   holidayTheme,
-  playSelectionOpen,
-  playSelectionButtons,
+  submenu,
   onPlay,
   onOpenHousemates,
   onNavigate,
@@ -199,24 +197,19 @@ function HomeHubAssetLayer({
       <div className="homehub-content home-hub">
         <div className="home-hub__hero" aria-hidden="true" />
         {menuVisible && (
-          <nav
-            className="home-hub__buttons"
-            aria-label={playSelectionOpen ? 'Play menu' : 'Main menu'}
-          >
-            {playSelectionOpen ? (
-              playSelectionButtons.map(
-                ({ key, label, icon, badge, className, variant, onClick }) => (
-                  <GameButton
-                    key={key}
-                    label={label}
-                    icon={icon}
-                    badge={badge}
-                    className={className}
-                    variant={variant}
-                    onClick={onClick}
-                  />
-                )
-              )
+          <nav className="home-hub__buttons" aria-label={submenu?.label ?? 'Main menu'}>
+            {submenu ? (
+              submenu.buttons.map(({ key, label, icon, badge, className, variant, onClick }) => (
+                <GameButton
+                  key={key}
+                  label={label}
+                  icon={icon}
+                  badge={badge}
+                  className={className}
+                  variant={variant}
+                  onClick={onClick}
+                />
+              ))
             ) : (
               <>
                 {HUB_BUTTONS.map(({ to, label, icon, variant }) => (
@@ -395,8 +388,8 @@ export default function HomeHub() {
   const [weatherPermissionBusy, setWeatherPermissionBusy] = useState(false)
   const menuVisible = splashDone && !weatherPermissionOpen
   const [preloading, setPreloading] = useState(autoStartGame)
-  const shouldRestorePlayMenu = new URLSearchParams(location.search).get('menu') === 'play'
-  const [playSelectionOpen, setPlaySelectionOpen] = useState(shouldRestorePlayMenu)
+  const requestedMenu = new URLSearchParams(location.search).get('menu')
+  const [playSelectionOpen, setPlaySelectionOpen] = useState(requestedMenu === 'play')
   const [housematesBioOpen, setHousematesBioOpen] = useState(false)
   const [newsOpen, setNewsOpen] = useState(false)
   const [survivorPrompt, setSurvivorPrompt] = useState<SurvivorPrompt>(null)
@@ -736,7 +729,7 @@ export default function HomeHub() {
     }
   }
 
-  const playSelectionButtons: PlaySelectionButton[] = []
+  const playSelectionButtons: HubMenuButton[] = []
   if (lastSnapshot) {
     playSelectionButtons.push({
       key: 'continue-last',
@@ -984,8 +977,39 @@ export default function HomeHub() {
             menuVisible={menuVisible}
             backgroundReady={backgroundLayers.ready}
             holidayTheme={playButtonHolidayTheme}
-            playSelectionOpen={playSelectionOpen}
-            playSelectionButtons={playSelectionButtons}
+            submenu={
+              requestedMenu === 'how-to-play'
+                ? {
+                    label: 'How to play menu',
+                    buttons: [
+                      {
+                        key: 'tutorial',
+                        label: 'Day 1 tutorial',
+                        icon: <HomeHubButtonIcon name="play" />,
+                        variant: 'primary_large',
+                        onClick: () =>
+                          navigate('/how-to-play/tutorial', { state: { fromHelpMenu: true } }),
+                      },
+                      {
+                        key: 'rules',
+                        label: 'Read the rules',
+                        icon: <HomeHubButtonIcon name="rules" />,
+                        variant: 'secondary_wide',
+                        onClick: () => navigate('/rules'),
+                      },
+                      {
+                        key: 'back',
+                        label: 'Back',
+                        icon: <HomeHubButtonIcon name="back" />,
+                        variant: 'secondary_medium',
+                        onClick: () => navigate('/', { replace: true }),
+                      },
+                    ],
+                  }
+                : playSelectionOpen
+                  ? { label: 'Play menu', buttons: playSelectionButtons }
+                  : undefined
+            }
             onPlay={handlePlay}
             onOpenHousemates={() => {
               SoundManager.unlockFromGesture()
