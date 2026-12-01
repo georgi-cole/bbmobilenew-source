@@ -1,9 +1,13 @@
 name: Build TestFlight and Google Play test apps
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Test distribution to build and upload
+        type: choice
+        default: both
+        options: [both, ios, android]
 
 permissions:
   contents: read
@@ -16,7 +20,7 @@ concurrency:
 jobs:
   quality:
     name: Validate the selected store source
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/testflight-')
+    if: github.ref == 'refs/heads/main' || (inputs.platform != 'android' && startsWith(github.ref, 'refs/heads/release/testflight-'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -40,7 +44,6 @@ jobs:
   cinematic-media:
     name: Publish and verify the matching cinematic download
     needs: quality
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/testflight-')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -60,9 +63,9 @@ jobs:
   upload:
     name: Build, sign, and upload iOS app
     needs: [quality, cinematic-media]
-    # Automatic main builds and explicitly selected TestFlight candidates share validation.
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/testflight-')
-    runs-on: macos-26
+    if: inputs.platform != 'android'
+    # Use the GitHub-hosted Xcode 27 image so archives use a supported iOS 27 SDK.
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
       IOS_BUILD_NUMBER: ${{ github.run_id }}.${{ github.run_attempt }}
@@ -71,6 +74,22 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.2'
+
+      - name: Verify the iOS upload SDK
+        run: |
+          xcodebuild -version
+          IOS_SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          IOS_SDK_MAJOR="${IOS_SDK_VERSION%%.*}"
+          if [[ ! "$IOS_SDK_MAJOR" =~ ^[0-9]+$ ]] || (( IOS_SDK_MAJOR < 27 )); then
+            echo "::error::Expected the iOS 27 SDK or later, got $IOS_SDK_VERSION."
+            exit 1
+          fi
+          echo "Using iOS SDK $IOS_SDK_VERSION."
 
       - name: Check Apple signing and upload credentials
         env:
@@ -151,6 +170,47 @@ jobs:
           VITE_PLAYER_SIGN_IN_ENABLED: ${{ vars.VITE_PLAYER_SIGN_IN_ENABLED }}
         run: npm run sync:ios
 
+      - name: Smoke-test iOS 27 launch
+        # A cold simulator and Release build can exceed 15 minutes on a hosted runner.
+        timeout-minutes: 25
+        run: |
+          echo 'Discovering an available iOS 27 iPhone simulator.'
+          SIMULATOR_ID="$(xcrun simctl list devices available -j | node --input-type=module -e '
+            import fs from "node:fs";
+            const { devices } = JSON.parse(fs.readFileSync(0, "utf8"));
+            const phones = Object.entries(devices)
+              .filter(([runtime]) => runtime.includes(".iOS-27-"))
+              .reverse()
+              .flatMap(([, entries]) => entries.filter(({ name }) => name.startsWith("iPhone")));
+            const device = phones.find(({ name }) => name === "iPhone 15") ?? phones[0];
+            if (!device) throw new Error("An iOS 27 iPhone simulator is required");
+            console.log(device.udid);
+          ')"
+          trap 'xcrun simctl shutdown "$SIMULATOR_ID" >/dev/null 2>&1 || true' EXIT
+          echo "Booting simulator $SIMULATOR_ID."
+          xcrun simctl boot "$SIMULATOR_ID" || xcrun simctl bootstatus "$SIMULATOR_ID"
+          echo 'Compiling the release app for the simulator.'
+          LAUNCH_DERIVED_DATA="$RUNNER_TEMP/launch-smoke"
+          xcodebuild -quiet build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -derivedDataPath "$LAUNCH_DERIVED_DATA" \
+            CODE_SIGNING_ALLOWED=NO
+          xcrun simctl bootstatus "$SIMULATOR_ID" -b
+          xcrun simctl install "$SIMULATOR_ID" "$LAUNCH_DERIVED_DATA/Build/Products/Release-iphonesimulator/App.app"
+          echo 'Launching the release app and checking that it stays running.'
+          LAUNCH="$(xcrun simctl launch "$SIMULATOR_ID" com.georgicole.thebigeye)"
+          APP_PID="${LAUNCH##*: }"
+          sleep 12
+          if [[ ! "$APP_PID" =~ ^[1-9][0-9]*$ ]] || ! kill -0 "$APP_PID" 2>/dev/null; then
+            echo "::error::The Big Eye exited during the iOS 27 launch smoke test."
+            xcrun simctl spawn "$SIMULATOR_ID" log show --last 30s --predicate 'process == "App"' | tail -60
+            exit 1
+          fi
+          echo 'The Big Eye stayed running on the iOS 27 simulator.'
+
       - name: Install Apple signing certificate and profile
         env:
           IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
@@ -229,6 +289,24 @@ jobs:
           test -n "$IPA_PATH"
           echo "IOS_IPA_PATH=$IPA_PATH" >> "$GITHUB_ENV"
 
+      - name: Verify the signed IPA targets iPhone only
+        run: |
+          python3 - "$IOS_IPA_PATH" <<'PY'
+          import plistlib
+          import re
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as ipa:
+              manifests = [name for name in ipa.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", name)]
+              if len(manifests) != 1:
+                  sys.exit("The signed IPA must contain one top-level app Info.plist.")
+              families = plistlib.loads(ipa.read(manifests[0])).get("UIDeviceFamily")
+          if families != [1]:
+              sys.exit(f"Expected signed IPA to target iPhone only, received UIDeviceFamily={families!r}.")
+          print("Verified signed IPA device family: [1] (iPhone only).")
+          PY
+
       - name: Upload the build to App Store Connect
         env:
           ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
@@ -278,7 +356,7 @@ jobs:
 
   android:
     name: Build and publish Google Play Internal Testing
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.platform != 'ios'
     needs: [quality, cinematic-media]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -331,7 +409,7 @@ jobs:
 
       - name: Configure production Android services
         env:
-          ANDROID_ADMOB_MODE: ${{ vars.ANDROID_ADMOB_MODE || 'off' }}
+          ANDROID_ADMOB_MODE: 'off'
           ANDROID_ADMOB_APP_ID: ${{ vars.ANDROID_ADMOB_APP_ID }}
           ANDROID_ADMOB_INTERSTITIAL_ID: ${{ vars.ANDROID_ADMOB_INTERSTITIAL_ID }}
           ANDROID_ADMOB_REWARDED_ID: ${{ vars.ANDROID_ADMOB_REWARDED_ID }}
@@ -345,7 +423,7 @@ jobs:
           cp .env.android.example .env.android
           cat >> .env.android <<EOF
 
-          VITE_APP_ENVIRONMENT=production
+          VITE_APP_ENVIRONMENT=qa
           VITE_BUILD_TARGET=release
           VITE_BUILD_ID=$GITHUB_SHA
           VITE_VIP_DEV_ENTITLEMENT=false
@@ -362,7 +440,7 @@ jobs:
           EOF
           npm run verify:store-env:android
 
-      - name: Build and synchronize the production Android bundle
+      - name: Build and synchronize the Android internal testing bundle
         run: npm run sync:android
 
       - name: Sign the release bundle with the existing upload key
@@ -372,6 +450,7 @@ jobs:
           ./gradlew bundleRelease --no-daemon
 
       - name: Verify the signed bundle
+        id: verify_bundle
         run: |
           jarsigner -verify android/app/build/outputs/bundle/release/app-release.aab \
             > "$RUNNER_TEMP/android-signature-verification.txt"
@@ -382,8 +461,13 @@ jobs:
             > "$RUNNER_TEMP/android-bundle-entries.txt"
           grep -qx 'BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map' \
             "$RUNNER_TEMP/android-bundle-entries.txt"
-          grep -q '^BUNDLE-METADATA/com.android.tools.build.debugsymbols/' \
-            "$RUNNER_TEMP/android-bundle-entries.txt"
+          if grep -q '^BUNDLE-METADATA/com.android.tools.build.debugsymbols/' \
+            "$RUNNER_TEMP/android-bundle-entries.txt"; then
+            echo "native_symbols_embedded=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native_symbols_embedded=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::The AAB has no embedded native debug symbols. Check whether a prebuilt native library was already stripped before Gradle received it."
+          fi
 
       - name: Save the Google Play bundle and diagnostics files
         id: android_bundle
@@ -393,6 +477,7 @@ jobs:
           path: |
             android/app/build/outputs/bundle/release/app-release.aab
             android/app/build/outputs/mapping/release/mapping.txt
+            android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -428,7 +513,12 @@ jobs:
             echo "## Signed Google Play bundle"
             echo "- Source commit: $GITHUB_SHA"
             echo "- Android version code: $ANDROID_VERSION_CODE"
-            echo "- R8 mapping and full native debug symbols are included."
+            echo "- R8 mapping is embedded in the signed Android App Bundle."
+            if [ "${{ steps.verify_bundle.outputs.native_symbols_embedded }}" = "true" ]; then
+              echo "- Native debug symbols are embedded in the signed Android App Bundle."
+            else
+              echo "- Native debug symbols are not embedded; check the build warning for pre-stripped native libraries."
+            fi
             if [ "${{ steps.play_upload.outcome }}" = "success" ]; then
               echo "- The exact version was verified on Google Play Internal Testing."
             elif [ "${{ steps.play_connection.outputs.configured }}" != "true" ]; then

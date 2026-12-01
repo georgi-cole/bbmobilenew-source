@@ -46,14 +46,21 @@ describe('classic campaign map registry integrity', () => {
     const calibration = new Set<string>(CLASSIC_CAMPAIGN_CALIBRATION_GAME_KEYS)
 
     expect([...dailyScheduled].sort()).toEqual([...approved].sort())
-    expect(approved.size).toBe(23)
-    expect([...finaleOnly]).toEqual(['finalThreeCircuit'])
+    expect(approved.size).toBe(24)
+    expect([...finaleOnly]).toEqual(['finalThreeCircuit', 'downMemoryLane'])
     expect([...finaleOnly].some((key) => calibration.has(key))).toBe(false)
     expect([...dailyScheduled].some((key) => calibration.has(key))).toBe(false)
     expect([...calibration].filter((key) => !getGame(key) || getGame(key)?.retired)).toEqual([])
-    expect([...calibration]).toContain('estimationGame')
+    expect([...calibration]).toEqual(
+      expect.arrayContaining([
+        'hangman',
+        'estimationGame',
+        'pressurePlank',
+        'minesweeps',
+        'tiltLabyrinth',
+      ])
+    )
     expect([...calibration]).not.toContain('finalThreeCircuit')
-    expect([...calibration]).toContain('downMemoryLane')
   })
   it('only maps each game to field sizes its registry entry supports', () => {
     DEFAULT_BRACKET_TEMPLATE.forEach((band) => {
@@ -82,10 +89,10 @@ describe('classic campaign map registry integrity', () => {
     const pool = (day: number, playerCount: number) =>
       getClassicCampaignPoolForContext({ day, playerCount, compType: 'LOH' })
 
-    expect(pool(12, 3)).not.toContain('boxedOut')
-    expect(pool(12, 4)).toContain('boxedOut')
+    expect(pool(7, 8)).toContain('boxedOut')
+    expect(pool(8, 7)).not.toContain('boxedOut')
+    expect(pool(7, 8)).toContain('trapAuction')
     expect(pool(8, 7)).not.toContain('trapAuction')
-    expect(pool(8, 8)).toContain('trapAuction')
     expect(pool(10, 6)).not.toContain('mysticChamber')
   })
 
@@ -99,13 +106,12 @@ describe('classic campaign map registry integrity', () => {
     ] as const) {
       for (const compType of ['LOH', 'POS'] as const) {
         const pool = getClassicCampaignPoolForContext({ day, playerCount: players, compType })
-        expect(pool).not.toContain('estimationGame')
         expect(pool.every((key) => !calibration.has(key))).toBe(true)
       }
     }
   })
 
-  it('preserves the Circuit qualifiers and uses retained map games in Final 3 Part 3', () => {
+  it('uses Circuit for the qualifiers and Down Memory Lane for the final duel', () => {
     const part1 = DEFAULT_BRACKET_TEMPLATE.find((band) => band.phases?.includes('final3_comp1'))
     const part2 = DEFAULT_BRACKET_TEMPLATE.find((band) => band.phases?.includes('final3_comp2'))
     const part3 = DEFAULT_BRACKET_TEMPLATE.find((band) =>
@@ -113,7 +119,7 @@ describe('classic campaign map registry integrity', () => {
     )
     expect(part1?.loh).toEqual(['finalThreeCircuit'])
     expect(part2?.loh).toEqual(['finalThreeCircuit'])
-    expect(part3?.loh).toEqual(['quickTapSeasons', 'snake', 'capitalization'])
+    expect(part3?.loh).toEqual(['downMemoryLane'])
   })
 })
 
@@ -151,8 +157,15 @@ describe('getClassicCampaignPoolForContext', () => {
       compType: 'LOH',
       phase: 'loh_comp',
     })
-    expect(day1).toEqual(['holdWall'])
+    expect(day1).toEqual(['majorityRules', 'percentagePanic'])
+    expect(getClassicCampaignPoolForContext({ day: 1, playerCount: 16, compType: 'POS' })).toEqual([
+      'quickTap',
+    ])
     expect(day2).toContain('holdWall')
+    expect(day2).toContain('riskWheelAbyss')
+    expect(
+      getClassicCampaignPoolForContext({ day: 2, playerCount: 16, compType: 'POS' })
+    ).toContain('riskWheelAbyss')
     expect(day2.every((key) => approved.has(key))).toBe(true)
   })
 
@@ -161,9 +174,9 @@ describe('getClassicCampaignPoolForContext', () => {
       phase: 'final3_comp1_minigame' | 'final3_comp2_minigame' | 'final3_comp3_minigame'
     ) => getClassicCampaignPoolForContext({ day: 14, playerCount: 3, compType: 'LOH', phase })
 
-    expect(resolve('final3_comp1_minigame')).toEqual(['quickTap', 'timingBar', 'cardClash'])
-    expect(resolve('final3_comp2_minigame')).toEqual(['timingBar', 'holdWall', 'cardClash'])
-    expect(resolve('final3_comp3_minigame')).toEqual(['quickTapSeasons', 'snake', 'capitalization'])
+    expect(resolve('final3_comp1_minigame')).toEqual(['finalThreeCircuit'])
+    expect(resolve('final3_comp2_minigame')).toEqual(['finalThreeCircuit'])
+    expect(resolve('final3_comp3_minigame')).toEqual(['downMemoryLane'])
   })
 
   it('is mode-agnostic for Classic, Vox Populi and Cupid finale scheduling', () => {
@@ -176,7 +189,7 @@ describe('getClassicCampaignPoolForContext', () => {
         compType: 'LOH',
         phase: 'final3_comp1_minigame',
       })
-    ).toEqual(['quickTap', 'timingBar', 'cardClash'])
+    ).toEqual(['finalThreeCircuit'])
     expect(
       getClassicCampaignPoolForContext({
         day: 14,
@@ -184,7 +197,7 @@ describe('getClassicCampaignPoolForContext', () => {
         compType: 'LOH',
         phase: 'final3_comp2_minigame',
       })
-    ).toEqual(['timingBar', 'holdWall', 'cardClash'])
+    ).toEqual(['finalThreeCircuit'])
     expect(
       getClassicCampaignPoolForContext({
         day: 14,
@@ -192,6 +205,6 @@ describe('getClassicCampaignPoolForContext', () => {
         compType: 'LOH',
         phase: 'final3_comp3_minigame',
       })
-    ).toEqual(['quickTapSeasons', 'snake', 'capitalization'])
+    ).toEqual(['downMemoryLane'])
   })
 })

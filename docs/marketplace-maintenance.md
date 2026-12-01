@@ -44,6 +44,49 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-11-28: Reviewed the Faux TV Social and Incoming prompts for Standard
+  and VIP/Reality. The prompts open existing moves and replies under their
+  current eligibility rules and retire a Safety or nomination prompt once
+  the player contacts the holder. Product access and benefits are unchanged.
+
+- 2026-11-27: Reviewed the Incoming response requirement and phase-specific Social
+  opportunities for Standard, VIP/Reality, Classic, Cupid's Arrow, Vox Populi, and
+  Surveyeval. A Hubmate's accepted private campaign promise can influence their
+  house vote within the existing Reality action. The catalog's Social benefits,
+  access rules, and mode descriptions still match the game.
+
+- 2026-11-27: Restored the approved Risk Wheel: Abyss Standard and VIP
+  Cinematic presentations. Register the cinematic version under Premium
+  Challenges and VIP, using the existing presentation upgrade flow. Both
+  versions use the same scoring, handoffs, playoffs, and contest eligibility.
+  Stop the wheel sound when a spin completes or the app enters the background.
+
+- 2026-11-27: Reviewed the addition of Risk Wheel: Abyss to the standard
+  competition registry. Standard, Premium Challenges, and VIP use the shared
+  Abyss rules and artwork. The existing premium Risk Wheel presentation and
+  the entitlements listed in the Marketplace catalog continue to apply.
+
+- 2026-11-27: Reviewed the wider POS pool in Classic, Cupid, and Vox Populi.
+  Approved daily games retain their roster requirements and story unlocks.
+  Standard uses the base versions, and Premium Challenges and VIP continue to
+  unlock all premium versions under the existing catalog and prices.
+
+- 2026-11-27: Reviewed the restored campaign rotation in Classic, Cupid, and
+  Vox Populi. The premiere uses Majority Rules or Percentage Panic for LOH,
+  with Quick Tap Race for POS. Later competitions use the original cast-size
+  priorities, eligibility, and season history for the approved competition games.
+  Games marked for calibration stay outside the automatic campaign map. The
+  marketplace catalog continues to reflect the released products and entitlements.
+
+- 2026-11-27: Reviewed save recovery in the shared competition host for Standard,
+  Premium Challenges, and VIP. Retry save reopens local writes and repeats the
+  original checkpoint for the same attempt. The marketplace catalog still
+  describes the current products, access, and competition rules.
+
+- 2026-11-25: Reviewed the mobile Vox Populi handbook, including the day
+  overview, practice vote and Final 4 ballot explanation. The existing rules,
+  expansion access, price and marketplace description remain accurate.
+
 - 2026-11-22: Reviewed The Last Light and Rock, Paper, Scissors in the
   Minigame Lab and season competition rotation. Both games are available
   in Standard play. The VIP Cinematics pack supplies their optional
@@ -693,3 +736,29 @@ store listings or change configured prices.
   champion portrait selection. Standard and VIP use the shared ceremony and
   champion coronation. The presentation update preserves existing marketplace
   products, pricing, benefits and entitlement rules.
+
+- 2026-11-27: Reviewed the Final Three Circuit qualifier routing and separate
+  portraits for Lia and Ali during Tribunal voting. The twins retain their
+  shared ballot and vote tally. Marketplace benefits, prices and entitlements
+  are unchanged.
+
+- 2026-11-27: Reviewed the restoration of Down Memory Lane as the dedicated
+  third Final 3 competition in Classic, Cupid, and Vox Populi. Marketplace
+  products, benefits, and prices are unchanged.
+
+- 2026-11-27: Reviewed the usage measurement switch on the Advertising privacy
+  screen. It controls gameplay analytics. The game uses the existing rules for
+  ad breaks, rewarded ads, and purchase access. Android internal builds run with
+  ads off so verification activity stays out of live ad metrics.
+
+- 2026-11-27: Reviewed the mobile asset list and remotely published Don't Go Over
+  question bank. The asset list retains Standard and shared ceremony media and
+  uses the existing verified VIP pack for VIP-only artwork. The question update
+  applies to the Standard ruleset. Existing prices, access and Premium Challenges
+  and VIP catalog coverage continue to apply.
+
+- 2026-12-01: Reviewed the Day 1 tutorial's use of the live game screens. The
+  tutorial runs Classic with standard challenges in an isolated guest session.
+  Ads, purchases and account access are disabled in the practice session.
+  The practice vote moves directly to the tie-break or day-end flow.
+  The existing Marketplace offers, prices and season entitlements are unchanged.

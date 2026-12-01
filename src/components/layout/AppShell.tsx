@@ -6,20 +6,24 @@ import { selectFinale } from '../../store/finaleSlice'
 import { selectSettings } from '../../store/settingsSlice'
 import { selectRemoteBroadcast, selectRemoteConfig } from '../../remoteConfig/remoteConfigSlice'
 import useGameMode from '../../hooks/useGameMode'
-import { buildViewportMetaContent } from './viewportMeta'
+import { applyViewportMeta } from './viewportMeta'
 import PortraitOrientationGuard from './PortraitOrientationGuard'
 import SaveRecoveryNotice from '../SaveRecoveryNotice/SaveRecoveryNotice'
 import PhonePreviewSystemChrome from './PhonePreviewSystemChrome'
 import { lazyWithChunkRecovery } from '../../utils/lazyWithChunkRecovery'
 import { IS_RELEASE_BUILD } from '../../config/buildTarget'
 import { isDebugAccessGranted } from '../../utils/debugMode'
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 import './AppShell.css'
 
 const lazy = lazyWithChunkRecovery
 
 const THEME_PRESETS = ['midnight', 'neon', 'sunset', 'ocean', 'surveyeval']
-const DebugPanel = lazy(() => import('../DebugPanel/DebugPanel'))
-const QaManagerShortcuts = lazy(() => import('../DebugPanel/QaManagerShortcuts'))
+const includeQaTools = import.meta.env.VITE_CINEMATIC_PACK_EXTERNAL !== 'true'
+const DebugPanel = includeQaTools ? lazy(() => import('../DebugPanel/DebugPanel')) : null
+const QaManagerShortcuts = includeQaTools
+  ? lazy(() => import('../DebugPanel/QaManagerShortcuts'))
+  : null
 const FinalFaceoff = lazy(() => import('../FinalFaceoff/FinalFaceoff'))
 const SeasonFinaleOverlay = lazy(() => import('../SeasonFinale/SeasonFinaleOverlay'))
 const VoxPopuliFinaleOverlay = lazy(() => import('../VoxPopuliFinale/VoxPopuliFinaleOverlay'))
@@ -53,6 +57,7 @@ export default function AppShell() {
     searchParams.get('phonePreview') === 'true' || window.name.startsWith('phone-preview:')
   const debugToolsVisible =
     !IS_RELEASE_BUILD &&
+    !isPracticeDayRuntime &&
     !phonePreview &&
     ((window as Window & { __E2E__?: boolean }).__E2E__ === true ||
       isDebugAccessGranted(searchParams, window.location.hostname))
@@ -108,13 +113,9 @@ export default function AppShell() {
 
   // Keep viewport-fit=cover attached to every runtime viewport meta rewrite.
   useEffect(() => {
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
-    if (!meta) return undefined
-    const applyViewportMeta = () => {
-      meta.content = buildViewportMetaContent(settings.visual?.enableZoom ?? false)
-    }
-    applyViewportMeta()
-    const id = window.setTimeout(applyViewportMeta, 0)
+    const syncViewport = () => applyViewportMeta(settings.visual?.enableZoom ?? false)
+    syncViewport()
+    const id = window.setTimeout(syncViewport, 0)
     return () => window.clearTimeout(id)
   }, [settings.visual?.enableZoom])
 
@@ -172,7 +173,7 @@ export default function AppShell() {
         <Outlet />
       </main>
       <NavBar />
-      {debugToolsVisible && (
+      {debugToolsVisible && DebugPanel && QaManagerShortcuts && (
         <Suspense fallback={null}>
           <DebugPanel />
           <QaManagerShortcuts />

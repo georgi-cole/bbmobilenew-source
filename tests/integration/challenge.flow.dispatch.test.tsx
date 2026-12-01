@@ -23,7 +23,7 @@ import challengeReducer, {
 } from '../../src/store/challengeSlice'
 import profilesReducer, { type ProfilesState } from '../../src/store/profilesSlice'
 import socialReducer from '../../src/social/socialSlice'
-import settingsReducer, { DEFAULT_SETTINGS } from '../../src/store/settingsSlice'
+import settingsReducer, { DEFAULT_SETTINGS, setGameUX } from '../../src/store/settingsSlice'
 import publicOpinionReducer from '../../src/publicOpinion/publicOpinionSlice'
 import GameScreen from '../../src/screens/GameScreen/GameScreen'
 import { I18nProvider } from '../../src/i18n'
@@ -166,6 +166,71 @@ describe('challenge flow – phase transition dispatch', () => {
     const state = store.getState()
     expect(state.challenge.pending).not.toBeNull()
     expect(state.challenge.pending?.game.key).toBeTruthy()
+  })
+
+  it.each([
+    ['final3_comp1', 'competition-map', 3, 'finalThreeCircuit'],
+    ['final3_comp2', 'competition-map', 2, 'finalThreeCircuit'],
+    ['final3_comp2', 'single-game', 2, 'finalThreeCircuit'],
+    ['final3_comp3', 'competition-map', 2, 'downMemoryLane'],
+    ['final3_comp3', 'single-game', 2, 'downMemoryLane'],
+  ] as const)('launches %s from GameScreen in %s mode', (phaseKey, mode, count, expectedGame) => {
+    const players = [
+      { id: 'p1', name: 'Ari', avatar: '', status: 'active' as const, isUser: true },
+      { id: 'p2', name: 'Bo', avatar: '', status: 'active' as const },
+      { id: 'p3', name: 'Cy', avatar: '', status: 'active' as const },
+    ]
+    const participants = players.slice(0, count).map((player) => player.id)
+    const store = makeStoreWithGame({
+      week: 14,
+      phase: `${phaseKey}_minigame`,
+      players,
+      f3Part1WinnerId: phaseKey === 'final3_comp3' ? 'p1' : count === 2 ? 'p3' : null,
+      f3Part2WinnerId: phaseKey === 'final3_comp3' ? 'p2' : null,
+      minigameContext: { phaseKey, participants, seed: 144 },
+    })
+    store.dispatch(
+      setGameUX({
+        compSelection: {
+          ...DEFAULT_SETTINGS.gameUX.compSelection,
+          mode,
+          selectedGameId: 'holdWall',
+        },
+      })
+    )
+
+    renderWithStore(store)
+
+    expect(store.getState().challenge.pending).toMatchObject({
+      game: { key: expectedGame },
+      participants,
+    })
+  })
+
+  it('opens Down Memory Lane when resuming untouched Part 3 rules from an older save', () => {
+    const participants = ['p1', 'p2']
+    const store = makeStoreWithGame({
+      week: 14,
+      phase: 'final3_comp3_minigame',
+      players: [
+        { id: 'p1', name: 'Ari', avatar: '', status: 'active', isUser: true },
+        { id: 'p2', name: 'Bo', avatar: '', status: 'active' },
+        { id: 'p3', name: 'Cy', avatar: '', status: 'active' },
+      ],
+      f3Part1WinnerId: 'p1',
+      f3Part2WinnerId: 'p2',
+      minigameContext: { phaseKey: 'final3_comp3', participants, seed: 144 },
+    })
+    dispatchThunk(store, startChallenge(144, participants, { forceGameKey: 'quickTapSeasons' }))
+    expect(store.getState().challenge.pending?.game.key).toBe('quickTapSeasons')
+    store.dispatch(hydrateChallenge(store.getState().challenge))
+
+    renderWithStore(store)
+
+    expect(store.getState().challenge.pending).toMatchObject({
+      game: { key: 'downMemoryLane' },
+      participants,
+    })
   })
 
   it('does not dispatch a second challenge if one is already pending', async () => {
@@ -583,19 +648,23 @@ describe('startChallenge – compSelection modes', () => {
             ? { voxPopuli: { ...initialGame.voxPopuli, status: 'active' as const } }
             : {}),
         })
+        const playedGameKeys = ['glass_bridge_brutal']
         const candidates = getCompetitionDirectorCandidates({
           day: 8,
           playerCount: players.length,
           compType: prizeType,
-          playedGameKeys: [],
+          playedGameKeys,
         })
         expect(candidates.map(({ game }) => game.key)).toContain(gameKey)
-        for (const { game } of candidates) {
-          if (game.key === gameKey) continue
+        for (const priorKey of new Set([
+          ...playedGameKeys,
+          ...candidates.map(({ game }) => game.key),
+        ])) {
+          if (priorKey === gameKey) continue
           store.dispatch(
             recordRun({
-              id: `prior-${game.key}`,
-              gameKey: game.key,
+              id: `prior-${priorKey}`,
+              gameKey: priorKey,
               seed: 1,
               participants: [],
               rawScores: {},
