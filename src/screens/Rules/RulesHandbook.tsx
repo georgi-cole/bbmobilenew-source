@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import GameBackButton from '../../components/ui/GameBackButton/GameBackButton'
+import PracticeDayExit from '../PracticeDay/PracticeDayExit'
 import './Rules.css'
 
 export type RulesChapter = {
@@ -44,6 +45,7 @@ export default function RulesHandbook({ title, segments }: RulesHandbookProps) {
           <p className="rules-broadcast__brand">The Big Eye</p>
           <h1 id="rules-broadcast-title">{title}</h1>
         </div>
+        <PracticeDayExit />
       </header>
 
       <nav className="rules-broadcast__channels" aria-label="Browse the guide">

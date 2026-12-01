@@ -91,6 +91,7 @@ import { rankPressurePlankResults } from '../components/PressurePlank/pressurePl
 import HOUSEGUESTS, { getById } from '../data/houseguests'
 import { loadActiveProfile, archiveKeyForActiveProfile, loadProfilesState } from './profilesSlice'
 import { loadSettings } from './settingsSlice'
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 import { getConfiguredCastSize, DEFAULT_ROSTER_SIZE } from './settingsHelpers'
 import { hasCachedStoreAccess } from '../vip/vipStorage'
 import { hasEffectiveStoreEntitlement } from '../vip/effectiveEntitlements'
@@ -815,12 +816,14 @@ export function createInitialGameState(options?: {
     (archive) => archive.twinShockConsumed === true
   )
   const twinShockConsumed =
+    isPracticeDayRuntime ||
     options?.twinShockConsumed === true ||
     priorTwinShockConsumed ||
     activeBellaProgress?.twinShockConsumedEver === true
   const season = nextSeasonNumber(seasonArchives)
   const expansionDebugAccess = import.meta.env.DEV || canAccessSpecialSettings()
-  const forceClassicLocal = import.meta.env.DEV && import.meta.env.VITE_FORCE_CLASSIC === 'true'
+  const forceClassicLocal =
+    isPracticeDayRuntime || (import.meta.env.DEV && import.meta.env.VITE_FORCE_CLASSIC === 'true')
   const cupidScheduleOptions = {
     season,
     seasonArchives,
@@ -860,7 +863,7 @@ export function createInitialGameState(options?: {
     seasonArchives,
     season,
     seed,
-    allowBella: !cupidArrowIsScheduled && !voxPopuliIsScheduled,
+    allowBella: !isPracticeDayRuntime && !cupidArrowIsScheduled && !voxPopuliIsScheduled,
     bellaProgress: activeBellaProgress,
   })
   const publicModeEnabled = resolvePublicModeRuntimeEnabled(freshSettings.sim.publicMode === true, {
@@ -882,7 +885,9 @@ export function createInitialGameState(options?: {
   const playersWithIdentity = assignAiGameIdentities(freshPlayers, seed, aiIdentityMode)
   const tribunalStartingCastSize = playersWithIdentity.length
   const tribunalSize = resolveTribunalSize(tribunalStartingCastSize)
-  const seasonDirectorPlan = buildSeasonDirectorPlan(season, seed)
+  const seasonDirectorPlan = isPracticeDayRuntime
+    ? undefined
+    : buildSeasonDirectorPlan(season, seed)
 
   // Season-opening broadcasts are built from the same persistent registry as
   // every later phase. This makes edits, disabling, and mixed built-in/custom
@@ -10293,7 +10298,9 @@ const gameSlice = createSlice({
         broadcastOverrides: state.broadcastOverrides ?? {},
         customBroadcasts: state.customBroadcasts ?? [],
       }
-      fresh.seasonDirectorPlan = buildSeasonDirectorPlan(season, seed)
+      fresh.seasonDirectorPlan = isPracticeDayRuntime
+        ? undefined
+        : buildSeasonDirectorPlan(season, seed)
       fresh.seasonDirectorLastSpotlightDay = null
       fresh.seasonDirectorHumanReturnUsed = false
       fresh.twinShockConsumed = twinShockConsumed
@@ -11159,6 +11166,7 @@ const gameSlice = createSlice({
       state,
       { payload: campaignVoteTargets }: PayloadAction<CampaignVoteTargets | undefined>
     ) {
+      if (isPracticeDayRuntime && state.week > 1) return
       // Timed, required narration has the same progression contract as a card.
       // This also covers callers outside the central Play button.
       if (state.tvFeed.some((event) => isPendingDetoxEvent(event, state))) return

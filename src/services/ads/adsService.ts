@@ -1,3 +1,4 @@
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 /**
  * adsService — centralized ad hook architecture for the game layer.
  *
@@ -121,6 +122,7 @@ export function canShowAd(
   state: RootState,
   options?: { isFinal3Week?: boolean }
 ): boolean {
+  if (isPracticeDayRuntime) return false
   const automatic = INTERSTITIAL_PLACEMENTS.has(placement)
   if (
     usesContextualAdTreatment() &&

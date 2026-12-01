@@ -23,6 +23,7 @@ import { getClassicEvictionTieBreakerId } from '../../../store/criticalGameRules
 import type { AppDispatch, RootState } from '../../../store/store'
 import { useAppSelector } from '../../../store/hooks'
 import { selectIsVipActive } from '../../../store/vipSlice'
+import { isPracticeDayRuntime } from '../../../onboarding/practiceDayRuntime'
 import { shouldPlayCinematic } from '../../../cinematic/ceremonies/runtime.mjs'
 import { usePresentationReducedMotion } from '../../../services/presentation/usePresentationReducedMotion'
 import type { Announcement } from '../../../components/ui/TvAnnouncementOverlay/TvAnnouncementOverlay'
@@ -267,6 +268,7 @@ export function useEvictionFlow({
   const [resumeVoteResultsAfterDeduction, setResumeVoteResultsAfterDeduction] = useState(false)
   const hasVoteBreakdownData = useMemo(
     () =>
+      !isPracticeDayRuntime &&
       game.phase === 'eviction_results' &&
       Boolean(game.pendingEviction?.evicteeId) &&
       Object.keys(game.votes ?? {}).length > 0,
