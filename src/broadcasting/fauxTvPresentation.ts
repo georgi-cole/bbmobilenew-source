@@ -1,4 +1,4 @@
-import type { Phase, PresentationEventClaim, TvEvent } from '../types'
+import type { GameState, Phase, PresentationEventClaim, TvEvent } from '../types'
 import { isVisibleOnTv } from '../services/activityService'
 
 /** Public facts that must survive automatic handoffs until the player acknowledges them. */
@@ -10,6 +10,29 @@ export function isPendingRequiredTvEvent(event: TvEvent, week = Infinity): boole
     typeof event.meta.week === 'number' &&
     event.meta.week <= week &&
     isVisibleOnTv(event)
+  )
+}
+
+/** The current Safety Ambush is pending only while its managed card can air. */
+export function selectPendingSafetyAmbush(
+  game: Pick<
+    GameState,
+    'gameId' | 'phase' | 'week' | 'tvFeed' | 'broadcastQueue' | 'lohNominationPlan'
+  >
+): TvEvent | undefined {
+  const plan = game.lohNominationPlan
+  if (game.phase !== 'pos_ceremony_results' || plan?.week !== game.week || !plan.revealed)
+    return undefined
+  const id = `backdoor:${game.gameId}:${game.week}:${plan.targetId}`
+  if (!game.broadcastQueue?.includes(id)) return undefined
+  return game.tvFeed.find(
+    (event) =>
+      event.id === id &&
+      event.meta?.phase === game.phase &&
+      event.meta?.week === game.week &&
+      event.meta.forceOnTv === true &&
+      event.meta.broadcastConsumed !== true &&
+      isVisibleOnTv(event)
   )
 }
 

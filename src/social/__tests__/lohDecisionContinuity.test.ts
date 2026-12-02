@@ -184,7 +184,8 @@ describe('LOH decision continuity', () => {
     expect(after.tvFeed.find((event) => event.id === id)?.text).toContain(
       'Ash kept Bea off the opening block.'
     )
-    expect(after.phase).toBe('social_2')
+    expect(after.phase).toBe('pos_ceremony_results')
+    expect(reducer(after, advance())).toBe(after)
     const legacySave = JSON.parse(JSON.stringify(after)) as GameState
     const legacyEvent = legacySave.tvFeed.find((event) => event.id === id)!
     delete legacyEvent.meta!.broadcastManaged
@@ -202,6 +203,8 @@ describe('LOH decision continuity', () => {
       )
     expect(pending(after)[0]?.id).toBe(id)
     after = reducer(after, consumeBroadcastEvent(id))
+    after = reducer(after, advance())
+    expect(after.phase).toBe('social_2')
     after = reducer(after, syncPhaseBroadcasts({ phase: after.phase }))
     expect(pending(after).some((event) => event.id === id)).toBe(false)
     expect(after.tvFeed.filter((event) => event.id === id)).toHaveLength(1)

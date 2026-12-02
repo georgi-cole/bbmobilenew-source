@@ -88,6 +88,11 @@ import type { TvEvent } from '../../types'
 import TopUtilityButton from '../TopUtilityButton/TopUtilityButton'
 import { getViewportMessageKey } from './tvZoneKeys'
 import {
+  getPresentationOwner,
+  usePresentationForeground,
+  usePresentationOwnerGroup,
+} from '../../services/presentation/presentationOwnership'
+import {
   createPresentationEventClaim,
   hasPresentationEventClaim,
   getPhaseBroadcastCopy,
@@ -370,6 +375,7 @@ type TvZoneProps = {
   voteResultsReveal?: TvZoneVoteResultsReveal | null
   democraciaResultsReveal?: TvZoneDemocraciaResultsReveal | null
   mainLogMaxVisible?: number
+  ambushPresentationBlocked?: boolean
   /** Whether the separate House Feed is enabled; weather hides duplicate controls only when false. */
   houseFeedEnabled?: boolean
   rosterLogLauncher?: boolean
@@ -419,6 +425,8 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
   const activeProfileId = useAppSelector((s: RootState) => s.profiles.activeProfileId)
   const hasPendingChallenge = useAppSelector((s: RootState) => s.challenge.pending != null)
   const reduxStore = useStore<RootState>()
+  const presentationForeground = usePresentationForeground()
+  const tvAnnouncementOwnsPresentation = usePresentationOwnerGroup('tv-announcement')
   const audioSettings = useAppSelector((s) => s.settings?.audio ?? DEFAULT_SETTINGS.audio)
   const depressionShockPhase: DepressionShockVisualPhase = useSyncExternalStore(
     subscribeDepressionShockVisualPhase,
@@ -531,6 +539,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
     ]
   )
   const queuedBroadcastEvent = currentQueuedBroadcastEvents[0] ?? null
+  const ambushQueuedFirst = queuedBroadcastEvent?.meta?.major === 'backdoor'
   const requiredBroadcastQueued =
     queuedBroadcastEvent !== null && isPendingRequiredTvEvent(queuedBroadcastEvent)
   const pinnedQueuedBroadcastEvent =
@@ -589,6 +598,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
     latestEvent.meta?.week === gameState.week &&
     isBroadcastRelevant(latestEvent) &&
     extractMajorKey(latestEvent) &&
+    extractMajorKey(latestEvent) !== 'backdoor' &&
     latestEvent.meta?.broadcastConsumed !== true &&
     !(gameState.phase === 'season_start' && isFinalThreeResultAnnouncement(latestEvent))
       ? latestEvent
@@ -747,6 +757,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
       tvVisibleFeed.find(
         (event) =>
           isBroadcastRelevant(event) &&
+          (event.meta?.major ?? event.major) !== 'backdoor' &&
           event.meta?.broadcastConsumed !== true &&
           (!props.competitionStarting || getTvPresentationBroadcastLevel(event) !== 'minor') &&
           event.meta?.phase === gameState.phase &&
@@ -773,6 +784,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
     () =>
       tvVisibleFeed.find(
         (event) =>
+          (event.meta?.major ?? event.major) !== 'backdoor' &&
           (event.meta?.broadcastConsumed !== true ||
             (getTvPresentationBroadcastLevel(event) !== 'minor' &&
               getTvPresentationBroadcastLevel(event) !== 'critical' &&
@@ -1138,17 +1150,28 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
         gameState.evictionOverlayPlayerId ||
         props.viewportMessageOverride))
   )
+  const ambushCardSelected =
+    ambushQueuedFirst &&
+    activeAnnouncement != null &&
+    activeAnnouncement === managedEventAnnouncement
   const showInlineAnnouncement =
     !broadcastPresentationCovered &&
     activeAnnouncement != null &&
+    (!ambushCardSelected || !props.ambushPresentationBlocked) &&
     !(shockIntroActive && isShockAnnouncement) &&
     !(cupidFauxTvAnnouncement && !cupidIntroAcknowledged) &&
     !publicSaveRevealActive &&
     !voteResultsRevealActive &&
     !democraciaResultsRevealActive &&
     !audiencePreviewRevealActive
+  const ambushCardVisible =
+    ambushCardSelected &&
+    showInlineAnnouncement &&
+    presentationForeground &&
+    tvAnnouncementOwnsPresentation
   const queuedBroadcastPresentationId =
     queuedBroadcastEvent &&
+    (!ambushQueuedFirst || ambushCardVisible) &&
     (displayedEvent?.id === queuedBroadcastEvent.id ||
       eventAnnouncementSource?.id === queuedBroadcastEvent.id)
       ? queuedBroadcastEvent.id
@@ -1219,7 +1242,9 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
       // Keep the current-state message painted under external films and games.
       // Their last frame can disappear before the pending challenge is cleared.
       // Only a replacement rendered inside this viewport may hide the underlay.
-      (showInlineAnnouncement && !cupidFollowUpVisible) ||
+      (showInlineAnnouncement &&
+        !cupidFollowUpVisible &&
+        (!ambushCardSelected || ambushCardVisible)) ||
       winnerBroadcast != null ||
       weatherBulletinIsActive ||
       publicSaveRevealActive ||
@@ -1290,6 +1315,11 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
 
   const handleDismiss = useCallback(() => {
     const currentAnnouncement = activeAnnouncement
+    if (
+      ambushCardSelected &&
+      (!ambushCardVisible || getPresentationOwner()?.groupId !== 'tv-announcement')
+    )
+      return
     if (requiredBroadcastCovered && currentAnnouncement === managedEventAnnouncement) return
     // This is a season decision; only its Agree/Exit controls can resolve it.
     if (currentAnnouncement?.key === 'tribunal_invitation') return
@@ -1357,6 +1387,8 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
     }
   }, [
     activeAnnouncement,
+    ambushCardSelected,
+    ambushCardVisible,
     dispatch,
     queuedShockAnnouncement,
     managedEventAnnouncement,
@@ -1614,6 +1646,14 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
     const handlePlay = (event: Event) => {
       // A full-screen sequence owns Play; don't also consume an older TV card.
       if (props.playOwnedExternally) return
+      if (
+        ambushQueuedFirst &&
+        (!activeAnnouncement || ambushCardSelected) &&
+        (!ambushCardVisible || getPresentationOwner()?.groupId !== 'tv-announcement')
+      ) {
+        event.preventDefault()
+        return
+      }
       if (activeDetoxEventId && !activeAnnouncement) {
         event.preventDefault()
         return
@@ -1720,6 +1760,9 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
   }, [
     activeDetoxEventId,
     activeAnnouncement,
+    ambushCardSelected,
+    ambushCardVisible,
+    ambushQueuedFirst,
     dispatch,
     handleDismiss,
     managedEventAnnouncement,

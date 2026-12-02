@@ -44,9 +44,9 @@ store listings or change configured prices.
 
 ## Review log
 
-- 2026-12-02: Reviewed Depression Shock opening and Day 2 presentation for
-  Standard and VIP. The fix preserves the authored sequence and existing
-  entitlements while restoring the unread broadcast and its SHOCK badge.
+- 2026-12-02: Reviewed the Ambush handoff after the Safety replacement reveal.
+  Standard and VIP use the same queued card. VIP keeps its film, skip and
+  fallback, with existing access and marketplace copy.
 
 - 2026-11-28: Reviewed the Faux TV Social and Incoming prompts for Standard
   and VIP/Reality. The prompts open existing moves and replies under their
@@ -118,6 +118,15 @@ store listings or change configured prices.
   players resume in the Hub after sealing their save target. The review confirmed
   that VIP ceremony playback, its existing access rules, and marketplace
   benefits continue as advertised.
+
+- 2026-11-17: Reviewed AI alliance formation, recruitment and officer consent,
+  individual campaigning, meaningful incoming-request delivery and voluntary
+  façade nominations. NPC proposals use the existing player resource prices;
+  human replies keep their explicit choices and existing mode/access rules.
+  This is social-simulation balancing within the current modes. No product,
+  price, entitlement, human-action unlock, reward, advertising rule or Store
+  benefit changes. Existing VIP/Reality and marketplace offer copy remains
+  accurate. The separate inactivity proposal is documented but not implemented.
 
 - 2026-11-16: Reviewed VIP ceremony Skip and AI continuation recovery. Media-start
   claims and broadcast acknowledgements no longer interrupt a committed Safety
@@ -770,3 +779,7 @@ store listings or change configured prices.
 - 2026-12-02: Reviewed the tutorial's new default audio setting. It applies
   only to Day 1 practice, whose guest session has no ads, purchases, or
   premium unlocks.
+
+- 2026-12-02: Reviewed Depression Shock opening and Day 2 presentation for
+  Standard and VIP. The fix preserves the authored sequence and existing
+  entitlements while restoring the unread broadcast and its SHOCK badge.
