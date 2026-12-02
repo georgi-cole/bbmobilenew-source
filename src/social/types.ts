@@ -432,6 +432,8 @@ export interface SocialPanelFocus {
 }
 
 export interface SocialState {
+  /** Bounded, reversible social-presence observations; omitted on legacy saves. */
+  participation?: import('./socialParticipation').SocialParticipationState
   missionResourceReceipts?: string[]
   missionResourcePayouts?: Record<string, { energy: number; influence: number; info: number }>
   energyBank: SocialEnergyBank

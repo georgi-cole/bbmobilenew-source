@@ -128,6 +128,16 @@ store listings or change configured prices.
   that VIP ceremony playback, its existing access rules, and marketplace
   benefits continue as advertised.
 
+- 2026-11-17: Reviewed recoverable social-participation balance. Real incoming
+  replies, alliance decisions, actions and kept commitments count without
+  requiring resource spending. Dismissing an optional check-in has no additional
+  relationship or memory effect. Sustained quiet play has bounded social-backing
+  and public-visibility consequences, with the same rules for humans and AIs;
+  trusted floaters, competition achievements and explicit consent remain valid.
+  Public visibility changes Charisma only. This tunes existing modes without
+  adding a product, entitlement, human-action unlock, price, reward or Store
+  benefit. Current marketplace descriptions remain accurate.
+
 - 2026-11-17: Reviewed AI alliance formation, recruitment and officer consent,
   individual campaigning, meaningful incoming-request delivery and voluntary
   façade nominations. NPC proposals use the existing player resource prices;
