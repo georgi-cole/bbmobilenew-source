@@ -70,6 +70,11 @@ store listings or change configured prices.
   Abyss rules and artwork. The existing premium Risk Wheel presentation and
   the entitlements listed in the Marketplace catalog continue to apply.
 
+- 2026-12-02: Reviewed the Find Your Twin and Lost Again layout fix. The
+  original games size their canvas and controls to the host in portrait and
+  landscape. The VIP remasters use their dedicated renderer, and the existing
+  Marketplace descriptions cover both editions.
+
 - 2026-11-27: Reviewed the wider POS pool in Classic, Cupid, and Vox Populi.
   Approved daily games retain their roster requirements and story unlocks.
   Standard uses the base versions, and Premium Challenges and VIP continue to
