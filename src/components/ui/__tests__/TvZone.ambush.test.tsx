@@ -4,7 +4,6 @@ import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { backdoorPresentationMiddleware } from '../../../broadcasting/backdoorPresentationMiddleware'
-import { selectPendingAmbushBroadcast } from '../../../broadcasting/fauxTvPresentation'
 import { registerAmbush } from '../../../cinematic/ceremonies/runtime.mjs'
 import { I18nContext, type I18nContextValue } from '../../../i18n/I18nContext'
 import { translate } from '../../../i18n/messages'
@@ -20,7 +19,7 @@ import gameReducer, { addTvEvent, advance, hydrateGame } from '../../../store/ga
 import { withLohNominationPlanning } from '../../../store/lohNominationPlanning'
 import profilesReducer from '../../../store/profilesSlice'
 import settingsReducer from '../../../store/settingsSlice'
-import type { Player } from '../../../types'
+import type { GameState, Player } from '../../../types'
 import TvZone from '../TvZone'
 
 const i18n: I18nContextValue = {
@@ -94,6 +93,16 @@ function ambushStore() {
   return store
 }
 
+function selectPendingAmbushBroadcast(game: GameState) {
+  return game.tvFeed.find(
+    (event) =>
+      event.meta?.major === 'backdoor' &&
+      event.meta?.phase === game.phase &&
+      event.meta?.broadcastConsumed !== true &&
+      game.broadcastQueue?.includes(event.id)
+  )
+}
+
 function renderTv(store: ReturnType<typeof ambushStore>, blocked: boolean) {
   const screenFor = (ambushPresentationBlocked: boolean) => (
     <I18nContext.Provider value={i18n}>
@@ -160,7 +169,7 @@ describe('Ambush Safety results handoff', () => {
     }
 
     expect(screen.getByRole('dialog', { name: ambushCardName })).toHaveTextContent(
-      'Ash was the real target all along.'
+      'Zed kept Ash off the opening block.'
     )
     expect(store.getState().game.activeBroadcastEventId).toBe(ambush.id)
     await act(async () => vi.advanceTimersByTime(350))
@@ -199,7 +208,29 @@ describe('Ambush Safety results handoff', () => {
     expect(selectPendingAmbushBroadcast(store.getState().game)).toBeUndefined()
   })
 
+  it('allows a previously saved Social Ambush to be acknowledged without starting the effect', () => {
+    const store = ambushStore()
+    store.dispatch(advance())
+    const game = store.getState().game
+    const event = selectPendingAmbushBroadcast(game)!
+    store.dispatch(
+      hydrateGame({
+        ...game,
+        phase: 'social_2',
+        tvFeed: [{ ...event, meta: { ...event.meta, phase: 'social_2' } }],
+      })
+    )
+
+    renderTv(store, false)
+    expect(screen.getByRole('dialog', { name: ambushCardName })).toBeVisible()
+    play(store)
+    expect(
+      store.getState().game.tvFeed.find(({ id }) => id === event.id)?.meta?.broadcastConsumed
+    ).toBe(true)
+    expect(document.querySelector(ledSelector)).toBeNull()
+  })
   it('offers the VIP handoff once and ignores its callback after the Ambush ends', async () => {
+    vi.useFakeTimers()
     const store = ambushStore()
     let finishFilm: (() => void) | undefined
     const requestFilm = vi.fn((fallback: () => void) => {
@@ -228,6 +259,7 @@ describe('Ambush Safety results handoff', () => {
       }
 
       act(() => finishFilm?.())
+      await act(async () => vi.advanceTimersByTime(350))
       expect(document.querySelectorAll(ledSelector)).toHaveLength(1)
       play(store)
       act(() => finishFilm?.())

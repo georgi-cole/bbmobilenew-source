@@ -74,7 +74,11 @@ import {
   getProvocateurMessage,
   getUpdatedProvocateurSeason,
 } from './seasonProvocateurs'
-import { formatLohNominationPlanCopy } from './lohNominationPlanCopy'
+import {
+  formatLohNominationPlanCopy,
+  getLohOpeningWarningFollowUp,
+  LOH_OPENING_WARNING,
+} from './lohNominationPlanCopy'
 import type {
   IncomingInteraction,
   IncomingInteractionDeliveryState,
@@ -421,7 +425,17 @@ function describeCanonicalLohNominationPlan(
   const nominationPlan = plan.lohNominationPlanContext
   if (!nominationPlan) return null
   if (plan.scenarioKey === 'background_nominate_human') {
-    return 'I am considering putting you on the opening block. That would put you at real risk. We have not agreed to a facade, and I will not treat silence or support for another target as your consent. Tell me why you think I should change the slate.'
+    return (
+      getLohOpeningWarningFollowUp(
+        context.gameState,
+        nominationPlan.lohId,
+        recipientId,
+        context.phase
+      ) ??
+      (nominationPlan.eliminationPriorityIds.includes(recipientId)
+        ? 'I am considering putting you on the opening block. That would put you at real risk. Tell me what would make keeping you the better move.'
+        : LOH_OPENING_WARNING)
+    )
   }
   const copy = formatLohNominationPlanCopy(
     nominationPlan,
@@ -637,23 +651,27 @@ function buildActorConstraints(
   const actorIsNominee =
     automaticId === actor.id ||
     (context.nomineeIds ? nomineeIds.includes(actor.id) : actor.status.includes('nominated'))
+  const sharesRole = (winnerId: string | null, id: string) =>
+    winnerId === id || getCupidPartnerId(context.gameState ?? {}, winnerId) === id
   const actorIsCurrentHoh =
     !context.voxPopuliActive &&
-    (context.lohId !== undefined ? context.lohId === actor.id : actor.status.includes('loh'))
+    (context.lohId !== undefined
+      ? sharesRole(context.lohId, actor.id)
+      : actor.status.includes('loh'))
   const actorHasSafetyPower =
     safetyIsLive &&
     (context.posWinnerId !== undefined
-      ? context.posWinnerId === actor.id
+      ? sharesRole(context.posWinnerId, actor.id)
       : actor.status.includes('pos'))
   const playerIsHoh =
     !context.voxPopuliActive &&
     (context.lohId !== undefined
-      ? context.lohId === playerId
+      ? sharesRole(context.lohId, playerId)
       : playerEntry?.status.includes('loh') === true)
   const playerHasSafetyPower =
     safetyIsLive &&
     (context.posWinnerId !== undefined
-      ? context.posWinnerId === playerId
+      ? sharesRole(context.posWinnerId, playerId)
       : playerEntry?.status.includes('pos') === true)
   const playerIsNominee = context.nomineeIds
     ? nomineeIds.includes(playerId)
@@ -866,7 +884,7 @@ function resolveAllianceInteractionPlan(
   const phase = context.phase
 
   if (
-    (!context.voxPopuliActive || game.doubleEviction?.weekActive === true) &&
+    !context.voxPopuliActive &&
     actorIsLoh &&
     ['loh_results', 'social_1', 'nominations'].includes(phase)
   ) {
@@ -881,13 +899,14 @@ function resolveAllianceInteractionPlan(
     const nominationPlan = getCurrentLohNominationPlanContext(game, actorId)
     if (
       nominationPlan?.initialNomineeIds.includes(playerId) &&
-      !getActiveFacadeAgreement(
-        context.reality,
-        actorId,
-        playerId,
-        context.week,
-        'INITIAL_NOMINATION'
-      )
+      (nominationPlan.eliminationPriorityIds.includes(playerId) ||
+        !getActiveFacadeAgreement(
+          context.reality,
+          actorId,
+          playerId,
+          context.week,
+          'INITIAL_NOMINATION'
+        ))
     ) {
       return {
         type: 'warning',
@@ -915,7 +934,7 @@ function resolveAllianceInteractionPlan(
     }
   }
 
-  if (actorHasSafety && phase === 'pos_results') {
+  if (!context.voxPopuliActive && actorHasSafety && phase === 'pos_results') {
     const nominees = game.players.filter((candidate) => game.nomineeIds.includes(candidate.id))
     if (nominees.length === 0) return null
     const allianceMemberTargetPreferences = Object.fromEntries(
@@ -966,7 +985,7 @@ function resolveAllianceInteractionPlan(
   if (actorId !== spokespersonId) return null
 
   if (
-    (!context.voxPopuliActive || game.doubleEviction?.weekActive === true) &&
+    !context.voxPopuliActive &&
     playerIsLoh &&
     ['loh_results', 'social_1', 'nominations'].includes(phase)
   ) {
@@ -984,7 +1003,7 @@ function resolveAllianceInteractionPlan(
     }
   }
 
-  if (playerHasSafety && phase === 'pos_results') {
+  if (!context.voxPopuliActive && playerHasSafety && phase === 'pos_results') {
     const subjectId = bestStrategicTarget(
       game,
       actorId,

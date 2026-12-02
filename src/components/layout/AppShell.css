@@ -101,6 +101,12 @@ body:has(.game-screen-shell) .app-shell {
   padding-left: var(--safe-left);
 }
 
+/* The embedded practice game applies the handset insets to its own shell. */
+.app-shell__main--practice {
+  padding: 0;
+  overflow: hidden;
+}
+
 /* The splash owns the whole viewport while the home hub or gameplay assets
    are loading. Do not leave the underlying legacy navigation visible below it. */
 .app-shell:has(.kq-splash) .nav-bar,

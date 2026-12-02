@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 
 export type PresentationOwnerToken = symbol
 
@@ -123,17 +123,13 @@ export function getPresentationOwner(): PresentationOwnerSnapshot | null {
   return ownerSnapshot
 }
 
-export function usePresentationOwnerSnapshot(): PresentationOwnerSnapshot | null {
-  return useSyncExternalStore(subscribe, getOwnerSnapshot, getServerOwnerSnapshot)
-}
-
 export function usePresentationOwner(
   groupId: string,
   priority: number,
   enabled = true
 ): { isOwner: boolean; isSuspended: boolean; hasOwner: boolean } {
   const token = useMemo(() => createPresentationOwnerToken(), [])
-  const owner = usePresentationOwnerSnapshot()
+  const owner = useSyncExternalStore(subscribe, getOwnerSnapshot, getServerOwnerSnapshot)
 
   useLayoutEffect(() => {
     if (!enabled) return undefined
@@ -145,6 +141,11 @@ export function usePresentationOwner(
     isSuspended: owner !== null && owner.groupId !== groupId,
     hasOwner: owner !== null,
   }
+}
+
+export function usePresentationOwnerGroup(groupId: string): boolean {
+  const isOwner = useCallback(() => getOwnerSnapshot()?.groupId === groupId, [groupId])
+  return useSyncExternalStore(subscribe, isOwner, getServerOwnerActiveSnapshot)
 }
 
 /** True while any foreground cinematic owns presentation resources. */

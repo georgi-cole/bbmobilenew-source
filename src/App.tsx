@@ -37,6 +37,7 @@ import WeatherRosterReveal from './weather/WeatherRosterReveal'
 import SeasonStartOnboardingController from './onboarding/SeasonStartOnboardingController'
 import FauxTvProgrammingController from './broadcasting/FauxTvProgrammingController'
 import { I18nProvider } from './i18n'
+import { isPracticeDayRuntime } from './onboarding/practiceDayRuntime'
 import './styles/gameCopyPolish.css'
 import './styles/performanceOverrides.css'
 import './styles/majorityRulesFinalDuel.css'
@@ -74,6 +75,10 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (isPracticeDayRuntime) {
+      void SoundManager.init()
+      return undefined
+    }
     const stopRouteAnalytics = setupRouteAnalytics({
       getPathname: () => router.state.location.pathname,
       getProfileId: () => {
@@ -135,6 +140,20 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [])
+
+  if (isPracticeDayRuntime) {
+    return (
+      <Provider store={store}>
+        <I18nProvider>
+          <FauxTvProgrammingController />
+          <AudioStateSync hash={hash} />
+          <RouteLoopAudioSync hash={hash} />
+          <AudioGate />
+          <RouterProvider router={router} />
+        </I18nProvider>
+      </Provider>
+    )
+  }
 
   return (
     <Provider store={store}>

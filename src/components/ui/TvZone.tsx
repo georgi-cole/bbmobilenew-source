@@ -47,10 +47,12 @@ const tvZoneGameEquality = createGameFieldEquality([
   'customBroadcasts',
   'democracia',
   'depressionShock',
+  'evictionOverlayPlayerId',
   'gameId',
   'isLive',
   'lastPlainBroadcastEventId',
   'mode',
+  'pendingEviction',
   'phase',
   'players',
   'presentationEventClaims',
@@ -88,7 +90,7 @@ import { getViewportMessageKey } from './tvZoneKeys'
 import {
   getPresentationOwner,
   usePresentationForeground,
-  usePresentationOwnerSnapshot,
+  usePresentationOwnerGroup,
 } from '../../services/presentation/presentationOwnership'
 import {
   createPresentationEventClaim,
@@ -96,6 +98,7 @@ import {
   getPhaseBroadcastCopy,
   isUnrevealedVoteOutcome,
   isPendingDetoxEvent,
+  isPendingRequiredTvEvent,
   selectCurrentBroadcastEvents,
   selectFauxTvFrame,
 } from '../../broadcasting/fauxTvPresentation'
@@ -109,6 +112,7 @@ import {
   isRecognizedBroadcastMajorKey,
 } from '../../broadcasting/broadcastPresentationRegistry'
 import { getDailyAtmosphere, getDailyTransitionTitle } from '../../broadcasting/dailyMoodSystem'
+import { getBellaWillGuidance } from '../../features/twists/bellasWill'
 import {
   formatCycleAriaLabel,
   formatCycleLabel,
@@ -163,8 +167,8 @@ function extractMajorKey(ev: TvEvent): string | null {
 
   // Legacy Battle Back events may still be tagged as a generic twist (or missing a major).
   if ((key === 'twist' || !key) && hasBattleBackCopy) return 'battle_back'
-  if (!key) return null
-  return isRecognizedBroadcastMajorKey(key) ? key : null
+  if (isRecognizedBroadcastMajorKey(key)) return key
+  return isPendingRequiredTvEvent(ev) ? 'custom_major' : null
 }
 
 function isFinalThreeResultAnnouncement(event: TvEvent): boolean {
@@ -209,6 +213,7 @@ function buildAnnouncement(
   return {
     key,
     ...meta,
+    ...(isPendingRequiredTvEvent(ev) ? { autoDismissMs: null } : {}),
     title:
       typeof eventTitle === 'string' && eventTitle.trim()
         ? eventTitle
@@ -220,7 +225,9 @@ function buildAnnouncement(
       migratedFinalFourSubtitle ??
       (typeof eventSubtitle === 'string' && eventSubtitle.trim()
         ? eventSubtitle
-        : (registryOverride?.text ?? registryTemplate?.text ?? meta.subtitle)),
+        : (registryOverride?.text ??
+          registryTemplate?.text ??
+          (isPendingRequiredTvEvent(ev) ? ev.text : meta.subtitle))),
   }
 }
 
@@ -357,6 +364,7 @@ type TvZoneProps = {
   playOwnedExternally?: boolean
   /** Synchronously owns the Faux TV during the phase-to-rules challenge handoff. */
   competitionStarting?: boolean
+  onSocialCueHostChange?: (host: HTMLDivElement | null) => void
   /**
    * Temporarily owns the viewport copy while a full-screen flow is in progress.
    * This keeps an older feed item from showing through a dimmed game background.
@@ -407,7 +415,7 @@ type TvZoneProps = {
  *
  * To inject new content: dispatch addTvEvent() action via useAppDispatch().
  */
-export default function TvZone(props: TvZoneProps) {
+export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps) {
   const dispatch = useAppDispatch()
   const { onPriorityAnnouncementDismiss, onExternalAnnouncementDismiss } = props
   const gameState = useAppSelector((s) => s.game, tvZoneGameEquality)
@@ -417,8 +425,8 @@ export default function TvZone(props: TvZoneProps) {
   const activeProfileId = useAppSelector((s: RootState) => s.profiles.activeProfileId)
   const hasPendingChallenge = useAppSelector((s: RootState) => s.challenge.pending != null)
   const reduxStore = useStore<RootState>()
-  const presentationOwner = usePresentationOwnerSnapshot()
   const presentationForeground = usePresentationForeground()
+  const tvAnnouncementOwnsPresentation = usePresentationOwnerGroup('tv-announcement')
   const audioSettings = useAppSelector((s) => s.settings?.audio ?? DEFAULT_SETTINGS.audio)
   const depressionShockPhase: DepressionShockVisualPhase = useSyncExternalStore(
     subscribeDepressionShockVisualPhase,
@@ -465,6 +473,14 @@ export default function TvZone(props: TvZoneProps) {
       if (typeof event.meta?.gameId === 'string' && event.meta.gameId !== gameState.gameId) {
         return false
       }
+      if (
+        isPendingRequiredTvEvent(event) &&
+        (isUnrevealedVoteOutcome(event, gameState.week, voteOutcomePending) ||
+          (event.type === 'vote' &&
+            event.meta?.week === gameState.week &&
+            gameState.phase === 'live_vote'))
+      )
+        return false
       const templateId = event.meta?.broadcastTemplateId
       if (typeof templateId === 'string' && gameState.broadcastOverrides?.[templateId]?.disabled) {
         return false
@@ -493,6 +509,8 @@ export default function TvZone(props: TvZoneProps) {
       gameState.gameId,
       gameState.phase,
       gameState.voxPopuli?.publicVoteContext,
+      gameState.week,
+      voteOutcomePending,
     ]
   )
   const currentQueuedBroadcastEvents = useMemo(
@@ -522,6 +540,8 @@ export default function TvZone(props: TvZoneProps) {
   )
   const queuedBroadcastEvent = currentQueuedBroadcastEvents[0] ?? null
   const ambushQueuedFirst = queuedBroadcastEvent?.meta?.major === 'backdoor'
+  const requiredBroadcastQueued =
+    queuedBroadcastEvent !== null && isPendingRequiredTvEvent(queuedBroadcastEvent)
   const pinnedQueuedBroadcastEvent =
     gameState.activeBroadcastEventId === queuedBroadcastEvent?.id ? queuedBroadcastEvent : null
   // Season-start expansion activations must outrank the onboarding welcome in
@@ -578,6 +598,7 @@ export default function TvZone(props: TvZoneProps) {
     latestEvent.meta?.week === gameState.week &&
     isBroadcastRelevant(latestEvent) &&
     extractMajorKey(latestEvent) &&
+    extractMajorKey(latestEvent) !== 'backdoor' &&
     latestEvent.meta?.broadcastConsumed !== true &&
     !(gameState.phase === 'season_start' && isFinalThreeResultAnnouncement(latestEvent))
       ? latestEvent
@@ -627,7 +648,10 @@ export default function TvZone(props: TvZoneProps) {
   const [modalOpen, setModalOpen] = useState(false)
   // Keep the modal key alive independently so the modal stays open even if
   // the overlay dismisses (e.g. via auto-dismiss) while the user is reading.
-  const [modalAnnouncementKey, setModalAnnouncementKey] = useState<string | null>(null)
+  const [modalAnnouncement, setModalAnnouncement] = useState<{
+    key: string
+    bellaWillGuidance?: string
+  } | null>(null)
   // Track which event the user has manually dismissed so the overlay doesn't
   // reappear for the same event after dismissal.
   const [dismissedEventId, setDismissedEventId] = useState<string | null>(null)
@@ -1120,36 +1144,47 @@ export default function TvZone(props: TvZoneProps) {
     publicSaveRevealActive ||
     voteResultsRevealActive ||
     democraciaResultsRevealActive ||
-    audiencePreviewRevealActive
+    audiencePreviewRevealActive ||
+    (requiredBroadcastQueued &&
+      (gameState.pendingEviction ||
+        gameState.evictionOverlayPlayerId ||
+        props.viewportMessageOverride))
   )
+  const ambushCardSelected =
+    ambushQueuedFirst &&
+    activeAnnouncement != null &&
+    activeAnnouncement === managedEventAnnouncement
   const showInlineAnnouncement =
     !broadcastPresentationCovered &&
     activeAnnouncement != null &&
-    (activeAnnouncement.key !== 'backdoor' || !props.ambushPresentationBlocked) &&
+    (!ambushCardSelected || !props.ambushPresentationBlocked) &&
     !(shockIntroActive && isShockAnnouncement) &&
     !(cupidFauxTvAnnouncement && !cupidIntroAcknowledged) &&
     !publicSaveRevealActive &&
     !voteResultsRevealActive &&
     !democraciaResultsRevealActive &&
     !audiencePreviewRevealActive
-  const inlineAnnouncementVisible =
+  const ambushCardVisible =
+    ambushCardSelected &&
     showInlineAnnouncement &&
-    !cupidFollowUpVisible &&
     presentationForeground &&
-    presentationOwner?.groupId === 'tv-announcement'
-  const ambushCardVisible = inlineAnnouncementVisible && activeAnnouncement?.key === 'backdoor'
+    tvAnnouncementOwnsPresentation
   const queuedBroadcastPresentationId =
     queuedBroadcastEvent &&
-    (!ambushQueuedFirst || (ambushCardVisible && activeAnnouncement === eventAnnouncement)) &&
+    (!ambushQueuedFirst || ambushCardVisible) &&
     (displayedEvent?.id === queuedBroadcastEvent.id ||
       eventAnnouncementSource?.id === queuedBroadcastEvent.id)
       ? queuedBroadcastEvent.id
       : null
+  const requiredBroadcastCovered =
+    requiredBroadcastQueued &&
+    (broadcastPresentationCovered || (queuedBroadcastIsCard && !showInlineAnnouncement))
 
   useLayoutEffect(() => {
     if (
       queuedBroadcastPresentationId &&
       !broadcastPresentationCovered &&
+      !requiredBroadcastCovered &&
       gameState.activeBroadcastEventId !== queuedBroadcastPresentationId
     ) {
       dispatch(claimActiveBroadcastEvent(queuedBroadcastPresentationId))
@@ -1159,6 +1194,7 @@ export default function TvZone(props: TvZoneProps) {
     gameState.activeBroadcastEventId,
     broadcastPresentationCovered,
     queuedBroadcastPresentationId,
+    requiredBroadcastCovered,
   ])
   // Keep the Safety Ceremony bed present through the title card, then duck it
   // under voting and reveal audio until the next phase resumes normal volume.
@@ -1206,7 +1242,9 @@ export default function TvZone(props: TvZoneProps) {
       // Keep the current-state message painted under external films and games.
       // Their last frame can disappear before the pending challenge is cleared.
       // Only a replacement rendered inside this viewport may hide the underlay.
-      inlineAnnouncementVisible ||
+      (showInlineAnnouncement &&
+        !cupidFollowUpVisible &&
+        (!ambushCardSelected || ambushCardVisible)) ||
       winnerBroadcast != null ||
       weatherBulletinIsActive ||
       publicSaveRevealActive ||
@@ -1278,10 +1316,11 @@ export default function TvZone(props: TvZoneProps) {
   const handleDismiss = useCallback(() => {
     const currentAnnouncement = activeAnnouncement
     if (
-      currentAnnouncement?.key === 'backdoor' &&
+      ambushCardSelected &&
       (!ambushCardVisible || getPresentationOwner()?.groupId !== 'tv-announcement')
     )
       return
+    if (requiredBroadcastCovered && currentAnnouncement === managedEventAnnouncement) return
     // This is a season decision; only its Agree/Exit controls can resolve it.
     if (currentAnnouncement?.key === 'tribunal_invitation') return
     // Cupid's opening proclamation can only progress through its own OK
@@ -1348,6 +1387,7 @@ export default function TvZone(props: TvZoneProps) {
     }
   }, [
     activeAnnouncement,
+    ambushCardSelected,
     ambushCardVisible,
     dispatch,
     queuedShockAnnouncement,
@@ -1362,6 +1402,7 @@ export default function TvZone(props: TvZoneProps) {
     onExternalAnnouncementDismiss,
     priorityBroadcastEvent,
     cupidIntroAcknowledged,
+    requiredBroadcastCovered,
   ])
 
   useEffect(() => {
@@ -1458,23 +1499,29 @@ export default function TvZone(props: TvZoneProps) {
     const sourceEvent = sourceEventId
       ? gameState.tvFeed.find((event) => event.id === sourceEventId)
       : undefined
-    const claim =
-      isShock && sourceEvent ? createPresentationEventClaim(gameState.gameId, sourceEvent) : null
-    const introClaim = {
+    const legacyIntroClaim = {
       gameId: gameState.gameId,
       runId: `shock-intro:${gameState.week}`,
       eventId: `shock:${key}`,
     }
+    const shockIntroKey = `${gameState.week}:${key}`
+    const claim = sourceEvent
+      ? createPresentationEventClaim(gameState.gameId, sourceEvent)
+      : legacyIntroClaim
     const claims = reduxStore.getState().game.presentationEventClaims
     const alreadyClaimed = Boolean(
       isShock &&
-      (hasPresentationEventClaim(claims, introClaim) ||
-        (claim && hasPresentationEventClaim(claims, claim)))
+      key !== 'cupid_arrow_broken' &&
+      (hasPresentationEventClaim(claims, claim) ||
+        hasPresentationEventClaim(claims, legacyIntroClaim) ||
+        claims?.some(
+          (receipt) =>
+            receipt.gameId === gameState.gameId && receipt.shockIntroKey === shockIntroKey
+        ))
     )
 
     if (isShock && !alreadyClaimed) {
-      dispatch(claimPresentationEvent(introClaim))
-      if (claim) dispatch(claimPresentationEvent(claim))
+      dispatch(claimPresentationEvent({ ...claim, shockIntroKey }))
     }
 
     startTransition(() => {
@@ -1545,14 +1592,9 @@ export default function TvZone(props: TvZoneProps) {
         // Consume this broadcast now: unlike Cupid's opening, it has no second
         // faux-TV handoff and must not be rendered again as an inline card.
         setShockInfoSpotlightActive(false)
+        document.body.classList.add('body--cupid-returning')
         handleDismiss()
-        document.body.classList.remove('body--cupid-returning')
-        // Let the full-screen cinematic unmount before swapping the portrait
-        // source. Otherwise the entire return beat plays underneath it.
-        window.setTimeout(() => {
-          document.body.classList.add('body--cupid-returning')
-          dispatch(finishCupidArrowVisualReturn())
-        }, 240)
+        dispatch(finishCupidArrowVisualReturn())
         window.setTimeout(() => document.body.classList.remove('body--cupid-returning'), 1780)
       } else if (activeAnnouncement?.key === 'depression_shock_start') {
         // The roster transformation belongs to the Faux-TV handoff. Trigger it
@@ -1578,10 +1620,17 @@ export default function TvZone(props: TvZoneProps) {
       startTransition(() => setShockInfoSpotlightActive(false))
     }
     if (activeAnnouncement) {
-      setModalAnnouncementKey(activeAnnouncement.key)
+      const { key } = activeAnnouncement
+      setModalAnnouncement({
+        key,
+        bellaWillGuidance:
+          key === 'bellas_will'
+            ? getBellaWillGuidance(reduxStore.getState().game.bellaWill)
+            : undefined,
+      })
       setModalOpen(true)
     }
-  }, [activeAnnouncement, shockInfoSpotlightActive])
+  }, [activeAnnouncement, reduxStore, shockInfoSpotlightActive])
 
   // Listen for central FAB 'tv:announcement-dismiss' events
   useEffect(() => {
@@ -1599,7 +1648,7 @@ export default function TvZone(props: TvZoneProps) {
       if (props.playOwnedExternally) return
       if (
         ambushQueuedFirst &&
-        activeAnnouncement?.key === 'backdoor' &&
+        (!activeAnnouncement || ambushCardSelected) &&
         (!ambushCardVisible || getPresentationOwner()?.groupId !== 'tv-announcement')
       ) {
         event.preventDefault()
@@ -1629,7 +1678,16 @@ export default function TvZone(props: TvZoneProps) {
         event.preventDefault()
         return
       }
+      if (activeAnnouncement?.key === 'cupid_arrow_broken' && shockIntroActive) {
+        event.preventDefault()
+        return
+      }
       if (queuedBroadcastEvent && (!activeAnnouncement || managedEventAnnouncement)) {
+        if (
+          requiredBroadcastCovered &&
+          (!activeAnnouncement || activeAnnouncement === managedEventAnnouncement)
+        )
+          return
         if (managedEventAnnouncement) {
           // A season-expansion instruction is always the middle beat of the
           // opening sequence. Its Play may consume the instruction, but must
@@ -1637,6 +1695,7 @@ export default function TvZone(props: TvZoneProps) {
           // chance to occupy the faux TV (even if a persisted queue was
           // missing that welcome id).
           if (
+            requiredBroadcastQueued ||
             isSeasonStartExpansionActivation(eventAnnouncementSource) ||
             activeAnnouncement?.key === 'vox_populi_finale_ready' ||
             currentQueuedBroadcastEvents.length > 1
@@ -1651,7 +1710,8 @@ export default function TvZone(props: TvZoneProps) {
           // A plain message needs to block Play only when another eligible TV
           // item follows it. Acknowledging the final plain message and moving
           // into the next phase should happen on the same button press.
-          if (currentQueuedBroadcastEvents.length > 1) event.preventDefault()
+          if (requiredBroadcastQueued || currentQueuedBroadcastEvents.length > 1)
+            event.preventDefault()
           dispatch(consumeBroadcastEvent(queuedBroadcastEvent.id))
         }
         return
@@ -1700,6 +1760,7 @@ export default function TvZone(props: TvZoneProps) {
   }, [
     activeDetoxEventId,
     activeAnnouncement,
+    ambushCardSelected,
     ambushCardVisible,
     ambushQueuedFirst,
     dispatch,
@@ -1709,7 +1770,10 @@ export default function TvZone(props: TvZoneProps) {
     queuedBroadcastEvent,
     eventAnnouncementSource,
     currentQueuedBroadcastEvents.length,
+    requiredBroadcastCovered,
+    requiredBroadcastQueued,
     cupidFollowUpVisible,
+    shockIntroActive,
     props.playOwnedExternally,
     props.competitionStarting,
     hasPendingChallenge,
@@ -2231,6 +2295,19 @@ export default function TvZone(props: TvZoneProps) {
                   {viewportDisplayText}
                 </p>
               )}
+              {onSocialCueHostChange &&
+                !hideViewportMessage &&
+                !viewportMessageOverride &&
+                !broadcastPresentationCovered &&
+                !guestSaveReminderQueued &&
+                !cupidFollowUpVisible &&
+                !detoxMessageActive && (
+                  <div
+                    key={`social-cue:${gameState.gameId}:${gameState.week}:${gameState.phase}:${viewportMessageKey}`}
+                    className="tv-zone__social-cue-slot"
+                    ref={onSocialCueHostChange}
+                  />
+                )}
             </div>
 
             {/* Twist badge — broadcast-style corner ribbon anchored to the viewport */}
@@ -2373,9 +2450,10 @@ export default function TvZone(props: TvZoneProps) {
       />
 
       {/* ── Phase-info modal ─────────────────────────────────────────────── */}
-      {modalAnnouncementKey && (
+      {modalAnnouncement && (
         <TvAnnouncementModal
-          announcementKey={modalAnnouncementKey}
+          announcementKey={modalAnnouncement.key}
+          bellaWillGuidance={modalAnnouncement.bellaWillGuidance}
           open={modalOpen}
           onClose={handleModalClose}
         />

@@ -1,19 +1,36 @@
 import type { GameState, Phase, PresentationEventClaim, TvEvent } from '../types'
 import { isVisibleOnTv } from '../services/activityService'
 
-/** An executed Ambush belongs to its Safety results, including after a resume. */
-export function selectPendingAmbushBroadcast(
-  game: Pick<GameState, 'gameId' | 'phase' | 'week' | 'tvFeed' | 'lohNominationPlan'>
+/** Public facts that must survive automatic handoffs until the player acknowledges them. */
+export function isPendingRequiredTvEvent(event: TvEvent, week = Infinity): boolean {
+  return (
+    event.meta?.broadcastConsumed !== true &&
+    event.meta?.forceOnTv === true &&
+    (event.meta.broadcastMustAir === true || event.meta.major === 'bellas_will') &&
+    typeof event.meta.week === 'number' &&
+    event.meta.week <= week &&
+    isVisibleOnTv(event)
+  )
+}
+
+/** The current Safety Ambush is pending only while its managed card can air. */
+export function selectPendingSafetyAmbush(
+  game: Pick<
+    GameState,
+    'gameId' | 'phase' | 'week' | 'tvFeed' | 'broadcastQueue' | 'lohNominationPlan'
+  >
 ): TvEvent | undefined {
   const plan = game.lohNominationPlan
   if (game.phase !== 'pos_ceremony_results' || plan?.week !== game.week || !plan.revealed)
     return undefined
   const id = `backdoor:${game.gameId}:${game.week}:${plan.targetId}`
+  if (!game.broadcastQueue?.includes(id)) return undefined
   return game.tvFeed.find(
     (event) =>
       event.id === id &&
       event.meta?.phase === game.phase &&
       event.meta?.week === game.week &&
+      event.meta.forceOnTv === true &&
       event.meta.broadcastConsumed !== true &&
       isVisibleOnTv(event)
   )
@@ -130,7 +147,7 @@ export function pinBroadcastQueueHead(queue: readonly string[], activeEventId?: 
   return [activeEventId, ...queue.filter((id) => id !== activeEventId)]
 }
 
-/** Resolve only pending events whose delivery window exactly matches this phase. */
+/** Required public reveals remain pending after their original delivery window closes. */
 export function selectCurrentBroadcastEvents(
   queue: readonly string[] | undefined,
   feed: readonly TvEvent[],
@@ -140,7 +157,13 @@ export function selectCurrentBroadcastEvents(
   isRenderable: (event: TvEvent) => boolean = () => true
 ): TvEvent[] {
   const byId = new Map(feed.map((event) => [event.id, event] as const))
-  const ids = pinBroadcastQueueHead(queue ?? [], activeEventId)
+  const requiredIds = new Set(
+    feed
+      .filter((event) => isPendingRequiredTvEvent(event, week))
+      .reverse()
+      .map((event) => event.id)
+  )
+  const ids = pinBroadcastQueueHead([...requiredIds, ...(queue ?? [])], activeEventId)
   const seen = new Set<string>()
   return ids.flatMap((id) => {
     if (seen.has(id)) return []
@@ -149,8 +172,7 @@ export function selectCurrentBroadcastEvents(
     if (
       !event ||
       event.meta?.broadcastConsumed === true ||
-      event.meta?.phase !== phase ||
-      event.meta?.week !== week ||
+      (!requiredIds.has(id) && (event.meta?.phase !== phase || event.meta?.week !== week)) ||
       !isRenderable(event)
     ) {
       return []

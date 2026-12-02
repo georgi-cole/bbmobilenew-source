@@ -1,9 +1,11 @@
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 const GAME_SCREEN_UI_KEY_PREFIX = 'bbmobilenew:gameScreenUi:'
 const GAME_SCREEN_PROMPT_KEY_PREFIX = 'bbmobilenew:gameScreenPrompt:'
 
 function readStorage(key: string): string | null {
+  if (isPracticeDayRuntime) return null
   try {
     return localStorage.getItem(key)
   } catch {
@@ -12,6 +14,7 @@ function readStorage(key: string): string | null {
 }
 
 function writeStorage(key: string, value: string | null): void {
+  if (isPracticeDayRuntime) return
   try {
     if (!value) {
       localStorage.removeItem(key)

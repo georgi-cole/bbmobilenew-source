@@ -2,17 +2,18 @@ import { requestAmbush } from '../cinematic/ceremonies/runtime.mjs'
 import type { Middleware } from '@reduxjs/toolkit'
 import type { GameState } from '../types'
 import { getPresentationOwner } from '../services/presentation/presentationOwnership'
-import { selectPendingAmbushBroadcast } from './fauxTvPresentation'
+import { selectPendingSafetyAmbush } from './fauxTvPresentation'
 
 type BackdoorPresentationState = {
   game: Pick<
     GameState,
     | 'gameId'
-    | 'week'
     | 'phase'
+    | 'week'
     | 'lohId'
     | 'players'
     | 'tvFeed'
+    | 'broadcastQueue'
     | 'activeBroadcastEventId'
     | 'lohNominationPlan'
     | 'lohSocialPlan'
@@ -37,7 +38,7 @@ function canonicalizeLohTargetLog(action: unknown, state: BackdoorPresentationSt
         targetId?: string
         subjectId?: string
         narrative?: string
-        context?: { lohPlanType?: 'current_target' | 'backup_plan' }
+        context?: { lohPlanType?: 'current_target' | 'backup_plan'; lohDisclosureOutcome?: string }
         [key: string]: unknown
       }
       [key: string]: unknown
@@ -49,6 +50,7 @@ function canonicalizeLohTargetLog(action: unknown, state: BackdoorPresentationSt
   if (
     !entry ||
     entry.actionId !== 'ask_loh_target' ||
+    entry.context?.lohDisclosureOutcome != null ||
     !entry.actorId ||
     !plan ||
     plan.week !== state.game.week ||
@@ -223,10 +225,7 @@ function playBackdoorFauxTvEffect(): void {
   timer = window.setTimeout(cleanup, BACKDOOR_EFFECT_MS + 40)
 }
 
-/**
- * Let the outgoing replacement spotlight finish its exit before accenting the
- * visible Ambush card. The callback stays scoped to that specific broadcast.
- */
+/** Wait for the outgoing ceremony to clear before accenting its exact TV card. */
 function scheduleBackdoorFauxTvEffect(isCurrent: () => boolean): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return
 
@@ -266,7 +265,9 @@ function scheduleBackdoorFauxTvEffect(isCurrent: () => boolean): void {
           return
         }
         pendingCeremonyCleanup = null
-        if (getPresentationOwner()?.groupId === 'tv-announcement') playBackdoorFauxTvEffect()
+        if (!document.hidden && getPresentationOwner()?.groupId === 'tv-announcement') {
+          playBackdoorFauxTvEffect()
+        }
       }, CEREMONY_CLEAR_SETTLE_MS)
       return
     }
@@ -297,37 +298,42 @@ function scheduleBackdoorFauxTvEffect(isCurrent: () => boolean): void {
  * also canonicalizes ask-LOH-target activity before other social middleware sees it.
  */
 export const backdoorPresentationMiddleware: Middleware = (api) => (next) => (action) => {
-  const stateBefore = api.getState() as BackdoorPresentationState
-  const forwardedAction = canonicalizeLohTargetLog(action, stateBefore)
+  const before = (api.getState() as BackdoorPresentationState).game
+  const forwardedAction = canonicalizeLohTargetLog(action, { game: before })
   const result = next(forwardedAction)
   const after = (api.getState() as BackdoorPresentationState).game
-  const actionType =
-    typeof forwardedAction === 'object' && forwardedAction !== null && 'type' in forwardedAction
-      ? String((forwardedAction as { type: unknown }).type)
-      : ''
+  if (before.activeBroadcastEventId === after.activeBroadcastEventId) return result
 
-  if (after.activeBroadcastEventId !== stateBefore.game.activeBroadcastEventId) {
-    pendingCeremonyCleanup?.()
-    activeCleanup?.()
-    const ambush =
-      actionType === 'game/claimActiveBroadcastEvent' && selectPendingAmbushBroadcast(after)
-    if (ambush && after.activeBroadcastEventId === ambush.id) {
-      const isCurrent = () => {
-        const current = (api.getState() as BackdoorPresentationState).game
-        return (
-          current.activeBroadcastEventId === ambush.id &&
-          selectPendingAmbushBroadcast(current)?.id === ambush.id
-        )
-      }
-      // TvZone claims this card in its layout handoff. Offer the VIP film
-      // before the browser paints it, then accent that same card on return.
-      if (
-        !requestAmbush(() => {
-          if (isCurrent()) playBackdoorFauxTvEffect()
-        })
+  pendingCeremonyCleanup?.()
+  activeCleanup?.()
+  if (
+    typeof forwardedAction !== 'object' ||
+    forwardedAction === null ||
+    !('type' in forwardedAction) ||
+    forwardedAction.type !== 'game/claimActiveBroadcastEvent'
+  ) {
+    return result
+  }
+
+  const ambush = selectPendingSafetyAmbush(after)
+  if (ambush?.id && after.activeBroadcastEventId === ambush.id) {
+    const isCurrent = () => {
+      const current = (api.getState() as BackdoorPresentationState).game
+      return (
+        current.activeBroadcastEventId === ambush.id &&
+        selectPendingSafetyAmbush(current)?.id === ambush.id
       )
-        scheduleBackdoorFauxTvEffect(isCurrent)
     }
+    let returned = false
+    const revealLed = () => {
+      if (returned || !isCurrent()) return
+      returned = true
+      scheduleBackdoorFauxTvEffect(isCurrent)
+    }
+
+    // The card claim identifies the actual on-air Ambush, after the replacement
+    // presentation. The VIP film returns to that card if it is still pending.
+    if (!requestAmbush(revealLed)) revealLed()
   }
 
   return result

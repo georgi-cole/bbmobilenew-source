@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import yaml from 'js-yaml'
+import plist from 'plist'
 
 const workflow = yaml.load(
   readFileSync(new URL('../.github/workflows/ios-testflight.yml', import.meta.url), 'utf8')
@@ -12,24 +13,34 @@ const recovery = yaml.load(
 )
 const scripts = (job) => job.steps.map((step) => step.run ?? '').join('\n')
 
-test('every main update starts a build, while manual candidate builds remain available', () => {
-  assert.deepEqual(workflow.on.push.branches, ['main'])
-  assert.equal(workflow.on.push.paths, undefined)
-  assert.equal(workflow.on.push['paths-ignore'], undefined)
-  assert.ok(Object.hasOwn(workflow.on, 'workflow_dispatch'))
-  assert.equal(workflow.on.pull_request, undefined)
-  assert.equal(workflow.on.pull_request_target, undefined)
+test('store uploads require an explicit run with a selectable platform', () => {
+  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch'])
+  const platform = workflow.on.workflow_dispatch.inputs.platform
+  assert.deepEqual(platform.options, ['both', 'ios', 'android'])
+  assert.equal(platform.default, 'both')
+  assert.match(workflow.jobs.quality.if, /refs\/heads\/release\/testflight-/)
+  assert.match(workflow.jobs.upload.if, /inputs\.platform != 'android'/)
+  assert.equal(
+    workflow.jobs.android.if,
+    "github.ref == 'refs/heads/main' && inputs.platform != 'ios'"
+  )
 })
 
 test('signing jobs require successful source validation and use read-only repository access', () => {
   assert.equal(workflow.permissions.contents, 'read')
   assert.ok(workflow.jobs.quality.steps.some((step) => step.run === 'npm run check:pr'))
-  assert.equal(workflow.jobs.upload.needs, 'quality')
-  assert.equal(workflow.jobs.android.needs, 'quality')
+  assert.deepEqual(workflow.jobs.upload.needs, ['quality', 'cinematic-media'])
+  assert.deepEqual(workflow.jobs.android.needs, ['quality', 'cinematic-media'])
   assert.equal(workflow.jobs.quality.env, undefined)
+  assert.equal(workflow.jobs.upload.permissions, undefined)
+  assert.equal(workflow.jobs.android.permissions, undefined)
+  const media = workflow.jobs['cinematic-media']
+  assert.equal(media.needs, 'quality')
+  assert.equal(media.permissions.contents, 'write')
+  assert.ok(media.steps.some((step) => step.run === 'node scripts/publish-vip-cinematic-pack.mjs'))
 })
 
-test('back-to-back merges queue without replacing pending or active uploads', () => {
+test('back-to-back dispatches queue without replacing pending or active uploads', () => {
   assert.equal(workflow.concurrency['cancel-in-progress'], false)
   assert.equal(workflow.concurrency.queue, 'max')
 })
@@ -49,6 +60,45 @@ test('iOS retries receive a distinct build number used by the native archive', (
   assert.equal(job.env.IOS_BUILD_NUMBER, '${{ github.run_id }}.${{ github.run_attempt }}')
   assert.ok(scripts(job).includes('CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER"'))
   assert.ok(scripts(job).includes('altool --upload-app'))
+})
+
+test('iOS 27 launches the scene-based app on a simulator before archiving and uploading', () => {
+  const info = plist.parse(
+    readFileSync(new URL('../ios/App/App/Info.plist', import.meta.url), 'utf8')
+  )
+  const scenes = info.UIApplicationSceneManifest
+  assert.equal(scenes.UIApplicationSupportsMultipleScenes, false)
+  assert.deepEqual(scenes.UISceneConfigurations.UIWindowSceneSessionRoleApplication, [
+    {
+      UISceneConfigurationName: 'Main',
+      UISceneDelegateClassName: '$(PRODUCT_MODULE_NAME).SceneDelegate',
+      UISceneStoryboardFile: 'Main',
+    },
+  ])
+  const steps = workflow.jobs.upload.steps.map(({ name }) => name)
+  const smoke = steps.indexOf('Smoke-test iOS 27 launch')
+  const web = steps.indexOf('Build the production iOS web bundle')
+  const archive = steps.indexOf('Archive and export the signed app')
+  assert.ok(web >= 0 && smoke > web && archive > smoke)
+})
+
+test('iOS keeps both app configurations and the signed store package iPhone-only', () => {
+  const project = readFileSync(
+    new URL('../ios/App/App.xcodeproj/project.pbxproj', import.meta.url),
+    'utf8'
+  )
+  const configuredFamilies = Array.from(
+    project.matchAll(/TARGETED_DEVICE_FAMILY = ([^;]+);/g),
+    (match) => match[1]
+  )
+  assert.deepEqual(configuredFamilies, ['1', '1'])
+  const steps = workflow.jobs.upload.steps
+  const archive = steps.findIndex(({ name }) => name === 'Archive and export the signed app')
+  const verify = steps.findIndex(({ name }) => name === 'Verify the signed IPA targets iPhone only')
+  const upload = steps.findIndex(({ name }) => name === 'Upload the build to App Store Connect')
+  assert.ok(archive >= 0 && verify > archive && upload > verify)
+  assert.match(steps[verify].run, /families != \[1\]/)
+  assert.match(steps[verify].run, /UIDeviceFamily/)
 })
 
 test('iOS upload completion includes compliance and verified internal availability', () => {
@@ -110,13 +160,35 @@ test('Android signing uses the existing upload key and keeps its passwords out o
   }
 })
 
-test('Android artifacts contain the signed AAB without exporting signing material', () => {
+test('Android artifacts contain the signed AAB and diagnostics without exporting signing material', () => {
   const artifacts = workflow.jobs.android.steps.filter((step) =>
     step.uses?.startsWith('actions/upload-artifact@')
   )
   assert.equal(artifacts.length, 1)
-  assert.equal(artifacts[0].with.path, 'android/app/build/outputs/bundle/release/app-release.aab')
+  assert.match(
+    artifacts[0].with.path,
+    /android\/app\/build\/outputs\/bundle\/release\/app-release\.aab/
+  )
+  assert.match(
+    artifacts[0].with.path,
+    /android\/app\/build\/outputs\/mapping\/release\/mapping\.txt/
+  )
+  assert.match(
+    artifacts[0].with.path,
+    /android\/app\/build\/outputs\/native-debug-symbols\/release\/native-debug-symbols\.zip/
+  )
   assert.equal(artifacts[0].with['if-no-files-found'], 'error')
+  assert.match(gradle, /minifyEnabled true/)
+  assert.match(gradle, /debugSymbolLevel 'FULL'/)
+  assert.match(
+    scripts(workflow.jobs.android),
+    /BUNDLE-METADATA\/com\.android\.tools\.build\.obfuscation\/proguard\.map/
+  )
+  assert.match(scripts(workflow.jobs.android), /native_symbols_embedded=true/)
+  assert.match(
+    scripts(workflow.jobs.android),
+    /Native debug symbols are not embedded; check the build warning for pre-stripped native libraries\./
+  )
   assert.ok(scripts(workflow.jobs.android).includes('ANDROID_VERSION_CODE=$(date +%s)'))
   assert.ok(gradle.includes("System.getenv('ANDROID_VERSION_CODE')"))
   assert.ok(gradle.includes('automaticVersionCode.toLong() > 2100000000L'))
