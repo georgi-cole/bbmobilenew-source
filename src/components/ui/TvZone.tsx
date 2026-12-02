@@ -86,6 +86,7 @@ import PublicSaveReveal from '../PublicSaveReveal/PublicSaveReveal'
 import { isVisibleInMainLog, isVisibleOnTv } from '../../services/activityService'
 import type { TvEvent } from '../../types'
 import TopUtilityButton from '../TopUtilityButton/TopUtilityButton'
+import { tribunalHighlightsEnabled } from '../../features/tribunal/tribunalHighlights'
 import TribunalHighlightsChip from '../TribunalHighlights/TribunalHighlightsChip'
 import { getViewportMessageKey } from './tvZoneKeys'
 import {
@@ -2152,7 +2153,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
             </span>
           )}
           {/* Alive/total moved to the Housemates occupancy chip so this header can host direct audio toggles. */}
-          <TribunalHighlightsChip />
+          {tribunalHighlightsEnabled() && <TribunalHighlightsChip />}
           <TopUtilityButton
             icon="music"
             ariaLabel="Music"
@@ -2321,12 +2322,13 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
               />
             )}
 
-            {gameState.twistActive && !gameState.weekendInterlude?.active && (
-              <div className="tv-zone__twist-badge" aria-hidden="true">
-                <span>🌀</span>
-                SHOCK
-              </div>
-            )}
+            {(gameState.twistActive || depressionShockRainyTv) &&
+              !gameState.weekendInterlude?.active && (
+                <div className="tv-zone__twist-badge" aria-hidden="true">
+                  <span>🌀</span>
+                  SHOCK
+                </div>
+              )}
 
             {winnerBroadcast && (
               <TvAnnouncementOverlay
