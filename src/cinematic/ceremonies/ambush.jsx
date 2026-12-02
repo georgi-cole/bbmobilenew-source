@@ -23,12 +23,14 @@ function NativeAmbush({ nativeEffect, onDone }) {
       clearTimeout(timer)
       onDone()
     }
+    const hasSpotlight = () => Boolean(document.querySelector('[data-backdoor-spotlight="true"]'))
+    let shown = hasSpotlight()
     const observer = new MutationObserver(() => {
-      if (!document.querySelector('[data-backdoor-spotlight="true"]')) complete()
+      if (hasSpotlight()) shown = true
+      else if (shown) complete()
     })
     observer.observe(document.body, { childList: true, subtree: true })
     const timer = setTimeout(complete, 2300)
-    if (!document.querySelector('[data-backdoor-spotlight="true"]')) queueMicrotask(complete)
     return () => {
       done = true
       observer.disconnect()

@@ -44,6 +44,10 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-02: Reviewed the Ambush handoff after the Safety replacement reveal.
+  Standard and VIP use the same queued card. VIP keeps its film, skip and
+  fallback, with existing access and marketplace copy.
+
 - 2026-11-28: Reviewed the Faux TV Social and Incoming prompts for Standard
   and VIP/Reality. The prompts open existing moves and replies under their
   current eligibility rules and retire a Safety or nomination prompt once
