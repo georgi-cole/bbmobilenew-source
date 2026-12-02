@@ -69,6 +69,11 @@ function GuestSaveSpotlightOverlay({ target }: { target: 'more' | 'profile' }) {
 }
 
 export interface GameControlDockProps {
+  /** Replace the side modules with two actions for a presentation surface. */
+  presentationActions?: {
+    left: { label: string; onClick: () => void; disabled?: boolean }
+    right: { label: string; onClick: () => void; disabled?: boolean }
+  }
   /** Ref to the dock shell for responsive placement within the game screen. */
   dockRef?: Ref<HTMLDivElement>
   onChatClick?: () => void
@@ -128,6 +133,7 @@ export interface GameControlDockProps {
 }
 
 export default function GameControlDock({
+  presentationActions,
   dockRef,
   onChatClick,
   onIncomingRequestsClick,
@@ -274,6 +280,62 @@ export default function GameControlDock({
     onPrimaryActionClick?.()
   }
 
+  const dockShell = (
+    <img
+      className="game-control-dock__shell fab-shell"
+      src={shellSrc}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+    />
+  )
+
+  if (presentationActions) {
+    return (
+      <nav className="game-control-dock-navigation" aria-label="Main navigation">
+        <div
+          ref={dockRef}
+          className="game-control-dock fab-clean"
+          role="toolbar"
+          aria-label="Game actions"
+        >
+          {dockShell}
+          <button
+            type="button"
+            className="game-control-dock__presentation-action game-control-dock__presentation-action--left"
+            disabled={presentationActions.left.disabled}
+            onClick={presentationActions.left.onClick}
+          >
+            {presentationActions.left.label}
+          </button>
+          <img
+            className={`game-control-dock__play fab-play${primaryDisabled ? ' game-control-dock__play--disabled' : ''}`}
+            src={playSrc}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+          />
+          <span className="game-control-dock__play-face" data-onboarding-target="play" />
+          <button
+            type="button"
+            className="dock-hit-area hit-play dock-hit-area--play"
+            aria-label={primaryLabel}
+            disabled={primaryDisabled}
+            onClick={onPrimaryActionClick}
+          />
+          <button
+            type="button"
+            className="game-control-dock__presentation-action game-control-dock__presentation-action--right"
+            disabled={presentationActions.right.disabled}
+            onClick={presentationActions.right.onClick}
+          >
+            {presentationActions.right.label}
+          </button>
+        </div>
+      </nav>
+    )
+  }
+
   const navigation = (
     <nav className="game-control-dock-navigation" aria-label="Main navigation">
       <div
@@ -289,13 +351,7 @@ export default function GameControlDock({
             </button>,
             socialCueHost
           )}
-        <img
-          className="game-control-dock__shell fab-shell"
-          src={shellSrc}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-        />
+        {dockShell}
         <img
           className="game-control-dock__icon fab-icon home"
           src={navAssetUrl('home_approved_final.svg')}

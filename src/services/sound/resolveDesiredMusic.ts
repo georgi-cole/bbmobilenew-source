@@ -16,7 +16,7 @@ import {
   type ResolvedMusicCue,
 } from './musicConfig'
 import type { MusicTrack } from './musicTracks'
-import { resolveSpecialMusicCue } from './specialMusicCues'
+import { resolveConfessionalRoomCue, resolveSpecialMusicCue } from './specialMusicCues'
 
 const HOUSE_MENU_DESTINATION_ROUTES = new Set([
   'settings',
@@ -62,6 +62,7 @@ export interface MusicResolverState {
     musicScene: MusicScene
     houseMenuOpen?: boolean
     confessionalMusicMode?: ConfessionalMusicMode
+    tribunalHighlightsOpen?: boolean
   }
 }
 
@@ -80,6 +81,9 @@ export function resolveDesiredMusicCue(
       inheritedAssignments: [],
     }
   }
+
+  if (state.ui.tribunalHighlightsOpen && /^#\/game(?:[/?#]|$)/.test(hash))
+    return resolveConfessionalRoomCue(config)
 
   const pendingChallenge = state.challenge.pending
   const baseCue = resolveMusicCue(

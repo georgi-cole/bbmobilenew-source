@@ -86,6 +86,8 @@ import PublicSaveReveal from '../PublicSaveReveal/PublicSaveReveal'
 import { isVisibleInMainLog, isVisibleOnTv } from '../../services/activityService'
 import type { TvEvent } from '../../types'
 import TopUtilityButton from '../TopUtilityButton/TopUtilityButton'
+import { tribunalHighlightsEnabled } from '../../features/tribunal/tribunalHighlights'
+import TribunalHighlightsChip from '../TribunalHighlights/TribunalHighlightsChip'
 import { getViewportMessageKey } from './tvZoneKeys'
 import {
   getPresentationOwner,
@@ -2151,6 +2153,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
             </span>
           )}
           {/* Alive/total moved to the Housemates occupancy chip so this header can host direct audio toggles. */}
+          {tribunalHighlightsEnabled() && <TribunalHighlightsChip />}
           <TopUtilityButton
             icon="music"
             ariaLabel="Music"

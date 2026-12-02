@@ -36,6 +36,27 @@ function makeState(overrides: Partial<RootState> = {}): RootState {
 }
 
 describe('resolveDesiredMusic', () => {
+  it('uses the lounge cue only while Highlights owns the game screen', () => {
+    const state = makeState()
+    const roomCue = resolveDesiredMusicCue(state, '#/diary-room')
+    state.ui.tribunalHighlightsOpen = true
+    for (const phase of [
+      'week_start',
+      'eviction_results',
+      'final3',
+      'jury_announcement',
+    ] as const) {
+      state.game.phase = phase
+      expect(resolveDesiredMusicCue(state, '#/game?phonePreview=true')).toEqual(roomCue)
+    }
+    expect(resolveDesiredMusic(state, '#/how-to-play/tutorial')).toBe('none')
+    expect(resolveDesiredMusic(state, '#/')).toBe('introhub')
+    state.ui.tribunalHighlightsOpen = false
+    state.game.phase = 'jury'
+    state.ui.musicScene = 'jury_voting'
+    expect(resolveDesiredMusic(state, '#/game')).toBe('jury_voting')
+  })
+
   it('silences the tutorial host even when a season still has a music cue', () => {
     const state = makeState({ ui: { musicScene: 'season_recap' } })
     expect(resolveDesiredMusic(state, '#/how-to-play/tutorial')).toBe('none')

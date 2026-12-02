@@ -541,6 +541,10 @@ store listings or change configured prices.
   device-test packaging preserve those same offers. QA builds simulate native
   purchases, use separate identifiers, and are not store products.
 
+- 2026-12-02: Reviewed Tribunal Highlights and its sequester guide. The opt-in
+  feature adds condensed viewing and replay controls for eligible jurors.
+  Existing products, access, prices, rewards and Store benefits stay the same.
+
 - 2026-10-29: Reviewed the Tribunal Agree/Exit choice and its sequester arrival
   and season departure scenes. These are base post-elimination presentations.
   They add no purchasable content and change no premium access gates, prices,
