@@ -1433,6 +1433,24 @@ export function respondToIncomingInteraction(submission: IncomingReplySubmission
     if (!responseType) return
     if (resolveAiFacadeReply(dispatch, getState, interaction, responseType)) return
 
+    if (
+      interaction.payload?.scenarioKey === 'social_engagement_check_in' &&
+      responseType === 'dismiss'
+    ) {
+      dispatch(
+        resolveIncomingInteraction({
+          interactionId,
+          resolvedWith: responseType,
+          resolvedLabel: responseLabel,
+          resolvedChoiceId: choiceId,
+          outcomeText: 'You left the invitation for now. No promise was made.',
+          resolvedAt,
+          resolvedWeek: currentWeek,
+        })
+      )
+      return
+    }
+
     if (responseAction === 'ask_deal_terms' || responseAction === 'ask_nomination_read') {
       const scenario = interaction.payload?.scenarioKey
       const human = state.game.players.find(({ isUser }) => isUser)

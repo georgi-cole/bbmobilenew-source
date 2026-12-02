@@ -429,6 +429,33 @@ describe('meaningful social participation', () => {
     ).toHaveLength(1)
   })
 
+  it.each([false, true])('lets players leave the optional check-in quietly (Drama %s)', (drama) => {
+    const { store, day, getState, dispatch } = fixture()
+    store.dispatch(patchGame({ dramaSocialMode: drama }))
+    for (let current = 1; current <= 4; current++) day(current)
+    const before = getState().social
+    const invitation = before.incomingInteractions.find(
+      (entry) => entry.payload?.scenarioKey === 'social_engagement_check_in'
+    )!
+
+    dispatch(
+      respondToIncomingInteraction({ interactionId: invitation.id, choiceId: 'engagement:later' })
+    )
+
+    const after = getState().social
+    expect(after.incomingInteractions.find((entry) => entry.id === invitation.id)).toMatchObject({
+      resolved: true,
+      resolutionOrigin: 'player',
+      resolvedWith: 'dismiss',
+      resolvedChoiceId: 'engagement:later',
+    })
+    expect(after.relationships).toEqual(before.relationships)
+    expect(after.reality.relationships).toEqual(before.reality.relationships)
+    expect(after.socialMemory).toEqual(before.socialMemory)
+    expect(after.commitments).toEqual(before.commitments)
+    expect(participationForDay(getState(), 'user', 4).credits).toBe(0)
+  })
+
   it('makes social backing matter to a Tribunal read without fabricating betrayal or erasing competition credit', () => {
     const { day, getState } = fixture(false)
     const before = realityJurorScorecard('ai-1', ['user', 'ai-7'], getState().social.reality)!

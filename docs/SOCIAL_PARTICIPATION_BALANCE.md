@@ -24,4 +24,4 @@ The ledger is saved, bounded and idempotent per game day. Reloading or double-ad
 
 This replaces the former runtime quiet-game suspicion path, which interpreted silence as a possible secret agenda. Repeated competition exits retain their existing, separate behavior rule.
 
-The check-in offers a real comparison of positions, a noncommittal conversation or an explanation of a quiet strategy. It never asks the player to buy resources or promise a vote. Ignoring that optional invitation closes it without an additional response penalty.
+The check-in offers a real comparison of positions, a noncommittal conversation or an explanation of a quiet strategy. It never asks the player to buy resources or promise a vote. Leaving it for later or allowing it to expire closes it without an additional response penalty.
