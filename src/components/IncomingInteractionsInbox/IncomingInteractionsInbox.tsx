@@ -9,6 +9,7 @@ import {
   selectSocialCommitments,
 } from '../../social/socialSlice'
 import { getIncomingInteractionPriority } from '../../social/incomingInteractionScheduler'
+import { getLohOpeningWarningFollowUp } from '../../social/lohNominationPlanCopy'
 import {
   getIncomingInteractionTypeLabel,
   respondToIncomingInteraction,
@@ -49,6 +50,10 @@ import {
   getIncomingInteractionResponsePolicy,
   type IncomingInteractionResponsePolicy,
 } from '../../social/socialRuntimeConfig'
+import {
+  isRequiredIncomingDecision,
+  selectRequiredIncomingDecision,
+} from '../../social/incomingDecisions'
 import type {
   DramaBelief,
   IncomingInteraction,
@@ -65,6 +70,7 @@ import {
   isIncomingInteractionUrgent,
 } from '../../social/incomingInteractionDeadline'
 import PlayerAvatar from '../PlayerAvatar/PlayerAvatar'
+import HubmateChoiceChip from '../SocialPanelV2/HubmateChoiceChip'
 import ContextualGuidePrompt from '../../onboarding/ContextualGuidePrompt'
 import {
   hasSeenContextualGuide,
@@ -272,6 +278,8 @@ interface InteractionItemProps {
   priority: IncomingInteractionPriority
   policy: IncomingInteractionResponsePolicy
   showActions: boolean
+  needsAnswer: boolean
+  focused: boolean
   playerById: Map<string, Player>
   currentWeek: number
   currentPhase: string
@@ -281,7 +289,7 @@ interface InteractionItemProps {
     choiceId: string,
     action?: IncomingInteractionResponseAction
   ) => void
-  safetyContext: Pick<GameState, 'players' | 'nomineeIds'>
+  game: GameState
   relationships: RelationshipsMap
   socialMemory: SocialMemoryMap
   humanId: string
@@ -294,12 +302,14 @@ function InteractionItem({
   priority,
   policy,
   showActions,
+  needsAnswer,
+  focused,
   playerById,
   currentWeek,
   currentPhase,
   onRead,
   onRespond,
-  safetyContext,
+  game,
   relationships,
   socialMemory,
   humanId,
@@ -307,6 +317,15 @@ function InteractionItem({
   interactionDramaMode,
 }: InteractionItemProps) {
   const itemRef = useRef<HTMLDivElement>(null)
+  const [nominationChoiceId, setNominationChoiceId] = useState('')
+  useEffect(() => {
+    if (!focused) return
+    const frame = window.requestAnimationFrame(() => {
+      itemRef.current?.scrollIntoView?.({ block: 'nearest' })
+      itemRef.current?.focus({ preventScroll: true })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [focused])
   const fromPlayer = playerById.get(interaction.fromId)
   const fromName = fromPlayer?.name ?? interaction.fromId
   const safetyConsultation = getSafetyConsultationScenario(interaction)
@@ -374,12 +393,21 @@ function InteractionItem({
               interaction,
               tone,
               interactionDramaMode,
-              safetyContext
+              game
             )
           )
         : [],
-    [shouldShowActions, interaction, tone, interactionDramaMode, safetyContext]
+    [shouldShowActions, interaction, tone, interactionDramaMode, game]
   )
+  const nominationChoices = responseOptions.flatMap((option) => {
+    if (!option.nominationTargetId) return []
+    const player = playerById.get(option.nominationTargetId)
+    return player ? [{ id: option.id, player }] : []
+  })
+  const selectedNominationChoice = nominationChoices.find(
+    (option) => option.id === nominationChoiceId
+  )
+  const buttons = responseOptions.filter((option) => !option.nominationTargetId)
 
   const resolvedLabel = interaction.resolved
     ? formatResponseLabel(interaction)
@@ -392,6 +420,9 @@ function InteractionItem({
   return (
     <div
       ref={itemRef}
+      tabIndex={focused ? -1 : undefined}
+      data-interaction-id={interaction.id}
+      data-reply-required={needsAnswer || undefined}
       className={`inbox-item inbox-item--priority-${priority} inbox-item--policy-${policy}${
         isUnread ? ' inbox-item--unread' : ''
       }${interaction.resolved ? ' inbox-item--resolved' : ''}`}
@@ -414,7 +445,7 @@ function InteractionItem({
         <div className="inbox-item__title">
           <div className="inbox-item__from-row">
             <span className="inbox-item__from">{fromName}</span>
-            {priority === 'high' && policy === 'required' && (
+            {needsAnswer && (
               <span className="inbox-item__priority inbox-item__priority--high">Important</span>
             )}
           </div>
@@ -449,6 +480,19 @@ function InteractionItem({
         <p className="inbox-item__choice-context">{safetyContextText}</p>
       )}
 
+      {interaction.dialogue && (
+        <div
+          className="inbox-item__feedback"
+          aria-label="Follow-up conversation"
+          aria-live="polite"
+        >
+          <p className="inbox-item__question">You · {interaction.dialogue.label}</p>
+          <p className="inbox-item__reaction">
+            {fromName} replies: “{interaction.dialogue.reply}”
+          </p>
+        </div>
+      )}
+
       {(reactionText || outcomeText) && (
         <div className="inbox-item__feedback" aria-label="Response">
           {reactionText && <p className="inbox-item__reaction">{reactionText}</p>}
@@ -466,28 +510,67 @@ function InteractionItem({
       )}
 
       {shouldShowActions && (
-        <div
-          className={
-            safetyConsultation ||
-            responseOptions.length > 4 ||
-            responseOptions.some((option) => option.createsCommitment || option.label.length > 26)
-              ? 'inbox-item__actions inbox-item__actions--stacked'
-              : 'inbox-item__actions'
-          }
-        >
-          {responseOptions.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              data-response-type={option.responseType}
-              data-response-action={option.action}
-              className={`inbox-action inbox-action--${option.style}`}
-              onClick={() => onRespond(interaction.id, option.id, option.action)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <>
+          {nominationChoices.length > 0 && (
+            <div className="inbox-item__nomination-choice">
+              <div
+                className="inbox-item__nomination-chips"
+                role="group"
+                aria-label="Hubmate to keep clear of"
+              >
+                {nominationChoices.map(({ id, player }, index) => {
+                  const duplicateName = nominationChoices.some(
+                    (choice) => choice.id !== id && choice.player.name === player.name
+                  )
+                  return (
+                    <HubmateChoiceChip
+                      key={id}
+                      player={player}
+                      selected={selectedNominationChoice?.id === id}
+                      label={duplicateName ? `${player.name} (hubmate ${index + 1})` : undefined}
+                      onClick={() =>
+                        setNominationChoiceId((previous) => (previous === id ? '' : id))
+                      }
+                    />
+                  )
+                })}
+              </div>
+              <button
+                type="button"
+                className="inbox-action inbox-item__share-name"
+                disabled={!selectedNominationChoice}
+                onClick={() => {
+                  if (selectedNominationChoice)
+                    onRespond(interaction.id, selectedNominationChoice.id)
+                }}
+              >
+                Share name
+              </button>
+            </div>
+          )}
+          <div
+            className={
+              safetyConsultation ||
+              buttons.length > 4 ||
+              buttons.some((option) => option.createsCommitment || option.label.length > 26)
+                ? 'inbox-item__actions inbox-item__actions--stacked'
+                : 'inbox-item__actions'
+            }
+          >
+            {buttons.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                data-response-type={option.responseType}
+                data-response-action={option.action}
+                className={`inbox-action inbox-action--${option.style}`}
+                onClick={() => onRespond(interaction.id, option.id, option.action)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </>
       )}
     </div>
   )
@@ -496,6 +579,8 @@ function InteractionItem({
 export default function IncomingInteractionsInbox() {
   const dispatch = useAppDispatch()
   const open = useAppSelector(selectIncomingInboxOpen)
+  const focusId = useAppSelector((state) => state.social.incomingInboxFocusId)
+  const required = useAppSelector((state) => (open ? selectRequiredIncomingDecision(state) : null))
   const compareWhileOpen = useCallback(
     (previous: unknown, next: unknown) => !open || previous === next,
     [open]
@@ -554,14 +639,18 @@ export default function IncomingInteractionsInbox() {
             : undefined
         ),
         policy: getIncomingInteractionResponsePolicy(interaction),
+        needsAnswer:
+          required !== null &&
+          isRequiredIncomingDecision({ game, social: { reality } }, interaction),
       })),
-    [interactions]
+    [game, interactions, reality, required]
   )
 
   const sortedInteractions = useMemo(
     () =>
       [...interactionEntries].sort(
         (left, right) =>
+          Number(right.needsAnswer) - Number(left.needsAnswer) ||
           left.interaction.createdAt - right.interaction.createdAt ||
           left.interaction.id.localeCompare(right.interaction.id)
       ),
@@ -618,6 +707,7 @@ export default function IncomingInteractionsInbox() {
   const houseUpdateCount = openInteractions.length - openConversationCount
   const headerSummary =
     [
+      required ? 'Reply required' : null,
       actionableAllianceRequests.length > 0
         ? `${actionableAllianceRequests.length} alliance decision${actionableAllianceRequests.length === 1 ? '' : 's'}`
         : null,
@@ -668,15 +758,31 @@ export default function IncomingInteractionsInbox() {
     return (
       <InteractionItem
         key={interaction.id}
-        interaction={interaction}
+        interaction={
+          !interaction.resolved &&
+          interaction.payload?.scenarioKey === 'background_nominate_human' &&
+          humanPlayer
+            ? {
+                ...interaction,
+                text:
+                  getLohOpeningWarningFollowUp(game, interaction.fromId, humanPlayer.id) ??
+                  interaction.text,
+              }
+            : interaction
+        }
         priority={priority}
         policy={policy}
         showActions={showActions}
+        needsAnswer={
+          required !== null &&
+          isRequiredIncomingDecision({ game, social: { reality } }, interaction)
+        }
+        focused={focusId === interaction.id}
         playerById={playerById}
         currentWeek={currentWeek}
         currentPhase={game.phase ?? 'week_start'}
         onRead={(interactionId) => dispatch(markIncomingInteractionRead(interactionId))}
-        safetyContext={game}
+        game={game}
         onRespond={(interactionId, choiceId, responseAction) => {
           if (!responseAction) {
             setRecentlyResolvedIds((current) => {

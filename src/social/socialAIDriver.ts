@@ -1295,7 +1295,6 @@ function candidateForPlayer(
       ? 'pitch_target'
       : null
   if (contactBoundary && nemesis && !strategicNemesisAction) return null
-  const individualCampaign = attempt === 0 ? planAiCampaignMove(state, player.id) : null
   const allianceCampaign =
     attempt === 0
       ? getAllianceCampaignMove({
@@ -1317,6 +1316,7 @@ function candidateForPlayer(
           atRiskActorIds: state.game.nomineeIds ?? [],
         })
       : null
+  const campaign = allianceCampaign ?? (attempt === 0 ? planAiCampaignMove(state, player.id) : null)
   const relationshipCandidate =
     dramaMode && attempt === 0 ? relationshipCandidateForPlayer(state, player) : null
   const pregnancyTestCandidate = dramaMode
@@ -1351,8 +1351,7 @@ function candidateForPlayer(
 
   const policyActionId =
     strategicNemesisAction ??
-    individualCampaign?.actionId ??
-    allianceCampaign?.actionId ??
+    campaign?.actionId ??
     pregnancyTestCandidate?.actionId ??
     pregnancyCandidate?.actionId ??
     relationshipCandidate?.actionId ??
@@ -1395,8 +1394,7 @@ function candidateForPlayer(
     !pregnancyCandidate &&
     !pregnancyTestCandidate &&
     !dramaMove &&
-    !allianceCampaign &&
-    !individualCampaign &&
+    !campaign &&
     allianceBias >= 20 &&
     policyActionId !== 'proposeAlliance' &&
     (_tickCount + attempt + player.id.length) % 5 === 0
@@ -1417,12 +1415,9 @@ function candidateForPlayer(
   } else if (strategicNemesisAction && human) {
     targetIds = [state.game.lohId!]
     subjectId = human.id
-  } else if (individualCampaign) {
-    targetIds = individualCampaign.targetIds
-    subjectId = individualCampaign.subjectId
-  } else if (allianceCampaign) {
-    targetIds = allianceCampaign.targetIds
-    subjectId = allianceCampaign.subjectId
+  } else if (campaign) {
+    targetIds = campaign.targetIds
+    subjectId = campaign.subjectId
   } else if (pregnancyTestCandidate) {
     targetIds = pregnancyTestCandidate.targetIds
   } else if (pregnancyCandidate) {
@@ -1472,8 +1467,7 @@ function candidateForPlayer(
       pregnancyTestCandidate?.reason ??
       pregnancyCandidate?.reason ??
       relationshipCandidate?.reason ??
-      individualCampaign?.reason ??
-      allianceCampaign?.reason ??
+      campaign?.reason ??
       dramaMove?.reason ??
       `contextual policy attempt ${attempt + 1}`,
     relationshipIntent: relationshipCandidate?.relationshipIntent,

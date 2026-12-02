@@ -142,6 +142,7 @@ type RealityActualVoteInput = {
   phase: string
   eventId: string
   eligibleTargetIds?: string[]
+  jointTargetIds?: readonly string[]
   revealed?: boolean
   relationshipTagsByTarget?: Record<string, string[]>
   acceptedPromiseTargetIds?: string[]
@@ -187,6 +188,7 @@ function applyRealityActualVote(state: SocialState, vote: RealityActualVoteInput
     vote.eligibleTargetIds,
     {
       revealed: vote.revealed,
+      jointTargetIds: vote.jointTargetIds,
       relationshipTagsByTarget: vote.relationshipTagsByTarget,
       acceptedPromiseTargetIds: vote.acceptedPromiseTargetIds,
     }
@@ -1278,7 +1280,22 @@ const socialSlice = createSlice({
       entry.reactionText = reactionText
       entry.outcomeText = outcomeText
     },
-    /** Save a pact-offer conversation step while keeping the offer unresolved. */
+    recordIncomingDialogueTurn(
+      state,
+      action: PayloadAction<{
+        interactionId: string
+        turn: NonNullable<IncomingInteraction['dialogue']>
+      }>
+    ) {
+      const { interactionId, turn } = action.payload
+      const entry = state.incomingInteractions.find(
+        (interaction) => interaction.id === interactionId
+      )
+      if (!entry || entry.resolved || entry.dialogue) return
+      entry.read = true
+      entry.dialogue = turn
+    },
+    /** Save a pact or alliance follow-up while keeping its interaction unresolved. */
     recordIncomingInteractionFollowUp(
       state,
       action: PayloadAction<{
@@ -1623,20 +1640,24 @@ const socialSlice = createSlice({
       entry.resolutionReason = action.payload.resolutionReason
     },
     /** Manually open the social panel (e.g. via the FAB button). */
-    openSocialPanel(state) {
+    openSocialPanel(state, { payload }: PayloadAction<SocialState['panelFocus']>) {
       state.panelOpen = true
+      state.panelFocus = payload
     },
     /** Manually close the social panel. */
     closeSocialPanel(state) {
       state.panelOpen = false
+      delete state.panelFocus
     },
     /** Open the incoming interactions inbox panel. */
-    openIncomingInbox(state) {
+    openIncomingInbox(state, { payload }: PayloadAction<string | undefined>) {
       state.incomingInboxOpen = true
+      state.incomingInboxFocusId = payload
     },
     /** Close the incoming interactions inbox panel. */
     closeIncomingInbox(state) {
       state.incomingInboxOpen = false
+      delete state.incomingInboxFocusId
     },
     /** Clear only panel-session entries; persistent actionHistory is retained. */
     clearSessionLogs(state) {
@@ -1725,6 +1746,7 @@ export const {
   markAllIncomingInteractionsRead,
   resolveIncomingInteraction,
   recordIncomingInteractionFollowUp,
+  recordIncomingDialogueTurn,
   dismissIncomingInteraction,
   invalidateIncomingInteractions,
   drainEvictedPlayerSocial,

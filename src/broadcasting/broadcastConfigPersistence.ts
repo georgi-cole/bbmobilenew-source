@@ -1,3 +1,4 @@
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 import type { BroadcastOverride, CustomBroadcastMessage } from '../types'
 
 export const BROADCAST_CONFIG_STORAGE_KEY = 'bbmobilenew:broadcast-manager:v2'
@@ -52,7 +53,7 @@ function migrateCustomKeys(messages: CustomBroadcastMessage[]): CustomBroadcastM
 }
 
 export function loadBroadcastConfig(): PersistedBroadcastConfig {
-  if (typeof localStorage === 'undefined') return emptyConfig()
+  if (isPracticeDayRuntime || typeof localStorage === 'undefined') return emptyConfig()
   try {
     const raw = localStorage.getItem(BROADCAST_CONFIG_STORAGE_KEY)
     if (!raw) return emptyConfig()

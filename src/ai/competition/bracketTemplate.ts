@@ -4,8 +4,8 @@ import type { Phase } from '../../types'
  * Classic campaign competition map.
  *
  * The most specific rule matching the current day, alive-housemate count, and
- * Final 3 phase owns the random-selection pool. Keeping LOH and POS lists separate prevents
- * a short luck game from accidentally becoming the week's main competition.
+ * Final 3 phase owns each bracket selection pool. The default director applies
+ * a broader POS pool after the premiere.
  */
 
 export interface BracketBand {
@@ -25,6 +25,29 @@ export interface BracketBand {
 
 export type BracketTemplate = BracketBand[]
 
+const FINAL_THREE_COMPETITION_BANDS: BracketTemplate = [
+  {
+    label: 'Final 3 - Circuit qualifiers',
+    minPlayers: 2,
+    maxPlayers: 3,
+    phases: ['final3_comp1', 'final3_comp1_minigame', 'final3_comp2', 'final3_comp2_minigame'],
+    loh: ['finalThreeCircuit'],
+    pos: [],
+  },
+  {
+    label: 'Final 3 - Down Memory Lane duel',
+    minPlayers: 2,
+    maxPlayers: 3,
+    phases: ['final3_comp3', 'final3_comp3_minigame'],
+    loh: ['downMemoryLane'],
+    pos: [],
+  },
+]
+
+export function getFinalThreeCompetitionGameKey(phase: Phase): string | undefined {
+  return FINAL_THREE_COMPETITION_BANDS.find((band) => band.phases?.includes(phase))?.loh[0]
+}
+
 export interface ClassicCampaignContext {
   day: number
   playerCount: number
@@ -34,66 +57,81 @@ export interface ClassicCampaignContext {
   playedGameKeys?: readonly string[]
 }
 
-/**
- * Explicitly approved normal-campaign games. Registry activation alone is not
- * enough: entries only belong here after gameplay QA and campaign approval.
- */
-export const CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS = [
-  'quickTap',
-  'quickTapSeasons',
-  'blackjackTournament',
-  'riskWheel',
-  'timingBar',
-  'estimationGame',
-  'holdWall',
-  'famousFigures',
-  'silentSaboteur',
-  'majorityRules',
-  'percentagePanic',
-  'pressurePlank',
-  'colorMatch',
-  'logicLocks',
-  'snake',
-  'cardClash',
-  'hangman',
-  'tiltLabyrinth',
-  'threeDigitsQuiz',
-  'gatesOfTheEye',
-  'boxedOut',
-  'minesweeps',
-  'dontGoOver',
-  'capitalization',
-  'castleRescue',
-  'castleRescue2',
-  'glass_bridge_brutal',
-  'crystal_path_shattered',
-  'wildcardWestern',
-  'trapAuction',
-  'chainOfGreed',
-  'batteryLow',
-  'houseOfDarkness',
-  'mysticChamber',
-  'finalThreeCircuit',
-  'downMemoryLane',
-] as const
+/** Daily map status and finale-only exceptions; all entries remain in the registry. */
+export const MINIGAME_COMPETITION_MAP_STATUS = {
+  inCompetitionMap: [
+    'quickTap',
+    'quickTapSeasons',
+    'timingBar',
+    'holdWall',
+    'colorMatch',
+    'snake',
+    'riskWheel',
+    'riskWheelAbyss',
+    'crystal_path_shattered',
+    'capitalization',
+    'cardClash',
+    'boxedOut',
+    'gatesOfTheEye',
+    'chainOfGreed',
+    'majorityRules',
+    'percentagePanic',
+    'trapAuction',
+    'mysticChamber',
+    'batteryLow',
+    'blackjackTournament',
+    'glass_bridge_brutal',
+    'wildcardWestern',
+    'rockPaperScissors',
+    'lastLight',
+  ],
+  finaleOnly: ['finalThreeCircuit', 'downMemoryLane'],
+  forCalibration: [
+    'memoryMatch',
+    'estimationGame',
+    'famousFigures',
+    'silentSaboteur',
+    'pressurePlank',
+    'logicLocks',
+    'hangman',
+    'tiltLabyrinth',
+    'threeDigitsQuiz',
+    'minesweeps',
+    'dontGoOver',
+    'castleRescue',
+    'castleRescueRemastered',
+    'castleRescue2',
+    'castleRescue2Remastered',
+    'houseOfDarkness',
+  ],
+} as const
+
+/** Explicitly approved games for the automatic season competition map. */
+export const CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS = MINIGAME_COMPETITION_MAP_STATUS.inCompetitionMap
+
+/** Finale games with dedicated phase pools, kept out of ordinary daily draws. */
+export const CLASSIC_CAMPAIGN_FINALE_GAME_KEYS = MINIGAME_COMPETITION_MAP_STATUS.finaleOnly
+
+/** Active games held out of the automatic map while their AI balance is calibrated. */
+export const CLASSIC_CAMPAIGN_CALIBRATION_GAME_KEYS = MINIGAME_COMPETITION_MAP_STATUS.forCalibration
 
 /** Per-game story prerequisites that apply in addition to the roster map. */
 export const CLASSIC_CAMPAIGN_GAME_MIN_DAY: Partial<
   Record<(typeof CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS)[number], number>
 > = {
-  silentSaboteur: 4,
-  castleRescue2: 10,
   glass_bridge_brutal: 7,
   crystal_path_shattered: 8,
-  castleRescue: 8,
   wildcardWestern: 8,
+  mysticChamber: 10,
+  rockPaperScissors: 2,
+  lastLight: 2,
+  riskWheelAbyss: 2,
 }
 
 /** Narrative prerequisites that cannot be represented by day alone. */
 export const CLASSIC_CAMPAIGN_GAME_REQUIRED_PREVIOUS: Partial<
   Record<(typeof CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS)[number], string>
 > = {
-  castleRescue2: 'castleRescue',
   crystal_path_shattered: 'glass_bridge_brutal',
 }
 
@@ -102,12 +140,23 @@ export const CLASSIC_CAMPAIGN_GAME_MAX_PLAYERS: Partial<
   Record<(typeof CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS)[number], number>
 > = {
   boxedOut: 16,
+  gatesOfTheEye: 16,
+  percentagePanic: 16,
+  mysticChamber: 5,
+  rockPaperScissors: 8,
+  lastLight: 8,
 }
 
 export const CLASSIC_CAMPAIGN_GAME_MIN_PLAYERS: Partial<
   Record<(typeof CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS)[number], number>
 > = {
   boxedOut: 8,
+  gatesOfTheEye: 2,
+  percentagePanic: 2,
+  trapAuction: 8,
+  mysticChamber: 2,
+  rockPaperScissors: 5,
+  lastLight: 5,
 }
 
 export function getApprovedCompetitionGameKeys(
@@ -116,35 +165,27 @@ export function getApprovedCompetitionGameKeys(
   return [...new Set(template.flatMap((band) => [...band.loh, ...band.pos]))]
 }
 
+export const CAMPAIGN_PREMIERE: BracketBand = {
+  label: 'Day 1 · premiere',
+  minPlayers: 5,
+  maxPlayers: 16,
+  minDay: 1,
+  maxDay: 1,
+  loh: ['majorityRules', 'percentagePanic'],
+  pos: ['quickTap'],
+}
+
 /**
  * Design rules represented below:
  *
- * - Each regular season day has its own pool, targeting the expected house
- *   count with a one-player tolerance for twists and double evictions.
- * - Day 1 is a fixed premiere: LOH is a 50/50 draw between Majority Rules and
- *   Percentage Panic; POS uses Quick Tap Race.
- * - With many housemates, LOH uses fixed-round or simultaneous games and POS
- *   stays short. Sequential/turn-heavy formats remain in the large-cast days.
- * - LOH becomes longer and more technical as the season progresses.
- * - POS increasingly permits shorter, simpler, and chance-driven formats.
- * - Final 4 only uses games that make sense with four players.
- * - Elimination ladders, turn-order spectacles, and social-deduction formats
- *   stay in the large-cast portion of the season. They lose their tension when
- *   only a few housemates remain.
- * - Final 3 Parts 1 and 2 use the finale-only Final Three Circuit. Part 1 runs
- *   with all three finalists; Part 2 runs with the two Part 1 non-winners.
- * - Final 3 Part 3 is the two-player Down Memory Lane season-recall duel.
+ * - The bracket lists LOH and POS options by season day. The default director
+ *   uses the LOH pool and allows every approved daily game for POS after Day 1,
+ *   subject to the actual competition roster and story prerequisites.
+ * - Only games marked inCompetitionMap participate in automatic draws.
+ * - Final 3 Parts 1 and 2 use the Circuit qualifier. Part 3 uses Down Memory Lane.
  */
-export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
-  {
-    label: 'Day 1 · premiere',
-    minPlayers: 5,
-    maxPlayers: 16,
-    minDay: 1,
-    maxDay: 1,
-    loh: ['majorityRules', 'percentagePanic'],
-    pos: ['quickTap', 'riskWheel'],
-  },
+const BASE_BRACKET_TEMPLATE: BracketTemplate = [
+  CAMPAIGN_PREMIERE,
   {
     label: 'Day 2 · 15 hubmates (±1)',
     minPlayers: 14,
@@ -154,13 +195,12 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
     loh: [
       'holdWall',
       'blackjackTournament',
-      'famousFigures',
       'majorityRules',
       'batteryLow',
       'trapAuction',
       'boxedOut',
     ],
-    pos: ['quickTap', 'riskWheel', 'colorMatch', 'cardClash', 'dontGoOver', 'tiltLabyrinth'],
+    pos: ['quickTap', 'riskWheel', 'colorMatch', 'cardClash'],
   },
   {
     label: 'Day 3 · 14 hubmates (±1)',
@@ -168,25 +208,8 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
     maxPlayers: 15,
     minDay: 3,
     maxDay: 3,
-    loh: [
-      'blackjackTournament',
-      'famousFigures',
-      'majorityRules',
-      'silentSaboteur',
-      'batteryLow',
-      'trapAuction',
-      'boxedOut',
-    ],
-    pos: [
-      'quickTap',
-      'colorMatch',
-      'cardClash',
-      'riskWheel',
-      'dontGoOver',
-      'tiltLabyrinth',
-      'threeDigitsQuiz',
-      'logicLocks',
-    ],
+    loh: ['blackjackTournament', 'majorityRules', 'batteryLow', 'trapAuction', 'boxedOut'],
+    pos: ['quickTap', 'colorMatch', 'cardClash', 'riskWheel'],
   },
   {
     label: 'Day 4 · 13 hubmates (±1)',
@@ -194,26 +217,8 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
     maxPlayers: 14,
     minDay: 4,
     maxDay: 4,
-    loh: [
-      'blackjackTournament',
-      'famousFigures',
-      'silentSaboteur',
-      'hangman',
-      'majorityRules',
-      'batteryLow',
-      'trapAuction',
-      'boxedOut',
-    ],
-    pos: [
-      'quickTap',
-      'colorMatch',
-      'cardClash',
-      'logicLocks',
-      'riskWheel',
-      'tiltLabyrinth',
-      'dontGoOver',
-      'threeDigitsQuiz',
-    ],
+    loh: ['blackjackTournament', 'majorityRules', 'batteryLow', 'trapAuction', 'boxedOut'],
+    pos: ['quickTap', 'colorMatch', 'cardClash', 'riskWheel'],
   },
   {
     label: 'Day 5 · 12 hubmates (±1)',
@@ -221,26 +226,8 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
     maxPlayers: 13,
     minDay: 5,
     maxDay: 5,
-    loh: [
-      'snake',
-      'blackjackTournament',
-      'famousFigures',
-      'silentSaboteur',
-      'chainOfGreed',
-      'batteryLow',
-      'trapAuction',
-      'boxedOut',
-    ],
-    pos: [
-      'quickTap',
-      'colorMatch',
-      'cardClash',
-      'logicLocks',
-      'riskWheel',
-      'threeDigitsQuiz',
-      'dontGoOver',
-      'tiltLabyrinth',
-    ],
+    loh: ['snake', 'blackjackTournament', 'chainOfGreed', 'batteryLow', 'trapAuction', 'boxedOut'],
+    pos: ['quickTap', 'colorMatch', 'cardClash', 'riskWheel'],
   },
   {
     label: 'Day 6 · 11 hubmates (±1)',
@@ -248,26 +235,8 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
     maxPlayers: 12,
     minDay: 6,
     maxDay: 6,
-    loh: [
-      'snake',
-      'blackjackTournament',
-      'famousFigures',
-      'silentSaboteur',
-      'chainOfGreed',
-      'batteryLow',
-      'trapAuction',
-      'boxedOut',
-    ],
-    pos: [
-      'quickTap',
-      'colorMatch',
-      'cardClash',
-      'logicLocks',
-      'riskWheel',
-      'threeDigitsQuiz',
-      'dontGoOver',
-      'tiltLabyrinth',
-    ],
+    loh: ['snake', 'blackjackTournament', 'chainOfGreed', 'batteryLow', 'trapAuction', 'boxedOut'],
+    pos: ['quickTap', 'colorMatch', 'cardClash', 'riskWheel'],
   },
   {
     label: 'Day 7 · 9 hubmates (±1)',
@@ -278,8 +247,6 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
     loh: [
       'snake',
       'blackjackTournament',
-      'famousFigures',
-      'silentSaboteur',
       'batteryLow',
       'chainOfGreed',
       'trapAuction',
@@ -288,16 +255,7 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
       'wildcardWestern',
       'boxedOut',
     ],
-    pos: [
-      'quickTapSeasons',
-      'logicLocks',
-      'riskWheel',
-      'tiltLabyrinth',
-      'minesweeps',
-      'dontGoOver',
-      'threeDigitsQuiz',
-      'gatesOfTheEye',
-    ],
+    pos: ['quickTapSeasons', 'riskWheel', 'gatesOfTheEye'],
   },
   {
     label: 'Day 8 · 8 hubmates (±1)',
@@ -306,29 +264,16 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
     minDay: 8,
     maxDay: 8,
     loh: [
-      'castleRescue',
       'blackjackTournament',
-      'famousFigures',
       'majorityRules',
       'timingBar',
-      'estimationGame',
       'holdWall',
-      'pressurePlank',
       'capitalization',
       'chainOfGreed',
       'batteryLow',
-      'houseOfDarkness',
       'boxedOut',
     ],
-    pos: [
-      'quickTapSeasons',
-      'logicLocks',
-      'riskWheel',
-      'minesweeps',
-      'gatesOfTheEye',
-      'threeDigitsQuiz',
-      'dontGoOver',
-    ],
+    pos: ['quickTapSeasons', 'riskWheel', 'gatesOfTheEye'],
   },
   {
     label: 'Day 9 · 7 hubmates (±1)',
@@ -337,30 +282,15 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
     minDay: 9,
     maxDay: 9,
     loh: [
-      'castleRescue2',
       'blackjackTournament',
-      'famousFigures',
       'timingBar',
       'holdWall',
-      'pressurePlank',
       'capitalization',
       'chainOfGreed',
       'batteryLow',
-      'houseOfDarkness',
       'boxedOut',
     ],
-    pos: [
-      'quickTapSeasons',
-      'logicLocks',
-      'riskWheel',
-      'minesweeps',
-      'gatesOfTheEye',
-      'threeDigitsQuiz',
-      'dontGoOver',
-      'quickTap',
-      'colorMatch',
-      'tiltLabyrinth',
-    ],
+    pos: ['quickTapSeasons', 'riskWheel', 'gatesOfTheEye', 'quickTap', 'colorMatch'],
   },
   {
     label: 'Day 10 · 5 hubmates',
@@ -369,29 +299,19 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
     minDay: 10,
     maxDay: 10,
     loh: [
-      'castleRescue',
-      'castleRescue2',
       'blackjackTournament',
       'timingBar',
-      'estimationGame',
       'holdWall',
-      'pressurePlank',
       'capitalization',
       'chainOfGreed',
       'batteryLow',
-      'houseOfDarkness',
     ],
     pos: [
       'quickTapSeasons',
-      'logicLocks',
       'riskWheel',
-      'minesweeps',
       'gatesOfTheEye',
-      'threeDigitsQuiz',
-      'dontGoOver',
       'quickTap',
       'colorMatch',
-      'tiltLabyrinth',
       'mysticChamber',
     ],
   },
@@ -402,30 +322,19 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
     minDay: 11,
     maxDay: 11,
     loh: [
-      'castleRescue2',
       'blackjackTournament',
-      'famousFigures',
       'timingBar',
-      'estimationGame',
       'holdWall',
-      'pressurePlank',
-      'threeDigitsQuiz',
       'capitalization',
       'chainOfGreed',
       'batteryLow',
-      'houseOfDarkness',
     ],
     pos: [
       'quickTapSeasons',
-      'logicLocks',
       'riskWheel',
-      'minesweeps',
       'gatesOfTheEye',
-      'threeDigitsQuiz',
-      'dontGoOver',
       'quickTap',
       'colorMatch',
-      'tiltLabyrinth',
       'mysticChamber',
     ],
   },
@@ -436,66 +345,108 @@ export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = [
     minDay: 12,
     maxDay: 12,
     loh: [
-      'castleRescue2',
       'blackjackTournament',
-      'famousFigures',
       'timingBar',
-      'estimationGame',
       'holdWall',
-      'pressurePlank',
-      'threeDigitsQuiz',
       'capitalization',
       'chainOfGreed',
       'batteryLow',
-      'houseOfDarkness',
     ],
     pos: [
       'quickTapSeasons',
-      'logicLocks',
       'riskWheel',
-      'minesweeps',
       'gatesOfTheEye',
-      'threeDigitsQuiz',
-      'dontGoOver',
       'quickTap',
       'colorMatch',
-      'tiltLabyrinth',
       'mysticChamber',
     ],
   },
-  {
-    label: 'Final 3 - Part 1 Circuit qualifier',
-    minPlayers: 3,
-    maxPlayers: 3,
-    phases: ['final3_comp1', 'final3_comp1_minigame'],
-    loh: ['finalThreeCircuit'],
-    pos: [],
-  },
-  {
-    label: 'Final 3 - Part 2 Circuit qualifier',
-    minPlayers: 3,
-    maxPlayers: 3,
-    phases: ['final3_comp2', 'final3_comp2_minigame'],
-    loh: ['finalThreeCircuit'],
-    pos: [],
-  },
-  {
-    label: 'Final 3 - Part 3 · Down Memory Lane',
-    minPlayers: 3,
-    maxPlayers: 3,
-    phases: ['final3_comp3', 'final3_comp3_minigame'],
-    loh: ['downMemoryLane'],
-    pos: [],
-  },
+  ...FINAL_THREE_COMPETITION_BANDS,
   {
     // Phase-less compatibility pool for tools that only know player count.
     label: '3 players (Final Trilogy)',
     minPlayers: 3,
     maxPlayers: 3,
-    loh: ['finalThreeCircuit', 'downMemoryLane'],
+    loh: [
+      'quickTap',
+      'quickTapSeasons',
+      'timingBar',
+      'holdWall',
+      'colorMatch',
+      'snake',
+      'riskWheel',
+      'crystal_path_shattered',
+      'capitalization',
+      'cardClash',
+      'boxedOut',
+      'gatesOfTheEye',
+      'chainOfGreed',
+      'majorityRules',
+      'percentagePanic',
+      'trapAuction',
+      'mysticChamber',
+      'batteryLow',
+      'blackjackTournament',
+      'glass_bridge_brutal',
+      'wildcardWestern',
+      'finalThreeCircuit',
+    ],
     pos: [],
   },
 ]
+
+type CompetitionMapPrize = 'LOH' | 'POS' | 'both'
+
+interface CompetitionMapAssignment {
+  key: (typeof CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS)[number]
+  prize: CompetitionMapPrize
+  minDay: number
+  maxDay: number
+}
+
+/** Additional approved games, assigned where their supported campaign roster exists. */
+const ADDITIONAL_COMPETITION_MAP_ASSIGNMENTS: CompetitionMapAssignment[] = [
+  { key: 'rockPaperScissors', prize: 'both', minDay: 2, maxDay: 12 },
+  { key: 'lastLight', prize: 'both', minDay: 2, maxDay: 12 },
+  { key: 'riskWheelAbyss', prize: 'both', minDay: 2, maxDay: 12 },
+]
+
+function hasCompatibleRoster(band: BracketBand, key: string): boolean {
+  const minPlayers =
+    CLASSIC_CAMPAIGN_GAME_MIN_PLAYERS[
+      key as (typeof CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS)[number]
+    ] ?? 1
+  const maxPlayers =
+    CLASSIC_CAMPAIGN_GAME_MAX_PLAYERS[
+      key as (typeof CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS)[number]
+    ] ?? Number.POSITIVE_INFINITY
+  return band.maxPlayers >= minPlayers && band.minPlayers <= maxPlayers
+}
+
+export const DEFAULT_BRACKET_TEMPLATE: BracketTemplate = BASE_BRACKET_TEMPLATE.map((band) => {
+  if (band.minDay === undefined || band.maxDay === undefined) return band
+
+  const assignments = ADDITIONAL_COMPETITION_MAP_ASSIGNMENTS.filter(
+    (assignment) =>
+      band.minDay! >= assignment.minDay &&
+      band.maxDay! <= assignment.maxDay &&
+      hasCompatibleRoster(band, assignment.key)
+  )
+  if (assignments.length === 0) return band
+
+  const loh = assignments
+    .filter((assignment) => assignment.prize === 'LOH' || assignment.prize === 'both')
+    .map((assignment) => assignment.key)
+  const pos = assignments
+    .filter((assignment) => assignment.prize === 'POS' || assignment.prize === 'both')
+    .map((assignment) => assignment.key)
+
+  return {
+    ...band,
+    loh: [...new Set([...band.loh, ...loh])],
+    pos: [...new Set([...band.pos, ...pos])],
+  }
+})
 
 function matchesCampaignContext(band: BracketBand, context: ClassicCampaignContext): boolean {
   if (context.playerCount < band.minPlayers || context.playerCount > band.maxPlayers) return false
@@ -572,7 +523,7 @@ export function getClassicCampaignPoolForContext(
   context: ClassicCampaignContext,
   template: BracketTemplate = DEFAULT_BRACKET_TEMPLATE
 ): string[] {
-  if (context.playerCount < 3) return []
+  if (context.playerCount < 2) return []
 
   const matched = template
     .filter((band) => matchesCampaignContext(band, context))

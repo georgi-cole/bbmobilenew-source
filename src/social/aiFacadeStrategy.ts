@@ -249,16 +249,16 @@ export function runAiFacadeNegotiation(dispatch: AppDispatch, getState: () => Ro
     const targetName =
       game.players.find((player) => player.id === plan.targetId)?.name ?? 'my target'
     dispatch(
-      pushIncomingInteraction(
-        createIncomingInteraction({
+      pushIncomingInteraction({
+        ...createIncomingInteraction({
           id,
           fromId: loh.id,
           type: 'deal_offer',
           week: game.week,
           phase: game.phase,
           mode: game.dramaSocialMode ? 'drama' : 'normal',
-          responsePolicy: 'required',
-          deadlinePhase: 'nominations',
+          responsePolicy: 'optional',
+          expiresAtWeek: game.week,
           text: `I want ${targetName} out. Would you agree to take a nomination seat as a façade nominee? You would still face real eviction risk; I cannot promise Safety or other people's votes. You can say no.`,
           payload: {
             scenarioKey: FACADE_NEGOTIATION_SCENARIO,
@@ -267,8 +267,9 @@ export function runAiFacadeNegotiation(dispatch: AppDispatch, getState: () => Ro
             subjectName: targetName,
             dedupeGroup: FACADE_NEGOTIATION_SCENARIO,
           },
-        })
-      )
+        }),
+        deadline: { day: game.week, phase: 'nominations', policy: 'AUTO_IGNORE' },
+      })
     )
   }
 }

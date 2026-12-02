@@ -1,3 +1,4 @@
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 // src/store/userProfileSlice.ts
 // Persisted user profile (name + emoji avatar fallback).
 // Saved to localStorage; consumed by gameSlice to build the user player.
@@ -20,6 +21,7 @@ export const DEFAULT_USER_PROFILE: UserProfileState = {
 };
 
 export function loadUserProfile(): UserProfileState {
+  if (isPracticeDayRuntime) return DEFAULT_USER_PROFILE;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_USER_PROFILE;

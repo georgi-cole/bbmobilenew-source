@@ -134,6 +134,7 @@ describe('meaningful social participation', () => {
     expect(participationForDay(state, 'ai-1', 4).credits).toBe(2)
     state.social.actionHistory = [
       action('user', 4, 'idle'),
+      action('user', 4, 'proposeAlliance', 'system'),
       action('ai-1', 4, 'dbg-social', 'system'),
     ]
     expect(participationForDay(state, 'user', 4).credits).toBe(0)
@@ -294,6 +295,12 @@ describe('meaningful social participation', () => {
         ).filter((backing) => backing.trust < 0 || backing.respect < 0).length
       ).toBeLessThanOrEqual(2)
     }
+  })
+
+  it('does not recover public approval when private participation restarts the quiet streak', () => {
+    expect(visibilityTarget(10, 0, false, -4)).toBe(-4)
+    expect(visibilityTarget(13, 3, false, -4)).toBe(-4)
+    expect(visibilityTarget(14, 4, true, -4)).toBe(-2)
   })
 
   it('does not count a private reply as public knowledge, and recognizes competition wins', () => {

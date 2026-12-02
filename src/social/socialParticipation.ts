@@ -166,13 +166,19 @@ export function participationForDay(
   const evidence = new Map<string, number>()
   let visible = false
   const activeIds = new Set(state.game.players.map((player) => player.id))
+  const humanId = state.game.players.find((player) => player.isUser)?.id
   const add = (key: string, credits: number, others: readonly string[]) => {
     if (!credits) return
     evidence.set(key, Math.max(credits, evidence.get(key) ?? 0))
     for (const id of others) if (id !== actorId && activeIds.has(id)) contacts.add(id)
   }
   for (const entry of state.social.actionHistory ?? state.social.sessionLogs ?? []) {
-    if (entry.actorId !== actorId || entry.week !== day) continue
+    if (
+      entry.actorId !== actorId ||
+      entry.week !== day ||
+      (actorId === humanId && entry.source === 'system')
+    )
+      continue
     const credit = actionCredit(entry)
     const targets = entry.targetIds?.length ? entry.targetIds : [entry.targetId]
     add(
@@ -182,7 +188,6 @@ export function participationForDay(
     )
     if (credit && PUBLIC.has(entry.visibility ?? '')) visible = true
   }
-  const humanId = state.game.players.find((player) => player.isUser)?.id
   for (const interaction of state.social.incomingInteractions ?? []) {
     const scenario = String(interaction.payload?.scenarioKey ?? '')
     if (
@@ -195,6 +200,7 @@ export function participationForDay(
       const substantive =
         interaction.requiresResponse ||
         scenario === 'social_engagement_check_in' ||
+        scenario === 'facade_nomination_request' ||
         scenario.startsWith('relationship_')
       add(`reply:${interaction.fromId}:${scenario || interaction.type}`, substantive ? 2 : 1, [
         interaction.fromId,
@@ -284,5 +290,5 @@ export function visibilityTarget(
 ): number {
   if (visible) return Math.min(0, previous + PARTICIPATION_LIMITS.recoveryPerDay)
   if (day < 5 || quietStreak < PARTICIPATION_LIMITS.quietDays) return previous
-  return -Math.min(PARTICIPATION_LIMITS.publicLoss, day - 4, quietStreak - 2)
+  return Math.min(previous, -Math.min(PARTICIPATION_LIMITS.publicLoss, day - 4, quietStreak - 2))
 }

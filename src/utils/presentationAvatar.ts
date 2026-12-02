@@ -31,6 +31,11 @@ export function resolvePresentationAvatarCandidates(source: string | null | unde
   if (markerIndex < 0) return [source]
 
   const assetName = source.slice(markerIndex + marker.length)
+  if (
+    /^(?:backup-grey-lux\/)?Ali_lia_avatar(?:_512)?\.(?:webp|png|svg)(?:$|[?#])/i.test(assetName)
+  ) {
+    return [`${source.slice(0, markerIndex)}${marker}Ali_lia_avatar_grey.webp`, source]
+  }
   const bella = /^(?:backup-grey-lux\/)?Bella_avatar\.webp([?#].*)?$/i.exec(assetName)
   if (bella) {
     return [
@@ -54,4 +59,14 @@ export function resolvePresentationAvatarCandidates(source: string | null | unde
  * the next candidate after a load error. */
 export function resolvePresentationAvatar(source: string | null | undefined): string {
   return resolvePresentationAvatarCandidates(source)[0] ?? ''
+}
+
+/** Fullscreen portraits are bundled separately so roster thumbnails stay cheap to decode.
+ * Legacy cast already has large grey artwork; uploaded photos retain their source.
+ */
+export function resolveCloseUpAvatarCandidates(source: string | null | undefined): string[] {
+  const fallback = resolvePresentationAvatarCandidates(source)
+  if (!source || !appearanceFromAssetUrl(source)) return fallback
+  const grey = fallback[0]
+  return [grey.replace(/grey\.webp(?:[?#].*)?$/i, 'grey-closeup.webp'), ...fallback]
 }

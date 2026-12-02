@@ -24,6 +24,7 @@ import { createInitialRealityDomainState, ensureRealityActors } from '../reality
 import { createRealityAlliance } from '../reality/relationshipForms'
 import socialReducer, { replaceRealityDomain } from '../socialSlice'
 import { getIncomingInteractionResponseOptions } from '../incomingInteractionPresentation'
+import { isRequiredIncomingDecision } from '../incomingDecisions'
 import {
   respondToIncomingInteraction,
   autoResolveExpiredIncomingInteractionsForClock,
@@ -118,7 +119,9 @@ describe('AI social competition', () => {
         const before = getState().social.energyBank[actor.id]
         dispatch(executeAllianceManagementCommand(proposal))
         attempts++
-        expect(getState().social.energyBank[actor.id]).toBe(before - 3)
+        expect(getState().social.energyBank[actor.id]).toBe(
+          before - (proposal.kind === 'FOUND' ? 3 : 1)
+        )
         expect(getState().social.influenceBank[actor.id]).toBe(15)
       }
       const groups = Object.values(getState().social.reality.alliances).filter(
@@ -314,6 +317,7 @@ describe('AI social competition', () => {
       runAiFacadeNegotiation(dispatch, getState)
       const interaction = getState().social.incomingInteractions[0]
       expect(interaction?.payload?.scenarioKey).toBe('facade_nomination_request')
+      expect(isRequiredIncomingDecision(getState(), interaction)).toBe(false)
       expect(getState().social.reality.facadeAgreements[interaction.id].status).toBe('PROPOSED')
       const choices = getIncomingInteractionResponseOptions('deal_offer', interaction)
       if (response === 'ignore') resolveAiFacadeReply(dispatch, getState, interaction, response)
