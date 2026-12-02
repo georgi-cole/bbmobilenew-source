@@ -22,11 +22,22 @@ import {
   simulateMinigameAiScore,
 } from '../ai/competition'
 import { selectNextCompetitionGame } from '../ai/competition/scheduling'
-import { getClassicCampaignPoolForContext } from '../ai/competition/bracketTemplate'
+import {
+  CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS,
+  getClassicCampaignPoolForContext,
+  getFinalThreeCompetitionGameKey,
+} from '../ai/competition/bracketTemplate'
 import { pickCompetitionDirectorGame } from '../ai/competition/competitionDirector'
 import { applyCompetitionSeasonUpdate, hydrateGame, selectAlivePlayers } from './gameSlice'
 import { hasEffectiveStoreEntitlement } from '../vip/effectiveEntitlements'
 import { simulateQuickTapVipAiRace } from '../minigames/quickTapRace/vip/quickTapVipLogic'
+import { isSocialChallengeGameKey } from '../minigames/socialChallenges/shared'
+import { simulateSocialChallengeScores } from '../minigames/socialChallenges/simulation'
+import {
+  CURRENT_QUICK_TAP_AI_TUNING,
+  LEGACY_QUICK_TAP_AI_TUNING,
+  type QuickTapAiTuningVersion,
+} from '../ai/competition/quickTapAiTuning'
 import {
   pickRandomGame,
   getGame,
@@ -124,6 +135,7 @@ export interface PendingChallenge {
   /** Pre-simulated deterministic scores for every non-human participant. */
   aiScores: Record<string, number>
   aiRuntime?: SeasonAiRuntime
+  quickTapAiTuning?: QuickTapAiTuningVersion
   /**
    * Pre-simulated tiebreaker times (ms) for non-human participants.
    * Only populated for games whose AI model defines `tiebreakerMaxMs`.
@@ -142,6 +154,29 @@ export interface PendingChallenge {
   origin?: { gameId: string; week: number; phase: string }
   /** True only while hydrating an attempt that had already started. */
   restored?: boolean
+  /** Acknowledgement at the ready screen. Retained when leaving for Marketplace. */
+  premiumOffer?: { attempt: number; decision: 'declined' | 'marketplace' }
+}
+
+export interface ChallengeAttemptReference {
+  id: string
+  number: number
+}
+
+export function matchReadyChallengeAttempt(
+  pending: PendingChallenge | null,
+  attempt: ChallengeAttemptReference,
+  game: Pick<RootState['game'], 'gameId' | 'week' | 'phase'>
+): pending is PendingChallenge {
+  return (
+    pending?.id === attempt.id &&
+    (pending.attempt?.number ?? 0) === attempt.number &&
+    (!pending.attempt || pending.attempt.status === 'ready') &&
+    (!pending.origin ||
+      (pending.origin.gameId === game.gameId &&
+        pending.origin.week === game.week &&
+        pending.origin.phase === game.phase))
+  )
 }
 
 const initialState: ChallengeState = {
@@ -174,6 +209,36 @@ const challengeSlice = createSlice({
 
     setPendingMusicVariant(state, action: PayloadAction<MusicMinigameVariant>) {
       if (state.pending) state.pending.musicVariant = action.payload
+    },
+    answerChallengePremiumOffer(
+      state,
+      action: PayloadAction<ChallengeAttemptReference & { decision: 'declined' | 'marketplace' }>
+    ) {
+      const pending = state.pending
+      const { id, number, decision } = action.payload
+      if (
+        pending?.id !== id ||
+        (pending.attempt?.number ?? 0) !== number ||
+        (pending.attempt && pending.attempt.status !== 'ready')
+      )
+        return
+      pending.premiumOffer = { attempt: number, decision }
+    },
+    setPendingQuickTapPremiumScores(
+      state,
+      action: PayloadAction<ChallengeAttemptReference & { aiScores: Record<string, number> }>
+    ) {
+      const pending = state.pending
+      const { id, number, aiScores } = action.payload
+      if (
+        pending?.id !== id ||
+        (pending.attempt?.number ?? 0) !== number ||
+        (pending.attempt && pending.attempt.status !== 'ready')
+      )
+        return
+      pending.aiScores = aiScores
+      pending.aiTiebreakers = undefined
+      pending.forcedWinnerId = undefined
     },
 
     noteDemocraciaSkippedLoh(state, action: PayloadAction<{ day: number; playerCount: number }>) {
@@ -294,6 +359,8 @@ export const {
   setPendingChallenge,
   setPendingPhase,
   setPendingMusicVariant,
+  answerChallengePremiumOffer,
+  setPendingQuickTapPremiumScores,
   incrementNonce,
   noteDemocraciaSkippedLoh,
   recordRun,
@@ -314,6 +381,47 @@ export default challengeSlice.reducer
 export const selectPendingChallenge = (s: RootState) => s.challenge?.pending ?? null
 export const selectChallengeHistory = (s: RootState) => s.challenge?.history ?? []
 export const selectChallengeDebug = (s: RootState) => s.challenge?.debug ?? {}
+
+/** Recompute the ready Quick Tap field when Marketplace changed its rules. */
+export const preparePurchasedQuickTapChallenge =
+  (attempt: ChallengeAttemptReference) => (dispatch: AppDispatch, getState: () => RootState) => {
+    const state = getState()
+    const pending = state.challenge.pending
+    if (
+      !matchReadyChallengeAttempt(pending, attempt, state.game) ||
+      pending.premiumOffer?.decision !== 'marketplace' ||
+      pending.premiumOffer.attempt !== attempt.number ||
+      (pending.game.key !== 'quickTap' && pending.game.key !== 'quickTapSeasons') ||
+      !hasEffectiveStoreEntitlement(state.vip, 'premiumChallenges')
+    )
+      return
+
+    const humanId = state.game.players.find((player) => player.isUser)?.id
+    const aiScores = Object.fromEntries(
+      pending.participants
+        .filter((playerId) => playerId !== humanId)
+        .map((playerId) => {
+          const player = state.game.players.find((candidate) => candidate.id === playerId)
+          return [
+            playerId,
+            simulateQuickTapVipAiRace({
+              seed: pending.seed,
+              playerId,
+              profile:
+                runtimeCompetitionProfile(
+                  pending.aiRuntime,
+                  playerId,
+                  player?.competitionProfile,
+                  pending.game.key
+                ) ?? getDefaultCompetitionProfile(),
+              mode: pending.game.key === 'quickTapSeasons' ? 'seasons' : 'race',
+              tuning: pending.quickTapAiTuning ?? LEGACY_QUICK_TAP_AI_TUNING,
+            }).score,
+          ]
+        })
+    )
+    dispatch(setPendingQuickTapPremiumScores({ ...attempt, aiScores }))
+  }
 
 // ─── Thunks ───────────────────────────────────────────────────────────────────
 
@@ -346,7 +454,8 @@ export const startChallenge =
     const debugState = state.challenge?.debug ?? {}
 
     // Resolve which game to use.
-    const forceKey = opts.forceGameKey ?? debugState.forceGameKey
+    const finaleGameKey = getFinalThreeCompetitionGameKey(state.game.phase)
+    const forceKey = opts.forceGameKey ?? debugState.forceGameKey ?? finaleGameKey
     const forceSeed = debugState.forceSeed
     const gameSeed = forceSeed !== undefined ? forceSeed : seed
     const nextNonce = state.challenge?.nextNonce ?? 1
@@ -363,8 +472,20 @@ export const startChallenge =
     const allHistoryGameKeys = (state.challenge?.history ?? []).map((run) => run.gameKey)
     const historyGameKeys = allHistoryGameKeys.slice(0, RECENT_HISTORY_LIMIT)
     // Late-season bias is based on active competitors (jury members no longer play comps).
-    const activeCompetitorCount = selectAlivePlayers(state).length
-    const scheduledPlayerCount = participants.length || activeCompetitorCount
+    const alivePlayers = selectAlivePlayers(state)
+    const activeCompetitorCount = alivePlayers.length
+    const survival = state.game.modeSpecific?.kind === 'survival' ? state.game.modeSpecific : null
+    const resolvedParticipants =
+      state.game.mode === 'survival'
+        ? alivePlayers.slice(0, survival?.startingCastSize ?? 8).map((player) => player.id)
+        : participants
+    const isLohChallenge =
+      opts.prizeType === 'LOH' || (opts.prizeType == null && state.game.phase === 'loh_comp')
+    const outgoing = isLohChallenge ? getMissionOutgoingIds(state.game) : []
+    const eligibleParticipants = resolvedParticipants.filter((id) => !outgoing.includes(id))
+    const finalParticipants =
+      eligibleParticipants.length > 0 ? eligibleParticipants : resolvedParticipants
+    const scheduledPlayerCount = finalParticipants.length || activeCompetitorCount
     const competitionType = opts.prizeType === 'POS' ? 'POS' : 'LOH'
     const managerConfig =
       state.remoteConfig?.config?.gameManager ?? state.settings?.gameUX?.gameManager
@@ -374,7 +495,7 @@ export const startChallenge =
       competition: competitionType,
     })
     const eligibleForRoster = (game: GameRegistryEntry) =>
-      supportsPlayerCount(game, scheduledPlayerCount) && game.key !== 'capitalization'
+      supportsPlayerCount(game, scheduledPlayerCount)
     const lateSeasonBias =
       activeCompetitorCount > 0 && activeCompetitorCount <= LATE_SEASON_PLAYER_THRESHOLD
     const selectFromPool = (pool: GameRegistryEntry[]) =>
@@ -391,16 +512,39 @@ export const startChallenge =
       if (pool.length > 0) return selectFromPool(pool)
       return pickRandomGame(gameSeed, { category, excludeKeys })
     }
+    const pickFromCompetitionMap = (category?: GameCategory, excludeKeys?: string[]) => {
+      const excluded = new Set(excludeKeys ?? [])
+      const pool = CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS.map((key) => getGame(key)).filter(
+        (game): game is GameRegistryEntry =>
+          game !== undefined && !game.retired && !excluded.has(game.key) && eligibleForRoster(game)
+      )
+      if (pool.length === 0) {
+        throw new Error(
+          `[challengeSlice] No in-map minigame supports ${scheduledPlayerCount} competitors`
+        )
+      }
+      const categoryPool = category ? pool.filter((game) => game.category === category) : pool
+      const eligiblePool = categoryPool.length > 0 ? categoryPool : pool
+      const played = new Set(allHistoryGameKeys)
+      const unusedPool = eligiblePool.filter((game) => !played.has(game.key))
+      return selectFromPool(unusedPool.length > 0 ? unusedPool : eligiblePool)
+    }
     const pickSurvivorGame = (category?: GameCategory, excludeKeys?: string[]) => {
       const modeSpecific =
         state.game.modeSpecific?.kind === 'survival' ? state.game.modeSpecific : null
       if (!modeSpecific) return pickFromRegistry(category, excludeKeys)
 
-      // Survivor has its own free-form rotation. The curated Classic campaign
-      // map must not constrain it; retired games explicitly marked for Survival
-      // remain available alongside the regular roster.
+      // Surveyeval keeps the broad active-game rotation. The Classic/Cupid/Vox
+      // campaign map must not constrain it; active finale games
+      // and retired games explicitly marked for Surveyeval join when roster-safe.
       const availablePool = [
         ...getPoolByFilter({ retired: false, excludeKeys }),
+        ...(['finalThreeCircuit', 'downMemoryLane'] as const)
+          .map((key) => getGame(key))
+          .filter(
+            (game): game is GameRegistryEntry =>
+              game !== undefined && !game.retired && !excludeKeys?.includes(game.key)
+          ),
         ...getPoolByFilter({ retired: true, excludeKeys }).filter(
           (game) => game.survivalModeEligible
         ),
@@ -445,17 +589,10 @@ export const startChallenge =
       return selected
     }
     const getBracketTemplatePool = (excludeKeys?: string[]) => {
-      const isFinal3Competition =
-        state.game.phase === 'final3_comp1' ||
-        state.game.phase === 'final3_comp1_minigame' ||
-        state.game.phase === 'final3_comp2' ||
-        state.game.phase === 'final3_comp2_minigame' ||
-        state.game.phase === 'final3_comp3' ||
-        state.game.phase === 'final3_comp3_minigame'
       const bracketCompType =
         opts.prizeType === 'LOH' || opts.prizeType === 'POS'
           ? opts.prizeType
-          : isFinal3Competition
+          : finaleGameKey
             ? 'LOH'
             : undefined
       if (!bracketCompType) return []
@@ -616,17 +753,16 @@ export const startChallenge =
             gameEntry = selectFromPool(unusedPool.length > 0 ? unusedPool : bracketPool)
             break
           }
-          gameEntry = pickFromRegistry(opts.category, opts.excludeKeys)
+          gameEntry = pickFromCompetitionMap(opts.category, opts.excludeKeys)
           break
         }
 
         case 'competition-map': {
-          // Finale minigames have phase-owned fixed rules, outside the regular
-          // cast-aware director. The Circuit intentionally appears twice.
+          // Final 3 uses phase-owned pools from the retained competition map.
           const isFinale = state.game.phase.startsWith('final3_')
           if (isFinale) {
             const finalePool = getBracketTemplatePool(opts.excludeKeys)
-            gameEntry = finalePool[0] ?? pickFromRegistry(opts.category, opts.excludeKeys)
+            gameEntry = finalePool[0] ?? pickFromCompetitionMap(opts.category, opts.excludeKeys)
             break
           }
           const picked = pickCompetitionDirectorGame(
@@ -640,7 +776,7 @@ export const startChallenge =
             selectionSeed,
             historyGameKeys
           )
-          gameEntry = picked ?? pickFromRegistry(opts.category, opts.excludeKeys)
+          gameEntry = picked ?? pickFromCompetitionMap(opts.category, opts.excludeKeys)
           break
         }
 
@@ -660,11 +796,15 @@ export const startChallenge =
     if (state.game.mode === 'survival' && gameEntry.key === 'rescueTheKing') {
       gameEntry = pickSurvivorGame(opts.category, [...(opts.excludeKeys ?? []), 'rescueTheKing'])
     }
-    // The Back 2 the Game returnee flow mounts Capitalization directly; the
-    // ordinary LOH/Safety scheduler must never select it, even from saved or
-    // forced competition settings.
-    if (gameEntry.key === 'capitalization') {
-      gameEntry = pickFromRegistry(opts.category, [...(opts.excludeKeys ?? []), 'capitalization'])
+    if (
+      isSocialChallengeGameKey(gameEntry.key) &&
+      !supportsPlayerCount(gameEntry, finalParticipants.length)
+    ) {
+      const excluded = [...(opts.excludeKeys ?? []), gameEntry.key]
+      gameEntry =
+        state.game.mode === 'survival'
+          ? pickSurvivorGame(opts.category, excluded)
+          : pickFromCompetitionMap(opts.category, excluded)
     }
     // Derive a per-challenge seed from the base seed + game key hash.
     const challengeSeed = deriveSeed(gameSeed, gameEntry.key)
@@ -680,25 +820,6 @@ export const startChallenge =
 
     const latestState = getState()
     const gameState = latestState.game
-    const resolvedParticipants =
-      gameState.mode === 'survival'
-        ? selectAlivePlayers(latestState)
-            .slice(
-              0,
-              gameState.modeSpecific?.kind === 'survival'
-                ? gameState.modeSpecific.startingCastSize
-                : 8
-            )
-            .map((player) => player.id)
-        : participants
-
-    const isLohChallenge =
-      opts.prizeType === 'LOH' || (opts.prizeType == null && gameState.phase === 'loh_comp')
-    const eligibleParticipants = isLohChallenge
-      ? resolvedParticipants.filter((id) => !getMissionOutgoingIds(gameState).includes(id))
-      : resolvedParticipants
-    const finalParticipants =
-      eligibleParticipants.length > 0 ? eligibleParticipants : resolvedParticipants
     const aiRuntime = captureSeasonAiRuntime(
       gameState,
       gameState.players.filter((p) => finalParticipants.includes(p.id))
@@ -724,6 +845,12 @@ export const startChallenge =
     const humanId = gameState?.players?.find((p) => p.isUser)?.id
     const aiScores: Record<string, number> = {}
     const minigameModel = getMinigameAiModelForGame(gameEntry)
+    const socialScores = simulateSocialChallengeScores(
+      gameEntry.key,
+      finalParticipants,
+      perChallengeSeed,
+      { relationships: latestState.social?.relationships, alliances: gameState.strategicAlliances }
+    )
     const timeLimitMs = gameEntry.timeLimitMs > 0 ? gameEntry.timeLimitMs : undefined
     const identityMode =
       gameState.mode === 'survival'
@@ -746,7 +873,9 @@ export const startChallenge =
           forcedWinner: !vipQuickTap && forcedWinnerId === pid,
         })
         competitionIntents[pid] = intent
-        if (vipQuickTap) {
+        if (socialScores?.[pid] !== undefined) {
+          aiScores[pid] = socialScores[pid]
+        } else if (vipQuickTap) {
           aiScores[pid] = simulateQuickTapVipAiRace({
             seed: perChallengeSeed,
             playerId: pid,
@@ -829,6 +958,9 @@ export const startChallenge =
       musicVariant: 'normal',
       aiScores,
       aiRuntime,
+      ...(gameEntry.key === 'quickTap' || gameEntry.key === 'quickTapSeasons'
+        ? { quickTapAiTuning: CURRENT_QUICK_TAP_AI_TUNING }
+        : {}),
       aiTiebreakers,
       prizeType: opts.prizeType,
       forcedWinnerId,

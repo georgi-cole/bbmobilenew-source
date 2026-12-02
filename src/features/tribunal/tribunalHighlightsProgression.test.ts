@@ -45,8 +45,8 @@ it('automatically arms the guide for an arrival and remembers guide/shortcut dis
   initial.tribunalSequesterGuideSeen = true
   initial.tribunalViewingMode = 'full'
   const arrival = gameReducer(initial, completeTribunalArrival())
-  expect(arrival.tribunalSequesterGuideSeen).toBe(false)
-  expect(arrival.tribunalViewingMode).toBe('highlights')
+  expect(arrival.tribunalSequesterGuideSeen).toBeUndefined()
+  expect(arrival.tribunalViewingMode).toBeUndefined()
   const guided = gameReducer(arrival, markTribunalSequesterGuideSeen())
   const full = gameReducer(guided, setTribunalViewingMode('full'))
   const discovered = gameReducer(full, markTribunalHighlightsShortcutSeen())

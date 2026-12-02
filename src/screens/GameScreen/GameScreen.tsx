@@ -1,5 +1,6 @@
 import { runtimeCompetitionProfile } from '../../ai/competition/seasonAiDifficulty'
 import { SeasonAiContext } from '../../ai/competition/SeasonAiContext'
+import { LEGACY_QUICK_TAP_AI_TUNING } from '../../ai/competition/quickTapAiTuning'
 import { useVipPresentation } from '../../cinematic/ceremonies/presentation'
 import {
   Suspense,
@@ -10,12 +11,14 @@ import {
   useRef,
   useSyncExternalStore,
 } from 'react'
+import { getVoxCompetitionTitle } from '../../features/twists/voxPopuli'
 import { startNewVoxPopuliSeason } from '../../modes/seasonContinuation'
 import { withSeasonLaunchIntent } from '../../modes/seasonLaunchIntent'
 import { lazyWithChunkRecovery } from '../../utils/lazyWithChunkRecovery'
 import { getTribunalMembers } from '../../rules/tribunalPolicy'
 import { LayoutGroup, AnimatePresence } from 'framer-motion'
 import { useStore } from 'react-redux'
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import { gameScreenGameEquality } from './gameScreenGameEquality'
 import { getPresentedRosterPlayers } from '../../features/reserveEntrants/wildcardReplacement'
@@ -99,7 +102,6 @@ import {
   tribunalRequiresLiveShow,
   tribunalHighlightsEnabled,
 } from '../../features/tribunal/tribunalHighlights'
-import TribunalHighlights from '../../components/TribunalHighlights/TribunalHighlights'
 import SocialSummaryPopup from '../../components/SocialSummary/SocialSummaryPopup'
 import SpectatorView from '../../components/ui/SpectatorView'
 import Capitalization from '../../components/Capitalization/Capitalization'
@@ -113,7 +115,7 @@ import FinalThreeCompetitionBroadcast from '../../components/FinalThreeCompetiti
 import VoxFinalThreeAppeal from '../../components/VoxFinalThreeAppeal/VoxFinalThreeAppeal'
 import VoxFinalThreeCeremony from '../../components/VoxFinalThreeCeremony/VoxFinalThreeCeremony'
 import { useVoxFinalThreeCeremony } from '../../components/VoxFinalThreeCeremony/useVoxFinalThreeCeremony'
-import { getProfilePhotoAvatarId, joinPublicAssetPath, resolveAvatar } from '../../utils/avatar'
+import { getProfilePhotoAvatarId, resolveAvatar } from '../../utils/avatar'
 import { statusBadgeImageSrc } from '../../utils/statusBadges'
 import type { Player } from '../../types'
 import { isSurvivorRunTerminal } from '../../modes/survivorRun'
@@ -189,6 +191,10 @@ export {
   POST_VOTE_ANNOUNCEMENT_MS,
 } from './flows/useEvictionFlow'
 import './GameScreen.css'
+
+const TribunalHighlights = lazyWithChunkRecovery(
+  () => import('../../components/TribunalHighlights/TribunalHighlights')
+)
 const TribunalDecisionCinematic = lazyWithChunkRecovery(
   () => import('../../components/TribunalDecisionCinematic/TribunalDecisionCinematic')
 )
@@ -243,14 +249,21 @@ export function buildTieBreakPitch(relationship: number, playerId: string, week:
  * or add action buttons by dispatching events via useAppDispatch().
  */
 export default function GameScreen() {
-  const game = useAppSelector((state) => state.game)
-  const pilotEnabled = tribunalHighlightsEnabled()
-  const eligible = pilotEnabled && isTribunalHighlightsEligible(game)
-  const liveShowRequired = tribunalRequiresLiveShow(game)
-  if (eligible && game.tribunalViewingMode !== 'full' && !liveShowRequired) {
-    return <TribunalHighlights key={game.gameId} />
-  }
-  return <FullGameScreen />
+  const highlightsGameId = useAppSelector(({ game }) =>
+    tribunalHighlightsEnabled() &&
+    isTribunalHighlightsEligible(game) &&
+    game.tribunalViewingMode !== 'full' &&
+    !tribunalRequiresLiveShow(game)
+      ? game.gameId
+      : null
+  )
+  return highlightsGameId ? (
+    <Suspense fallback={<TribunalCinematicLoading />}>
+      <TribunalHighlights key={highlightsGameId} />
+    </Suspense>
+  ) : (
+    <FullGameScreen />
+  )
 }
 
 function FullGameScreen() {
@@ -287,6 +300,7 @@ function FullGameScreen() {
   }, [publicFavoriteSetup])
   const presentedRosterPlayers = useMemo(() => getPresentedRosterPlayers(game), [game])
   const activeProfileId = useAppSelector(selectActiveProfileId)
+  const [socialCueHost, setSocialCueHost] = useState<HTMLDivElement | null>(null)
   const presentationRunKey = `${activeProfileId ?? 'guest'}:${game.gameId || `${game.seed}:${game.season}`}`
   const isGuest = useAppSelector(selectIsGuest)
   const settings = useAppSelector(selectSettings)
@@ -848,11 +862,7 @@ function FullGameScreen() {
     return {
       id: p.id,
       name: p.name,
-      avatarUrl: getProfilePhotoAvatarId(p.avatar)
-        ? p.avatar
-        : p.id === 'lia' && /\blia\s*&\s*ali\b/i.test(p.name)
-          ? joinPublicAssetPath('assets/skins/Ali_lia_avatar_512.webp')
-          : resolveAvatar(p),
+      avatarUrl: getProfilePhotoAvatarId(p.avatar) ? p.avatar : resolveAvatar(p),
       statuses,
       finalRank: (p.finalRank ?? null) as 1 | 2 | 3 | null,
       isEvicted,
@@ -1143,7 +1153,7 @@ function FullGameScreen() {
   // consumes the legacy last-place marker and never shows a separate popup.
   const isFinal3Week = alivePlayers.length <= 3
   const competitionRetryInResultsEnabled = useMemo(() => {
-    if (!pendingChallenge) return false
+    if (isPracticeDayRuntime || !pendingChallenge) return false
     const prizeType = pendingChallenge.prizeType ?? (game.phase === 'pos_comp' ? 'POS' : 'LOH')
     if (prizeType !== 'LOH' && prizeType !== 'POS') return false
     // Keep the offer visible when advertising needs setup; the request itself
@@ -1718,6 +1728,7 @@ function FullGameScreen() {
         ) : (
           <TvZone
             key={game.gameId}
+            onSocialCueHostChange={setSocialCueHost}
             playOwnedExternally={
               finalPowerBattleIntroActive ||
               finalThreeBlockRevealActive ||
@@ -2178,6 +2189,8 @@ function FullGameScreen() {
               // from game.phase). This is stable even if game.phase changes later.
               // Fall back to deriving from current game.phase for backward compatibility.
               prizeType: pendingChallenge.prizeType ?? (game.phase === 'pos_comp' ? 'POS' : 'LOH'),
+              competitionTitle:
+                game.phase === 'loh_comp' ? getVoxCompetitionTitle(game) : undefined,
               // Keep vote-changing Battery Low cells out of incompatible formats.
               voteEffectsEnabled:
                 (game.phase === 'loh_comp' || game.phase === 'pos_comp') &&
@@ -2188,6 +2201,12 @@ function FullGameScreen() {
             }}
             onPhaseChange={handleMinigameHostPhaseChange}
             onMusicVariantChange={handleMinigameMusicVariantChange}
+            onOpenPremiumMarketplace={
+              isPracticeDayRuntime
+                ? undefined
+                : (competitionReturn) =>
+                    navigate('/store', { state: { competitionReturn, shelf: 'all-access' } })
+            }
             competitionRetry={{
               enabled: competitionRetryInResultsEnabled,
               pending: adPending,
@@ -2239,6 +2258,7 @@ function FullGameScreen() {
               },
             }}
             aiRuntime={pendingChallenge.aiRuntime}
+            quickTapAiTuning={pendingChallenge.quickTapAiTuning ?? LEGACY_QUICK_TAP_AI_TUNING}
             participants={pendingChallenge.participants.map((id): MinigameParticipant => {
               const player = game.players.find((p) => p.id === id)
               const aiScore = pendingChallenge.aiScores[id] ?? 0
@@ -2246,7 +2266,12 @@ function FullGameScreen() {
                 id,
                 name: player?.name ?? id,
                 isHuman: !!player?.isUser,
-                avatar: player?.avatar,
+                avatar:
+                  pendingChallenge.game.key === 'lastLight' &&
+                  player &&
+                  !getProfilePhotoAvatarId(player.avatar)
+                    ? resolveAvatar(player)
+                    : player?.avatar,
                 competitionProfile: pendingChallenge.aiRuntime
                   ? runtimeCompetitionProfile(
                       pendingChallenge.aiRuntime,
@@ -2930,6 +2955,7 @@ function FullGameScreen() {
         {/* ── Floating Action Bar ───────────────────────────────────────────── */}
         {gameControlDockVisible && (
           <FloatingActionBar
+            socialCueHost={socialCueHost}
             tribunalDecisionPending={showTribunalInvitation}
             onPublicMeterBlocked={handlePublicMeterBlocked}
             onSocialModuleBlocked={handleSocialModuleBlocked}

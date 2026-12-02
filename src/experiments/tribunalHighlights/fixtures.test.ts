@@ -46,7 +46,7 @@ describe('playable human Tribunal test scenarios', () => {
     expect(agreed.tribunalInvitationTransition).toBe('sequester')
     const arrived = reducer(agreed, completeTribunalArrival())
     expect(isTribunalHighlightsEligible(arrived)).toBe(true)
-    expect(arrived.tribunalViewingMode).toBe('highlights')
+    expect(arrived.tribunalViewingMode).toBeUndefined()
   })
 
   it('opens the production invitation directly and keeps Exit available', () => {

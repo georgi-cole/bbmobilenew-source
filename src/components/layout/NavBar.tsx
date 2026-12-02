@@ -19,6 +19,7 @@ import {
   saveRunSnapshot,
 } from '../../store/saveStatePersistence'
 import { withRunAutosaveSuspended } from '../../store/runAutosaveGate'
+import { exitPracticeDay, isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 import type { RootState } from '../../store/store'
 import GameBottomNav, { type NavTab } from '../GameBottomNav/GameBottomNav'
 
@@ -81,6 +82,10 @@ export default function NavBar() {
   if (isFullScreenFlowActive) return null
 
   function handleHomeClick() {
+    if (isPracticeDayRuntime) {
+      exitPracticeDay()
+      return
+    }
     if (!isGameActive) {
       navigate('/')
       return

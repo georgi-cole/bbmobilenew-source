@@ -1,3 +1,5 @@
+import { isPracticeDayRuntime } from './practiceDayRuntime'
+
 export type ContextualGuideId =
   | 'incoming'
   | 'promise'
@@ -8,7 +10,7 @@ export type ContextualGuideId =
 const CONTEXTUAL_GUIDE_VERSION = 'v1'
 
 function tutorialStorage(isGuest: boolean): Storage | null {
-  if (typeof window === 'undefined') return null
+  if (isPracticeDayRuntime || typeof window === 'undefined') return null
   try {
     return isGuest ? window.sessionStorage : window.localStorage
   } catch {
@@ -28,6 +30,7 @@ export function hasSeenContextualGuide(
   profileId: string | null,
   isGuest: boolean
 ): boolean {
+  if (isPracticeDayRuntime) return true
   try {
     return tutorialStorage(isGuest)?.getItem(contextualGuideStorageKey(guide, profileId)) === 'seen'
   } catch {

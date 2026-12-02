@@ -56,6 +56,7 @@ export default function Preview() {
   )
   const embeddedUrl = new URL(window.location.href)
   embeddedUrl.searchParams.set('embedded', '1')
+  embeddedUrl.searchParams.set('tribunalHighlights', '1')
   embeddedUrl.searchParams.set('scenario', scenario)
   embeddedUrl.searchParams.set('reducedMotion', String(reduced))
   embeddedUrl.searchParams.set('recapStyle', recapStyle)

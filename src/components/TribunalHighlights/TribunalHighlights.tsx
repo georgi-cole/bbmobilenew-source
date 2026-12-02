@@ -16,14 +16,12 @@ import { joinPublicAssetPath } from '../../utils/avatar'
 import TribunalRecapScreen, { type RecapSceneNavigation } from './TribunalRecapScreen'
 import TribunalSequesterGuide from './TribunalSequesterGuide'
 import ConfirmExitModal from '../ConfirmExitModal/ConfirmExitModal'
-import { markTutorialGuideHandled } from '../../onboarding/tutorialGuidePreference'
 import './TribunalHighlights.css'
 
 export default function TribunalHighlights() {
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
   const game = useAppSelector((state) => state.game)
-  const { activeProfileId, isGuest } = useAppSelector((state) => state.profiles)
   const [guideOpen, setGuideOpen] = useState(() => !game.tribunalSequesterGuideSeen)
   const [confirmVote, setConfirmVote] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -53,7 +51,6 @@ export default function TribunalHighlights() {
   const overlayOpen = guideOpen || confirmVote
   const closeGuide = () => {
     dispatch(markTribunalSequesterGuideSeen())
-    markTutorialGuideHandled(activeProfileId, isGuest, 'tribunal')
     setGuideOpen(false)
   }
 
@@ -277,7 +274,6 @@ export default function TribunalHighlights() {
           <div className="tribunal-highlights__dock">
             <GameControlDock
               navigationDisabled
-              presentationPlayback
               presentationActions={{
                 left: {
                   label: 'Go to final vote',

@@ -440,8 +440,8 @@ export const DEFAULT_SCENE_MUSIC_POLICY: Readonly<Record<MusicScene, MusicSelect
   none: INHERIT_MUSIC,
   house_menu: INHERIT_MUSIC,
   season_recap: musicTrack('season_recap', BUILT_IN_MUSIC_CUE_IDS.seasonRecap),
-  tribunal_part1: musicTrack('move_into_me_confessional', BUILT_IN_MUSIC_CUE_IDS.confessional),
-  jury_voting: musicTrack('move_into_me_confessional', BUILT_IN_MUSIC_CUE_IDS.confessional),
+  tribunal_part1: musicTrack('jury_voting', BUILT_IN_MUSIC_CUE_IDS.tribunal),
+  jury_voting: musicTrack('jury_voting', BUILT_IN_MUSIC_CUE_IDS.tribunal),
   public_voting: musicTrack('public_voting', BUILT_IN_MUSIC_CUE_IDS.publicVoting),
 }
 
@@ -456,6 +456,20 @@ export const CHALLENGE_GROUP_1_GAME_KEYS = [
 ] as const
 
 export const DEFAULT_MINIGAME_MUSIC_PROFILES: readonly MinigameMusicProfile[] = [
+  {
+    id: 'minigame.rock-paper-scissors',
+    modes: ['any'],
+    gameKeys: ['rockPaperScissors'],
+    stages: { playing: musicTrack('competition') },
+    defaultSelection: SILENT_MUSIC,
+  },
+  {
+    id: 'minigame.last-light',
+    modes: ['any'],
+    gameKeys: ['lastLight'],
+    stages: { playing: musicTrack('nominations_horror') },
+    defaultSelection: SILENT_MUSIC,
+  },
   {
     id: 'minigame.challenge-group-1',
     modes: ['any'],

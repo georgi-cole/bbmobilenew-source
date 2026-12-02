@@ -6,9 +6,11 @@ import type { GameMode } from '../../modes/modeTypes'
 import type { GameCategory } from '../../minigames/registry'
 import type { RootState } from '../../store/store'
 import type { ConfessionalMusicMode, MusicScene } from '../../store/uiSlice'
+import { PRACTICE_DAY_PATH } from '../../onboarding/practiceDayRuntime'
 import {
   DEFAULT_MUSIC_CONFIG,
   resolveMusicCue,
+  SILENT_MUSIC,
   type MusicConfigDocument,
   type MusicMinigameVariant,
   type ResolvedMusicCue,
@@ -69,15 +71,20 @@ export function resolveDesiredMusicCue(
   hash: string,
   config: MusicConfigDocument = DEFAULT_MUSIC_CONFIG
 ): ResolvedMusicCue {
-  // The visible lounge owns one continuous room cue while hidden simulation
-  // changes phases. Unmounting it restores normal game/Battle Back selection.
-  const tribunalActive =
-    !state.game.seasonFinale &&
-    state.ui.musicScene !== 'public_voting' &&
-    (['jury_announcement', 'jury_cinematic', 'jury'].includes(state.game.phase) ||
-      ['tribunal_part1', 'jury_voting'].includes(state.ui.musicScene))
-  if ((state.ui.tribunalHighlightsOpen || tribunalActive) && /^#\/game(?:[/?#]|$)/.test(hash))
+  if (hash.replace(/^#/, '').split(/[?#]/, 1)[0] === PRACTICE_DAY_PATH) {
+    // The embedded game owns its own audio settings and phase cues.
+    return {
+      track: 'none',
+      selection: SILENT_MUSIC,
+      assignmentId: 'route.practice-day',
+      source: 'fallback',
+      inheritedAssignments: [],
+    }
+  }
+
+  if (state.ui.tribunalHighlightsOpen && /^#\/game(?:[/?#]|$)/.test(hash))
     return resolveConfessionalRoomCue(config)
+
   const pendingChallenge = state.challenge.pending
   const baseCue = resolveMusicCue(
     {

@@ -64,6 +64,7 @@ import {
   addPresentationEventClaim,
   hasPresentationEventClaim,
   isPendingDetoxEvent,
+  isPendingRequiredTvEvent,
   pinBroadcastQueueHead,
 } from '../broadcasting/fauxTvPresentation'
 import { restoreWeekendDebugSnapshot } from '../features/weekend/weekendDebugActions'
@@ -90,10 +91,13 @@ import { rankPressurePlankResults } from '../components/PressurePlank/pressurePl
 import HOUSEGUESTS, { getById } from '../data/houseguests'
 import { loadActiveProfile, archiveKeyForActiveProfile, loadProfilesState } from './profilesSlice'
 import { loadSettings } from './settingsSlice'
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 import { getConfiguredCastSize, DEFAULT_ROSTER_SIZE } from './settingsHelpers'
 import { hasCachedStoreAccess } from '../vip/vipStorage'
 import { hasEffectiveStoreEntitlement } from '../vip/effectiveEntitlements'
 import { scoreQuickTapVipAiOnly } from '../minigames/quickTapRace/vip/quickTapVipLogic'
+import { CURRENT_QUICK_TAP_AI_TUNING } from '../ai/competition/quickTapAiTuning'
+import type { LohDecisionStage } from '../social/lohReplacementWindow'
 import { canAccessSpecialSettings } from '../utils/debugMode'
 import { pickPhrase, NOMINEE_PLEA_TEMPLATES } from '../utils/juryUtils'
 import {
@@ -189,6 +193,8 @@ import {
   type TwinShockTurnResult,
 } from '../bb/twinShock'
 import { LIVE_VOTE_PITCHES_EVENT_KEY, LIVE_VOTE_PITCHES_TEXT } from '../constants/tvEvents'
+import { selectRequiredIncomingDecision } from '../social/incomingDecisions'
+import type { CampaignVoteTargets } from '../social/reality/campaignVotePromises'
 import {
   buildHubSaysQuestionIds,
   getHubSaysQuestion,
@@ -224,7 +230,7 @@ import { isVisibleOnTv } from '../services/activityService'
 import { loadDepressionShockState } from '../features/twists/depressionShock'
 import {
   BELLA_ID,
-  BELLA_WILL_REWARD_LABELS,
+  getBellaWillRevealCopy,
   activateBellaInheritance,
   buildBellaPoolEntry,
   chooseBellaHeir,
@@ -810,12 +816,14 @@ export function createInitialGameState(options?: {
     (archive) => archive.twinShockConsumed === true
   )
   const twinShockConsumed =
+    isPracticeDayRuntime ||
     options?.twinShockConsumed === true ||
     priorTwinShockConsumed ||
     activeBellaProgress?.twinShockConsumedEver === true
   const season = nextSeasonNumber(seasonArchives)
   const expansionDebugAccess = import.meta.env.DEV || canAccessSpecialSettings()
-  const forceClassicLocal = import.meta.env.DEV && import.meta.env.VITE_FORCE_CLASSIC === 'true'
+  const forceClassicLocal =
+    isPracticeDayRuntime || (import.meta.env.DEV && import.meta.env.VITE_FORCE_CLASSIC === 'true')
   const cupidScheduleOptions = {
     season,
     seasonArchives,
@@ -855,7 +863,7 @@ export function createInitialGameState(options?: {
     seasonArchives,
     season,
     seed,
-    allowBella: !cupidArrowIsScheduled && !voxPopuliIsScheduled,
+    allowBella: !isPracticeDayRuntime && !cupidArrowIsScheduled && !voxPopuliIsScheduled,
     bellaProgress: activeBellaProgress,
   })
   const publicModeEnabled = resolvePublicModeRuntimeEnabled(freshSettings.sim.publicMode === true, {
@@ -877,7 +885,9 @@ export function createInitialGameState(options?: {
   const playersWithIdentity = assignAiGameIdentities(freshPlayers, seed, aiIdentityMode)
   const tribunalStartingCastSize = playersWithIdentity.length
   const tribunalSize = resolveTribunalSize(tribunalStartingCastSize)
-  const seasonDirectorPlan = buildSeasonDirectorPlan(season, seed)
+  const seasonDirectorPlan = isPracticeDayRuntime
+    ? undefined
+    : buildSeasonDirectorPlan(season, seed)
 
   // Season-opening broadcasts are built from the same persistent registry as
   // every later phase. This makes edits, disabling, and mixed built-in/custom
@@ -1270,6 +1280,7 @@ function managedBroadcastPriority(event: TvEvent): number {
   if (event.meta?.phase === 'season_start' && (major === 'vox_populi' || major === 'cupid_arrow')) {
     return -1
   }
+  if (event.meta?.phase === 'week_end' && major === 'cupid_partner_eviction') return -0.5
   if (event.meta?.broadcastPriority === 'critical') return 0
   // Delivery priority is deliberately separate from visual level. Runtime
   // foreground prompts can take the next Faux-TV slot without being promoted
@@ -1471,8 +1482,13 @@ function pushEvent(
   text: string,
   type: TvEvent['type'],
   meta?: TvEvent['meta'],
-  activity?: Pick<TvEvent, 'channels' | 'source'>
+  activity?: Pick<TvEvent, 'channels' | 'source'>,
+  receipt?: Pick<TvEvent, 'id' | 'timestamp'>
 ): TvEvent | undefined {
+  if (receipt) {
+    const existing = state.tvFeed.find((event) => event.id === receipt.id)
+    if (existing) return existing
+  }
   const legacyVoxIntro =
     (meta?.phase ?? _activeBroadcastPhase ?? state.phase) === 'season_start' &&
     (meta?.major === 'vox_populi' || meta?.announcementKey === 'vox_populi')
@@ -1600,15 +1616,25 @@ function pushEvent(
     return duplicate
   }
 
-  const ts = Date.now()
+  const ts = receipt?.timestamp ?? Date.now()
   const event: TvEvent = {
-    id: `${state.phase}-w${state.week}-${ts}-${++_pushEventCounter}`,
+    id: receipt?.id ?? `${state.phase}-w${state.week}-${ts}-${++_pushEventCounter}`,
     ...incoming,
     timestamp: ts,
   }
   state.tvFeed = [event, ...state.tvFeed].slice(0, MAX_GAME_HISTORY_EVENTS)
   enqueueManagedBroadcast(state, event)
   return event
+}
+
+function publishBellaWillBroadcast(state: GameState, text: string, type: 'game' | 'vote') {
+  pushEvent(state, text, type, {
+    major: 'bellas_will',
+    broadcastPriority: 'critical',
+    forceOnTv: true,
+    broadcastMustAir: true,
+    announcementTitle: "Bella's Will",
+  })
 }
 
 /** Publish Bella's inheritance disclosure from every eviction path. */
@@ -1635,19 +1661,11 @@ function publishBellaWillOnEviction(
   if (!selectedHeir || !will.reward) return
 
   activateBellaInheritance(state)
-  if (will.inherited) {
-    pushEvent(
+  if (will.inherited || will.expiredAtEndgame) {
+    publishBellaWillBroadcast(
       state,
-      `Bella's Will is now in effect. ${selectedHeir.name} is named heir: ${BELLA_WILL_REWARD_LABELS[will.reward]}.`,
-      'game',
-      { major: 'bellas_will', broadcastPriority: 'critical', forceOnTv: true }
-    )
-  } else if (will.expiredAtEndgame) {
-    pushEvent(
-      state,
-      `Bella's Will is revealed. ${selectedHeir.name} is named heir, but the reward (${BELLA_WILL_REWARD_LABELS[will.reward]}) expired when the House reached the Final 4.`,
-      'game',
-      { major: 'bellas_will', broadcastPriority: 'critical', forceOnTv: true }
+      getBellaWillRevealCopy(selectedHeir, will.reward, will.expiredAtEndgame),
+      'game'
     )
   }
 }
@@ -1937,6 +1955,24 @@ function applyPendingPublicModeChange(state: GameState, phase: Phase) {
   )
 }
 
+function hasPendingCupidBreak(state: GameState): boolean {
+  if (
+    state.cupidArrow?.status !== 'broken' ||
+    state.broadcastOverrides?.['cupid.spell-broken']?.disabled
+  ) {
+    return false
+  }
+  return state.tvFeed.some(
+    (event) =>
+      event.meta?.broadcastTemplateId === 'cupid.spell-broken' &&
+      event.meta.phase === state.phase &&
+      event.meta.week === state.week &&
+      (event.meta.gameId == null || event.meta.gameId === state.gameId) &&
+      event.meta.broadcastConsumed !== true &&
+      isVisibleOnTv(event)
+  )
+}
+
 function breakCupidArrowSpell(state: GameState) {
   if (!isCupidArrowActive(state) || !state.cupidArrow) return
   state.cupidArrow.status = 'broken'
@@ -1947,7 +1983,7 @@ function breakCupidArrowSpell(state: GameState) {
   state.tvFeed = state.tvFeed.filter(
     (event) => event.meta?.major !== 'cupid_arrow_broken' && event.major !== 'cupid_arrow_broken'
   )
-  pushEvent(
+  const event = pushEvent(
     state,
     `💔 Four pairs have fallen. Cracks race through Cupid's hearts, the final arrow dissolves into light, and Cupid takes flight from The Big Eye hub. The rose glow fades: every survivor now plays alone. What the pairs felt—and what they did to each other—remains.`,
     'twist',
@@ -1959,6 +1995,7 @@ function breakCupidArrowSpell(state: GameState) {
       forceOnTv: true,
     }
   )
+  if (!event || !isVisibleOnTv(event)) state.cupidArrow.visualsRevealed = false
 }
 
 export function resolvePairAwarePublicSave(rootState: RootState) {
@@ -2103,6 +2140,35 @@ export function getEligibleReplacementNominees(
   })
 }
 
+/** Name the same nominations and replacements the corresponding ceremony could accept. */
+export function getLohDialogueCandidateIds(
+  state: GameState,
+  lohId: string,
+  stage: LohDecisionStage
+): string[] {
+  if (stage === 'locked') {
+    return state.players
+      .filter(
+        (player) =>
+          player.status !== 'evicted' &&
+          player.status !== 'jury' &&
+          state.nomineeIds.includes(player.id)
+      )
+      .map((player) => player.id)
+  }
+  if (stage === 'opening') {
+    return expandCupidIds(
+      state,
+      getEligibleNominationTargets(state, lohId).map((p) => p.id)
+    )
+  }
+  if (isVoxPopuliActive(state) && state.doubleEviction?.weekActive !== true) return []
+  return expandCupidIds(
+    state,
+    getEligibleReplacementNominees(state, lohId).map((p) => p.id)
+  )
+}
+
 function isEligibleReplacementNominee(
   state: GameState,
   playerId: string,
@@ -2112,6 +2178,21 @@ function isEligibleReplacementNominee(
   const alivePlayers = state.players.filter((p) => p.status !== 'evicted' && p.status !== 'jury')
   return getReplacementEligiblePlayers(state, alivePlayers, neededCount, options).some(
     (player) => player.id === playerId
+  )
+}
+
+function pushBackupNomination(state: GameState, leader: string, nominee: Player) {
+  const nominees = getCupidRoleIds(state, nominee.id)
+  const names = formatNameList(
+    nominees.map((id) => state.players.find((player) => player.id === id)?.name ?? id)
+  )
+  pushEvent(
+    state,
+    `${leader} named ${names} as the backup nominee${nominees.length > 1 ? 's' : ''}. 🎯`,
+    'game',
+    {
+      broadcastTemplateId: nominees.length > 1 ? 'cupid.backup-nomination' : 'safety.replacement',
+    }
   )
 }
 
@@ -3132,6 +3213,14 @@ function getVoxNominationImmunityId(state: GameState): string | null {
   return state.voxPopuli?.immunityWinnerId ?? state.lohId ?? null
 }
 
+function getVoxAutoNomineeId(state: GameState): string | null {
+  return state.voxPopuli?.autoNomineeId ?? state.lastHohCompFinisherId ?? null
+}
+
+function canCastVoxNominationBallot(state: GameState, playerId: string): boolean {
+  return !isVoxFinalFour(state) || playerId !== getVoxAutoNomineeId(state)
+}
+
 function getVoxBallotSize(state: GameState): number {
   return isVoxFinalFour(state) ? 1 : 2
 }
@@ -3247,10 +3336,7 @@ function castVoxAiNominationBallots(state: GameState, rng: () => number) {
   const immunityWinnerId = getVoxNominationImmunityId(state)
   const autoNomineeId = state.voxPopuli.autoNomineeId ?? state.lastHohCompFinisherId ?? null
   for (const voter of alive) {
-    if (voter.isUser) continue
-    // Vox nomination power belongs to every active housemate. Even the automatic
-    // Final 4 nominee still casts a secret nomination ballot; being on the block
-    // does not remove nomination power in Vox.
+    if (voter.isUser || !canCastVoxNominationBallot(state, voter.id)) continue
     const candidates = alive.filter(
       (candidate) =>
         candidate.id !== voter.id &&
@@ -3982,6 +4068,32 @@ function pushClassicFinalThreePart2Result(
   })
 }
 
+function carryPostEvictionBroadcastsToDayEnd(state: GameState) {
+  if (
+    !isVoxPopuliActive(state) &&
+    state.cupidArrow?.status !== 'active' &&
+    !hasPendingCupidBreak(state) &&
+    !state.cupidArrow?.visualsRevealed
+  )
+    return
+  for (const event of state.tvFeed) {
+    if (
+      event.meta?.phase !== 'eviction_results' ||
+      event.meta.week !== state.week ||
+      event.meta.broadcastConsumed
+    )
+      continue
+    if (
+      event.meta.broadcastTemplateId === 'cupid.spell-broken' ||
+      event.meta.broadcastTemplateId === 'cupid.partner-eviction' ||
+      event.meta.voxPostEvictionReaction === true
+    ) {
+      event.meta.phase = 'week_end'
+      event.meta.broadcastRuntimeDelivery = true
+    }
+  }
+}
+
 function pushVoxPostEvictionReaction(state: GameState, evictee: Player): void {
   if (!isVoxPopuliActive(state)) return
   const survivors = getAlivePlayers(state)
@@ -4031,7 +4143,8 @@ function pushVoxPostEvictionReaction(state: GameState, evictee: Player): void {
   const text = pool[Math.floor(rng() * pool.length)](subject.name)
   pushEvent(state, text, 'social', {
     voxPostEvictionReaction: true,
-    broadcastPriority: 'critical',
+    forceOnTv: true,
+    broadcastDelivery: 'next',
   })
 }
 
@@ -5022,7 +5135,7 @@ function announceVoxLastPlaceNominee(state: GameState): void {
     state.lastHohCompFinisherId
   pushEvent(
     state,
-    `${lastPlaceName} finished in last place in the immunity competition and is now on the block for today's audience vote.`,
+    `${lastPlaceName} finished in last place in ${isVoxFinalFour(state) ? 'the Final 4 competition' : 'the immunity competition'} and is now on the block for today's audience vote.`,
     'game',
     {
       broadcastTemplateId: 'loh.vox-last-place',
@@ -5204,7 +5317,8 @@ export function chooseAiEvictionVote(
   state: GameState,
   voterId: string,
   nomineeIds: string[],
-  gameSeed: number
+  gameSeed: number,
+  campaignTargets: readonly string[] = []
 ): string {
   if (nomineeIds.length <= 1) return nomineeIds[0]
 
@@ -5263,7 +5377,12 @@ export function chooseAiEvictionVote(
       : 0
     factors.realityAlliancePlanContribution = alliancePlanContribution
     factors.realityAllianceProtection = allianceRead.sharedProtection
+    // A private pledge can tip a close ballot while loyalty and other motives
+    // still matter to the voter.
+    const campaignPledge = campaignTargets.includes(nomineeId) ? 32 : 0
+    factors.campaignPledge = campaignPledge
     let score =
+      campaignPledge +
       threat * 8 -
       affinity +
       randomDraw * 4 +
@@ -5437,7 +5556,8 @@ function chooseCupidPairEvictionVote(
   state: GameState,
   voterIds: string[],
   nomineeIds: string[],
-  gameSeed: number
+  gameSeed: number,
+  campaignVoteTargets?: CampaignVoteTargets
 ): string {
   const candidatePlayers = collapseCupidCandidates(
     state,
@@ -5448,7 +5568,13 @@ function chooseCupidPairEvictionVote(
   const candidateIds = candidatePlayers.map((player) => player.id)
   const effectiveCandidateIds = candidateIds.length > 0 ? candidateIds : nomineeIds
   const preferences = voterIds.map((voterId) =>
-    chooseAiEvictionVote(state, voterId, effectiveCandidateIds, gameSeed)
+    chooseAiEvictionVote(
+      state,
+      voterId,
+      effectiveCandidateIds,
+      gameSeed,
+      campaignVoteTargets?.[voterId]?.flatMap((targetId) => getCupidRoleIds(state, targetId))
+    )
   )
   const preferredPairIds = preferences.map(
     (targetId) => getCupidPair(state, targetId)?.id ?? `solo:${targetId}`
@@ -5785,7 +5911,12 @@ const gameSlice = createSlice({
     setLohSafetyAdvice(state, action: PayloadAction<NonNullable<GameState['lohSafetyAdvice']>>) {
       state.lohSafetyAdvice = action.payload
     },
-    addTvEvent(state, action: PayloadAction<Omit<TvEvent, 'id' | 'timestamp'>>) {
+    addTvEvent(
+      state,
+      action: PayloadAction<
+        Omit<TvEvent, 'id' | 'timestamp'> & Partial<Pick<TvEvent, 'id' | 'timestamp'>>
+      >
+    ) {
       pushEvent(
         state,
         action.payload.text,
@@ -5794,7 +5925,10 @@ const gameSlice = createSlice({
           ...(action.payload.meta ?? {}),
           ...(action.payload.major ? { major: action.payload.major } : {}),
         },
-        { channels: action.payload.channels, source: action.payload.source }
+        { channels: action.payload.channels, source: action.payload.source },
+        action.payload.id
+          ? { id: action.payload.id, timestamp: action.payload.timestamp ?? Date.now() }
+          : undefined
       )
     },
     setHumanPregnancyRole(state, action: PayloadAction<HumanPregnancyRoleChoice>) {
@@ -6146,27 +6280,21 @@ const gameSlice = createSlice({
     /** Pin one current queued card once its on-screen presentation begins. */
     claimActiveBroadcastEvent(state, action: PayloadAction<string>) {
       const event = state.tvFeed.find((candidate) => candidate.id === action.payload)
-      const isPendingCurrentEvent = Boolean(
-        event &&
-        event.meta?.broadcastConsumed !== true &&
-        event.meta?.phase === state.phase &&
-        event.meta?.week === state.week &&
-        (state.broadcastQueue ?? []).includes(action.payload)
-      )
-      if (!isPendingCurrentEvent) return
+      const isPendingCurrentEvent = (candidate: TvEvent | undefined) =>
+        candidate &&
+        candidate.meta?.broadcastConsumed !== true &&
+        (candidate.meta?.gameId == null || candidate.meta.gameId === state.gameId) &&
+        (isPendingRequiredTvEvent(candidate, state.week) ||
+          (candidate.meta?.phase === state.phase &&
+            candidate.meta?.week === state.week &&
+            (state.broadcastQueue ?? []).includes(candidate.id)))
+      if (!event || !isPendingCurrentEvent(event)) return
 
       const existing = state.activeBroadcastEventId
         ? state.tvFeed.find((candidate) => candidate.id === state.activeBroadcastEventId)
         : undefined
-      const existingIsStillActive = Boolean(
-        existing &&
-        existing.meta?.broadcastConsumed !== true &&
-        existing.meta?.phase === state.phase &&
-        existing.meta?.week === state.week &&
-        (state.broadcastQueue ?? []).includes(existing.id)
-      )
-      if (existingIsStillActive && existing?.id !== event!.id) return
-      state.activeBroadcastEventId = event!.id
+      if (isPendingCurrentEvent(existing) && existing?.id !== event.id) return
+      state.activeBroadcastEventId = event.id
       state.broadcastQueue = pinBroadcastQueueHead(
         state.broadcastQueue ?? [],
         state.activeBroadcastEventId
@@ -6192,6 +6320,12 @@ const gameSlice = createSlice({
       }
       state.broadcastQueue = (state.broadcastQueue ?? []).filter((id) => id !== action.payload)
       if (state.activeBroadcastEventId === action.payload) state.activeBroadcastEventId = null
+      if (
+        event?.meta?.broadcastTemplateId === 'cupid.spell-broken' &&
+        state.cupidArrow?.status === 'broken'
+      ) {
+        state.cupidArrow.visualsRevealed = false
+      }
     },
     /** Day-boundary cleanup preserves ordered consumption in one transaction. */
     consumeBroadcastEvents(state, action: PayloadAction<string[]>) {
@@ -6203,6 +6337,12 @@ const gameSlice = createSlice({
         if (!event) continue
         event.meta = { ...(event.meta ?? {}), broadcastConsumed: true }
         if (event.meta.broadcastLevel === 'minor') state.lastPlainBroadcastEventId = event.id
+        if (
+          event.meta.broadcastTemplateId === 'cupid.spell-broken' &&
+          state.cupidArrow?.status === 'broken'
+        ) {
+          state.cupidArrow.visualsRevealed = false
+        }
       }
       const consumed = new Set(action.payload)
       state.broadcastQueue = (state.broadcastQueue ?? []).filter((id) => !consumed.has(id))
@@ -7011,7 +7151,7 @@ const gameSlice = createSlice({
           state.specialVeto.vipUseStage = -1
         }
       }
-      pushEvent(state, `${lohPlayer.name} named ${player.name} as the backup nominee. 🎯`, 'game')
+      pushBackupNomination(state, lohPlayer.name, player)
     },
 
     resolveUnfillableReplacement(state) {
@@ -7107,7 +7247,7 @@ const gameSlice = createSlice({
         const human = state.players.find(
           (player) => player.isUser && player.status !== 'evicted' && player.status !== 'jury'
         )
-        if (!human) return
+        if (!human || !canCastVoxNominationBallot(state, human.id)) return
         const immunityWinnerId = getVoxNominationImmunityId(state)
         const autoNomineeId = state.voxPopuli.autoNomineeId ?? state.lastHohCompFinisherId ?? null
         const eligible = state.players.filter(
@@ -7556,6 +7696,23 @@ const gameSlice = createSlice({
       if (!state.awaitingTieBreak) return
       const tied = state.tiedNomineeIds ?? state.nomineeIds
       if (!tied.includes(nomineeId)) return
+
+      if (isCupidArrowActive(state)) {
+        const chooser = getCupidHumanCoholder(state, state.lohId)
+        if (!chooser || !canPlayerTargetPlayer(state, chooser.id, nomineeId)) return
+        const names = getCupidRoleIds(state, nomineeId).map(
+          (id) => state.players.find((player) => player.id === id)?.name ?? id
+        )
+        state.awaitingTieBreak = false
+        state.tiedNomineeIds = null
+        state.votes = {}
+        state.voteResults = null
+        state.pendingEviction = {
+          evicteeId: nomineeId,
+          evictionMessage: `${chooser.name} ${chooser.isUser ? 'break' : 'breaks'} the tie. ${formatNameList(names)}, Cupid's Arrow means you are eliminated together. 💔`,
+        }
+        return
+      }
 
       const evictee = state.players.find((p) => p.id === nomineeId)
       const lohPlayer = state.players.find((p) => p.id === state.lohId)
@@ -8070,8 +8227,8 @@ const gameSlice = createSlice({
     completeTribunalArrival(state) {
       if (state.tribunalInvitationTransition === 'sequester') {
         state.tribunalInvitationTransition = null
-        state.tribunalViewingMode = 'highlights'
-        state.tribunalSequesterGuideSeen = false
+        delete state.tribunalViewingMode
+        delete state.tribunalSequesterGuideSeen
       }
     },
 
@@ -8147,7 +8304,7 @@ const gameSlice = createSlice({
       const cupidEvictionTemplateId = msg.includes(
         "Cupid's Arrow means you are eliminated together"
       )
-        ? msg.includes(' breaks the tie. ')
+        ? / breaks? the tie\. /.test(msg)
           ? 'cupid.pair-tiebreak-eviction'
           : 'cupid.pair-eviction'
         : wasCupidPartnerFollowup
@@ -10167,7 +10324,9 @@ const gameSlice = createSlice({
         broadcastOverrides: state.broadcastOverrides ?? {},
         customBroadcasts: state.customBroadcasts ?? [],
       }
-      fresh.seasonDirectorPlan = buildSeasonDirectorPlan(season, seed)
+      fresh.seasonDirectorPlan = isPracticeDayRuntime
+        ? undefined
+        : buildSeasonDirectorPlan(season, seed)
       fresh.seasonDirectorLastSpotlightDay = null
       fresh.seasonDirectorHumanReturnUsed = false
       fresh.twinShockConsumed = twinShockConsumed
@@ -10362,7 +10521,45 @@ const gameSlice = createSlice({
           }
         }
       }
-      hydrated.tvFeed.forEach((event) => refreshManagedBroadcastDefinition(hydrated, event))
+      hydrated.tvFeed.forEach((event) => {
+        const meta = event.meta
+        if (
+          meta?.major === 'backdoor' &&
+          meta.forceOnTv === true &&
+          meta.broadcastManaged !== true &&
+          meta.broadcastConsumed !== true &&
+          meta.phase === hydrated.phase &&
+          meta.week === hydrated.week &&
+          event.id.startsWith(`backdoor:${hydrated.gameId}:${hydrated.week}:`)
+        ) {
+          event.meta = {
+            ...meta,
+            broadcastManaged: true,
+            broadcastLevel: 'major',
+            broadcastProducerForceOnTv: true,
+            broadcastDelivery: 'next',
+          }
+        }
+        refreshManagedBroadcastDefinition(hydrated, event)
+      })
+      if (hydrated.phase === 'week_end') carryPostEvictionBroadcastsToDayEnd(hydrated)
+      if (hydrated.cupidArrow?.status === 'broken' && hydrated.cupidArrow.visualsRevealed) {
+        hydrated.cupidArrow.visualsRevealed = hasPendingCupidBreak(hydrated)
+      }
+      if (
+        hydrated.phase === 'nomination_results' &&
+        hydrated.awaitingNominations &&
+        isVoxPopuliActive(hydrated)
+      ) {
+        const autoNomineeId = getVoxAutoNomineeId(hydrated)
+        if (isVoxFinalFour(hydrated) && autoNomineeId) {
+          if (hydrated.voxPopuli?.nominationBallots)
+            delete hydrated.voxPopuli.nominationBallots[autoNomineeId]
+          if (hydrated.players.some((player) => player.isUser && player.id === autoNomineeId)) {
+            finalizeVoxNominations(hydrated)
+          }
+        }
+      }
       rebuildManagedBroadcastQueue(hydrated, hydrated.phase)
       return removeObsoleteGameData(hydrated)
     },
@@ -10991,10 +11188,18 @@ const gameSlice = createSlice({
     },
 
     /** Advance to the next phase, computing outcomes deterministically via RNG. */
-    advance(state) {
+    advance(
+      state,
+      { payload: campaignVoteTargets }: PayloadAction<CampaignVoteTargets | undefined>
+    ) {
+      if (isPracticeDayRuntime && state.week > 1) return
       // Timed, required narration has the same progression contract as a card.
       // This also covers callers outside the central Play button.
       if (state.tvFeed.some((event) => isPendingDetoxEvent(event, state))) return
+      if (state.phase !== 'eviction_results' && state.cupidArrow?.status === 'broken') {
+        if (hasPendingCupidBreak(state)) return
+        state.cupidArrow.visualsRevealed = false
+      }
       // Guard: if any human-decision flag is set, advance() must not proceed.
       // This protects against programmatic dispatches (debug tools, fastForward)
       // bypassing mandatory decision steps and leaving state inconsistent.
@@ -11624,11 +11829,7 @@ const gameSlice = createSlice({
             reason: 'resolved staged LOH replacement against canonical backup and ambush intent',
           })
           if (replacement) appendNominee(state, replacement.id)
-          pushEvent(
-            state,
-            `${lohPlayer?.name ?? 'The LOH'} named ${replacement?.name ?? 'a backup nominee'} as the backup nominee. 🎯`,
-            'game'
-          )
+          if (replacement) pushBackupNomination(state, lohPlayer?.name ?? 'The LOH', replacement)
         }
         // Keep povSavedId set so the UI can detect "veto was used" and show
         // the AI replacement animation. Cleared at week_start.
@@ -12227,10 +12428,11 @@ const gameSlice = createSlice({
                     canPlayerNominatePlayer(state, human.id, candidate.id)
                 )
               : []
-            // Vox differs from Classic: every active hubmate nominates,
-            // including the automatic Final 4 nominee.
-            const humanCanVote = Boolean(human)
-            if (human && humanCanVote && humanEligibleTargets.length > 0) {
+            if (
+              human &&
+              canCastVoxNominationBallot(state, human.id) &&
+              humanEligibleTargets.length > 0
+            ) {
               state.awaitingNominations = true
               state.pendingNominee1Id = null
               const requiredVotes = getVoxHumanBallotSize(state, humanEligibleTargets.length)
@@ -13105,13 +13307,15 @@ const gameSlice = createSlice({
                   state,
                   jointVoterIds,
                   eligibleNomineeIds.length > 0 ? eligibleNomineeIds : state.nomineeIds,
-                  state.seed
+                  state.seed,
+                  campaignVoteTargets
                 )
               : chooseAiEvictionVote(
                   state,
                   voter.id,
                   eligibleNomineeIds.length > 0 ? eligibleNomineeIds : state.nomineeIds,
-                  state.seed
+                  state.seed,
+                  campaignVoteTargets?.[voter.id]
                 )
             jointVoterIds.forEach((voterId) => {
               voteMap[voterId] = targetId
@@ -13150,7 +13354,7 @@ const gameSlice = createSlice({
                 )
                 voteMap[`${heirId}__bellaWill`] = inheritedTarget
                 bellaExtraVote.extraVotePending = false
-                pushEvent(
+                publishBellaWillBroadcast(
                   state,
                   `Bella's Will grants ${heir.name} a separate extra ballot in tonight's elimination.`,
                   'vote'
@@ -13270,7 +13474,7 @@ const gameSlice = createSlice({
                 targetId: bellaWill.heirId,
                 amount: 1,
               }
-              pushEvent(
+              publishBellaWillBroadcast(
                 state,
                 `Bella's Will subtracts one vote from ${heir?.name ?? 'the heir'}'s elimination tally.`,
                 'vote'
@@ -13508,10 +13712,12 @@ const gameSlice = createSlice({
           break
         }
         case 'week_end': {
+          carryPostEvictionBroadcastsToDayEnd(state)
           pushEvent(state, `Day ${state.week} has come to an end. A new day begins soon…`, 'game', {
             key: 'day_end',
             phase: 'week_end',
           })
+          rebuildManagedBroadcastQueue(state, 'week_end')
           break
         }
       }
@@ -14012,7 +14218,7 @@ const gameSlice = createSlice({
       if (usesBellaExtraVote && bellaWill) {
         bellaWill.extraVotePending = false
         bellaWill.extraVoteChoiceActive = false
-        pushEvent(
+        publishBellaWillBroadcast(
           state,
           `Bella's Will grants ${humanPlayer.name} a separate extra ballot in tonight's elimination.`,
           'vote'
@@ -14407,6 +14613,7 @@ export default withMissionPowers(gameSlice.reducer, getEligibleReplacementNomine
 export const resolvePendingVoxAudienceVote =
   () => (dispatch: AppDispatch, getState: () => RootState) => {
     const root = getState()
+    if (selectRequiredIncomingDecision(root)) return
     const game = root.game
     const context = game.voxPopuli?.publicVoteContext
     if (
@@ -15428,7 +15635,7 @@ export const startMinigame =
 
     // Human present: launch UI and return undefined (UI resolves via completeMinigame).
     // For hybrid (scored) games, flag the session so completeMinigame resolves AI scores.
-    const session = {
+    const session: MinigameSession = {
       key: opts.key,
       participants: opts.participants,
       seed: invocationSeed,
@@ -15437,7 +15644,10 @@ export const startMinigame =
       aiRuntime,
       competitionIntents,
       ...(opts.key === 'quickTap' || opts.key === 'quickTapSeasons'
-        ? { quickTapVariant: isVipQuickTap ? ('vip' as const) : ('classic' as const) }
+        ? {
+            quickTapVariant: isVipQuickTap ? ('vip' as const) : ('classic' as const),
+            quickTapAiTuning: CURRENT_QUICK_TAP_AI_TUNING,
+          }
         : {}),
       ...(isHybrid ? { hybridResolveOnComplete: true } : {}),
     }

@@ -43,6 +43,13 @@ function renderChip({ liveHeader = false, animations = true, battleBack = false 
   return store
 }
 
+it('keeps the existing TV header when the pilot is disabled', () => {
+  window.history.replaceState(null, '', '/')
+  renderChip({ liveHeader: true })
+  expect(screen.queryByRole('button', { name: 'Tribunal highlights' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Music' })).toBeVisible()
+})
+
 it('places the scales next to Music outside the TV viewport', () => {
   renderChip({ liveHeader: true })
   const chip = screen.getByRole('button', { name: 'Tribunal highlights' })

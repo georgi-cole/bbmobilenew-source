@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, useReducedMotion } from 'framer-motion';
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime';
 
 const SPOTLIGHT_TOTAL_DURATION_MS = 4400;
 const SPOTLIGHT_REDUCED_DURATION_MS = 2800;
@@ -23,6 +24,7 @@ type ConfessionalSpotlightOverlayProps = {
   active: boolean;
   targetRef: RefObject<HTMLElement | null>;
   onComplete: () => void;
+  durationMs?: number;
 };
 
 function clamp(value: number, min: number, max: number) {
@@ -55,12 +57,17 @@ export default function ConfessionalSpotlightOverlay({
   active,
   targetRef,
   onComplete,
+  durationMs,
 }: ConfessionalSpotlightOverlayProps) {
   const prefersReducedMotion = useReducedMotion();
+  const spotlightDuration = durationMs ?? (
+    prefersReducedMotion ? SPOTLIGHT_REDUCED_DURATION_MS : SPOTLIGHT_TOTAL_DURATION_MS
+  );
   const [targetRect, setTargetRect] = useState<SpotlightRect | null>(null);
+  const showSpotlight = active && !isPracticeDayRuntime;
 
   useLayoutEffect(() => {
-    if (!active) return;
+    if (!showSpotlight) return;
 
     let animationFrameId = 0;
 
@@ -105,16 +112,13 @@ export default function ConfessionalSpotlightOverlay({
       window.visualViewport?.removeEventListener('scroll', updateTargetRect);
       resizeObserver?.disconnect();
     };
-  }, [active, targetRef]);
+  }, [showSpotlight, targetRef]);
 
   useEffect(() => {
     if (!active) return;
-    const timer = window.setTimeout(
-      onComplete,
-      prefersReducedMotion ? SPOTLIGHT_REDUCED_DURATION_MS : SPOTLIGHT_TOTAL_DURATION_MS,
-    );
+    const timer = window.setTimeout(onComplete, spotlightDuration);
     return () => window.clearTimeout(timer);
-  }, [active, onComplete, prefersReducedMotion]);
+  }, [active, onComplete, spotlightDuration]);
 
   const overlayMetrics = useMemo(() => {
     if (!targetRect) return null;
@@ -142,7 +146,7 @@ export default function ConfessionalSpotlightOverlay({
     };
   }, [targetRect]);
 
-  if (!active || overlayMetrics === null || typeof document === 'undefined') {
+  if (!showSpotlight || overlayMetrics === null || typeof document === 'undefined') {
     return null;
   }
 
@@ -167,9 +171,7 @@ export default function ConfessionalSpotlightOverlay({
     height: overlayMetrics.glowSize,
   } as CSSProperties;
 
-  const totalDurationSeconds = (
-    prefersReducedMotion ? SPOTLIGHT_REDUCED_DURATION_MS : SPOTLIGHT_TOTAL_DURATION_MS
-  ) / 1000;
+  const totalDurationSeconds = spotlightDuration / 1000;
 
   return createPortal(
     <div
