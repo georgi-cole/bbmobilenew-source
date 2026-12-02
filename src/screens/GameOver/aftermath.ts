@@ -1,3 +1,4 @@
+import { loadPublishedJson, USE_PUBLISHED_CONTENT } from '../../content/publishedContent'
 import { BUNDLED_AFTER_THE_EYE_CONFIG } from './afterTheEyeOutcomeConfig'
 import {
   listTabloidPhotoEntries,
@@ -6,6 +7,7 @@ import {
 } from '../../components/SeasonRecapCinematic/seasonRecapData'
 import { TABLOID_PHOTO_FILES } from '../../data/tabloidPhotoManifest'
 import { appearanceFromAssetUrl, getAppearanceAsset } from '../../appearance/catalog'
+import { isCombinedTwinIdentity, TWIN_SHOCK_COMBINED_ART_ID } from '../../bb/twinShockIdentity.mjs'
 import { joinPublicAssetPath } from '../../utils/avatar'
 import type { PublicOpinionState } from '../../publicOpinion/types'
 import type { SocialState } from '../../social/types'
@@ -516,9 +518,18 @@ async function fetchRemoteConfig(): Promise<AfterTheEyeConfig | null> {
 export function loadAftermathConfig(): Promise<AfterTheEyeConfig> {
   if (!configPromise) {
     configPromise = (async () => {
+      if (USE_PUBLISHED_CONTENT && !import.meta.env.VITE_AFTER_THE_EYE_CONFIG_URL?.trim()) {
+        const published = await loadPublishedJson(
+          'after-the-eye',
+          (value) => validateAftermathConfig(value).config ?? null
+        )
+        return published?.value ?? readCachedConfig() ?? BUNDLED_CONFIG
+      }
       const remote = await fetchRemoteConfig()
       return remote ?? readCachedConfig() ?? BUNDLED_CONFIG
-    })()
+    })().finally(() => {
+      configPromise = null
+    })
   }
   return configPromise
 }
@@ -562,10 +573,14 @@ function pickTabloidPhoto(
     )
     if (asset) return joinPublicAssetPath(asset)
   }
-  if (photos.length === 0) return null
+  if (isCombinedTwinIdentity(player)) return null
   const desiredTokens = getTabloidMatchTokens(player)
+  const combinedMatchToken = normalizeToken(TWIN_SHOCK_COMBINED_ART_ID)
   const matched = photos.find(
-    (photo) => !usedPhotoIds.has(photo.id) && desiredTokens.includes(photo.matchToken)
+    (photo) =>
+      photo.matchToken !== combinedMatchToken &&
+      !usedPhotoIds.has(photo.id) &&
+      desiredTokens.includes(photo.matchToken)
   )
   if (matched) {
     usedPhotoIds.add(matched.id)

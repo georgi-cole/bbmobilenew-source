@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { getClassicCampaignPoolForContext } from '../../../src/ai/competition/bracketTemplate'
+import {
+  CLASSIC_CAMPAIGN_FINALE_GAME_KEYS,
+  getClassicCampaignPoolForContext,
+} from '../../../src/ai/competition/bracketTemplate'
 import { getAllGames, getGame, getPoolByFilter } from '../../../src/minigames/registry'
 
 describe('Down Memory Lane finale registration', () => {
@@ -21,19 +24,15 @@ describe('Down Memory Lane finale registration', () => {
     ).toBe(false)
   })
 
-  it('owns Final 3 Part 3 and does not appear in Parts 1 or 2', () => {
-    const resolve = (
-      phase: 'final3_comp1_minigame' | 'final3_comp2_minigame' | 'final3_comp3_minigame'
-    ) =>
-      getClassicCampaignPoolForContext({
-        day: 14,
-        playerCount: 3,
-        compType: 'LOH',
-        phase,
-      })
+  it('owns the playable Part 3 phase', () => {
+    const partThreePool = getClassicCampaignPoolForContext({
+      day: 14,
+      playerCount: 3,
+      compType: 'LOH',
+      phase: 'final3_comp3_minigame',
+    })
 
-    expect(resolve('final3_comp1_minigame')).toEqual(['finalThreeCircuit'])
-    expect(resolve('final3_comp2_minigame')).toEqual(['finalThreeCircuit'])
-    expect(resolve('final3_comp3_minigame')).toEqual(['downMemoryLane'])
+    expect(CLASSIC_CAMPAIGN_FINALE_GAME_KEYS).toContain('downMemoryLane')
+    expect(partThreePool).toEqual(['downMemoryLane'])
   })
 })

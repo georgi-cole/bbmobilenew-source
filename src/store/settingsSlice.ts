@@ -1,3 +1,4 @@
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import type { RootState } from './store'
 import type { CompSelectionPayload } from '../components/compSelectionUtils'
@@ -268,6 +269,34 @@ type LegacySimSettings = Partial<SettingsState['sim']> & {
 // ── localStorage helpers ──────────────────────────────────────────────────────
 
 export function loadSettings(): SettingsState {
+  if (isPracticeDayRuntime) {
+    return {
+      ...DEFAULT_SETTINGS,
+      audio: { ...DEFAULT_SETTINGS.audio, musicOn: false },
+      gameUX: {
+        ...DEFAULT_SETTINGS.gameUX,
+        castSize: 16,
+        weekendsEnabled: false,
+        useHaptics: false,
+        gameManager: {
+          enabled: true,
+          rules: (['LOH', 'POS'] as const).map((competition) => ({
+            id: `practice-day-${competition}`,
+            enabled: true,
+            priority: 1,
+            trigger: 'day',
+            day: 1,
+            competition,
+            selection: 'game',
+            gameKey: competition === 'LOH' ? 'quickTap' : 'timingBar',
+            outcome: 'player',
+            winnerId: 'user',
+          })),
+        },
+      },
+      sim: { ...DEFAULT_SETTINGS.sim, enableTwists: false, publicMode: false },
+    }
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return DEFAULT_SETTINGS

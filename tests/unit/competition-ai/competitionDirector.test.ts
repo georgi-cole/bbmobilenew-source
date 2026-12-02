@@ -6,6 +6,10 @@ import {
   type DirectorContext,
 } from '../../../src/ai/competition/competitionDirector'
 import { supportsPlayerCount } from '../../../src/minigames/registry'
+import {
+  CLASSIC_CAMPAIGN_CALIBRATION_GAME_KEYS,
+  CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS,
+} from '../../../src/ai/competition/bracketTemplate'
 
 function context(
   playerCount: number,
@@ -22,10 +26,12 @@ function keys(input: DirectorContext): string[] {
 
 describe('Competition Director V1', () => {
   it('has LOH and POS candidates for every field size from 16 down to 4', () => {
+    const calibration = new Set<string>(CLASSIC_CAMPAIGN_CALIBRATION_GAME_KEYS)
     for (let size = 4; size <= 16; size++) {
-      expect(COMPETITION_DIRECTOR_PREFERENCES[size]?.LOH.length).toBeGreaterThan(0)
-      expect(COMPETITION_DIRECTOR_PREFERENCES[size]?.POS.length).toBeGreaterThan(0)
       for (const type of ['LOH', 'POS'] as const) {
+        expect(
+          COMPETITION_DIRECTOR_PREFERENCES[size][type].every((key) => !calibration.has(key))
+        ).toBe(true)
         const candidates = getCompetitionDirectorCandidates(context(size, type))
         expect(candidates.length, `${size} players / ${type}`).toBeGreaterThan(0)
         expect(
@@ -76,6 +82,45 @@ describe('Competition Director V1', () => {
       expect(keys(context(size, 'POS'))).toContain('gatesOfTheEye')
     }
   })
+
+  it('offers Battery Low for both prizes and enforces the Bigg Gates cast limit', () => {
+    const loh = keys(context(14, 'LOH', 2))
+    const pos = keys(context(15, 'POS', 2))
+    expect(loh).toContain('batteryLow')
+    expect(loh).not.toContain('gatesOfTheEye')
+    expect(pos).not.toContain('gatesOfTheEye')
+    expect(pos).toContain('batteryLow')
+  })
+
+  it('offers every approved daily game as POS across its eligible days and rosters', () => {
+    const offered = new Set<string>()
+    for (const day of [2, 7, 8, 10]) {
+      for (let size = 4; size <= 16; size++) {
+        for (const key of keys(context(size, 'POS', day, ['glass_bridge_brutal']))) offered.add(key)
+      }
+    }
+    expect(offered).toEqual(
+      new Set(CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS.filter((key) => key !== 'capitalization'))
+    )
+  })
+
+  it('can still draw a new POS game after the old POS pool is exhausted on Day 6', () => {
+    const played = [
+      'quickTap',
+      'riskWheel',
+      'colorMatch',
+      'cardClash',
+      'quickTapSeasons',
+      'boxedOut',
+    ]
+    const draw = context(11, 'POS', 6, played)
+    expect(keys(draw)).toContain('timingBar')
+    expect(keys(draw)).not.toContain('gatesOfTheEye')
+    const selected = pickCompetitionDirectorGame(draw, 106, played)
+    expect(selected).toBeDefined()
+    expect(played).not.toContain(selected?.key)
+  })
+
   it('offers Boxpocalypse to LOH casts of 8–16 and never to smaller casts', () => {
     for (const size of [8, 9, 10, 11, 12, 13, 14, 15, 16]) {
       expect(keys(context(size, 'LOH'))).toContain('boxedOut')
@@ -85,19 +130,18 @@ describe('Competition Director V1', () => {
       expect(keys(context(size, 'LOH'))).not.toContain('boxedOut')
     }
   })
-  it('preserves first-season introduction order for both spinoffs', () => {
-    const withoutOriginal = keys(context(8, 'LOH', 10))
-    expect(withoutOriginal).not.toContain('crystal_path_shattered')
-    expect(withoutOriginal).not.toContain('castleRescue2')
-
-    const withOriginals = keys(context(8, 'LOH', 9, ['glass_bridge_brutal', 'castleRescue']))
-    expect(withOriginals).toContain('crystal_path_shattered')
-    expect(withOriginals).not.toContain('castleRescue2')
-
-    const day10 = keys(context(5, 'LOH', 10, ['castleRescue']))
-    expect(day10).toContain('castleRescue2')
-    const day7 = keys(context(9, 'LOH', 7, ['glass_bridge_brutal']))
-    expect(day7).not.toContain('crystal_path_shattered')
+  it('introduces Infinity only after the original Crystal Path', () => {
+    for (const prize of ['LOH', 'POS'] as const) {
+      expect(keys(context(8, prize, 6))).not.toContain('glass_bridge_brutal')
+      expect(keys(context(8, prize, 7))).toContain('glass_bridge_brutal')
+      expect(keys(context(8, prize, 10))).not.toContain('crystal_path_shattered')
+      expect(keys(context(8, prize, 9, ['glass_bridge_brutal']))).toContain(
+        'crystal_path_shattered'
+      )
+      expect(keys(context(9, prize, 7, ['glass_bridge_brutal']))).not.toContain(
+        'crystal_path_shattered'
+      )
+    }
   })
 
   it('adapts to returnees and enforces technical and pacing limits', () => {
@@ -109,6 +153,37 @@ describe('Competition Director V1', () => {
     expect(seven).toContain('wildcardWestern')
     expect(keys(context(6, 'POS'))).not.toContain('mysticChamber')
     expect(keys(context(5, 'POS'))).toContain('mysticChamber')
+  })
+
+  it('keeps The Last Light and Rock, Paper, Scissors available for supported casts', () => {
+    for (const size of [4, 5, 8, 9]) {
+      for (const prize of ['LOH', 'POS'] as const) {
+        const available = keys(context(size, prize, 2))
+        expect(available.includes('lastLight')).toBe(size >= 5 && size <= 8)
+        expect(available.includes('rockPaperScissors')).toBe(size >= 5 && size <= 8)
+      }
+    }
+  })
+
+  it('uses the same no-repeat history for LOH and POS across a season', () => {
+    const aliveCounts = [16, 15, 14, 13, 12, 11, 9, 8, 7, 5, 5, 4]
+    const calibration = new Set<string>(CLASSIC_CAMPAIGN_CALIBRATION_GAME_KEYS)
+    for (let seed = 1; seed <= 32; seed += 1) {
+      const played: string[] = []
+      for (const [index, alive] of aliveCounts.entries()) {
+        const day = index + 1
+        for (const prize of ['LOH', 'POS'] as const) {
+          const participants = prize === 'LOH' && day > 1 ? alive - 1 : alive
+          const draw = context(participants, prize, day, played)
+          const available = keys(draw)
+          const unused = available.filter((key) => !played.includes(key))
+          const selected = pickCompetitionDirectorGame(draw, seed * 100 + day, played)
+          expect(available.every((key) => !calibration.has(key))).toBe(true)
+          expect(unused.length > 0 ? unused : available).toContain(selected?.key)
+          played.unshift(selected!.key)
+        }
+      }
+    }
   })
 
   it('never repeats while a compatible unused LOH or POS game exists', () => {
@@ -124,7 +199,7 @@ describe('Competition Director V1', () => {
   })
 
   it('repeats only if the entire eligible set is exhausted', () => {
-    const played = keys(context(8, 'POS'))
+    const played = keys(context(8, 'POS', 10, ['glass_bridge_brutal']))
     const picked = pickCompetitionDirectorGame(context(8, 'POS', 10, played), 101)
     expect(played).toContain(picked?.key)
   })

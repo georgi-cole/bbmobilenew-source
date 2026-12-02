@@ -52,6 +52,10 @@ export const BROADCAST_PRESENTATION_REGISTRY: Readonly<Record<string, BroadcastP
       shock: true,
       announcement: liveCard('SHOCK ANNOUNCEMENT', ''),
     },
+    bellas_will: {
+      eventMajor: true,
+      announcement: liveCard("Bella's Will", ''),
+    },
     secret_mission_complete: {
       eventMajor: true,
       announcement: liveCard(
@@ -242,6 +246,7 @@ export const BROADCAST_PRESENTATION_REGISTRY: Readonly<Record<string, BroadcastP
       ),
     },
     vox_populi_final_three_vote: {
+      eventMajor: true,
       playThrough: true,
       announcement: liveCard(
         'The Final Three Verdict',
