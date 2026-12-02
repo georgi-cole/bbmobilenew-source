@@ -34,7 +34,6 @@ const VOX_IMMUNITY_COMPETITION_COPY =
 const AUTHORIZE_VOX_AUDIENCE_VOTE_ACTION = 'presentation/authorizeVoxAudienceVoteResolution'
 const COMMIT_VOX_AUDIENCE_VOTE_ACTION = 'game/commitVoxAudienceVote'
 
-let deferredBackdoorAdvance = false
 let voxAudienceVoteResolutionAuthorized = false
 
 function currentTemplateEvent(
@@ -205,16 +204,6 @@ function consumeGuestSaveReminderForProfile(api: MiddlewareAPI, after: Presentat
   }
 }
 
-function shouldDeferBackdoorAdvance(state: GameState, action: unknown): boolean {
-  const type = (action as GenericAction | null)?.type
-  return Boolean(
-    type === 'game/advance' &&
-    state.phase === 'pos_ceremony_results' &&
-    state.lohNominationPlan?.revealPending === true &&
-    state.lohNominationPlan.revealed !== true
-  )
-}
-
 function isPendingVoxEvictionAudienceVote(state: GameState): boolean {
   return Boolean(
     state.voxPopuli?.status === 'active' &&
@@ -279,43 +268,6 @@ function normalizeImportantBroadcastAction(state: GameState, action: unknown): u
   }
 }
 
-function deferBackdoorAdvance(api: MiddlewareAPI, action: unknown): boolean {
-  if (typeof document === 'undefined' || typeof window === 'undefined') return false
-  if (deferredBackdoorAdvance) return true
-
-  deferredBackdoorAdvance = true
-  let observer: MutationObserver | null = null
-  let mountCheckTimer: number | null = null
-
-  const resume = () => {
-    if (!deferredBackdoorAdvance) return
-    if (document.querySelector('.ceremony-overlay')) return
-
-    deferredBackdoorAdvance = false
-    observer?.disconnect()
-    observer = null
-    if (mountCheckTimer !== null) window.clearTimeout(mountCheckTimer)
-    mountCheckTimer = null
-    window.requestAnimationFrame(() => api.dispatch(action as { type: string }))
-  }
-
-  const watchForCompletion = () => {
-    const overlay = document.querySelector('.ceremony-overlay')
-    if (!overlay) {
-      // Give React one more paint to mount the store-driven replacement
-      // spotlight before deciding there is no visual ceremony to wait for.
-      mountCheckTimer = window.setTimeout(resume, 50)
-      return
-    }
-
-    observer = new MutationObserver(resume)
-    observer.observe(document.body, { childList: true, subtree: true })
-  }
-
-  window.requestAnimationFrame(watchForCompletion)
-  return true
-}
-
 /**
  * Presentation-only repairs for state that can resolve while GameScreen is unmounted
  * (most notably Confessional decisions). Gameplay reducers remain authoritative.
@@ -330,13 +282,6 @@ export const presentationConsistencyMiddleware: Middleware = (api) => (next) => 
   // future eviction prompt.
   if (actionType === 'game/resetGame') {
     clearEvictionVoteBreakdownUnlock()
-  }
-
-  // A successful backdoor reveal belongs immediately after the replacement
-  // nominee spotlight, never underneath it. Queue the Play/advance until that
-  // ceremony layer has unmounted, then resume the exact same action.
-  if (shouldDeferBackdoorAdvance(before.game, action) && deferBackdoorAdvance(api, action)) {
-    return action
   }
 
   // A normal Vox audience vote is an explicit ceremony step. The old

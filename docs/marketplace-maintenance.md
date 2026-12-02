@@ -119,6 +119,10 @@ store listings or change configured prices.
   the active rules. Existing product descriptions, access, prices, rewards,
   and premium benefits remain accurate.
 
+- 2026-12-02: Reviewed the Ambush advance during Safety results in Standard
+  and VIP. The replacement presentation retains the screen while the queue
+  holds the Ambush reveal. Product access, benefits and prices stay the same.
+
 - 2026-11-17: Reviewed the Safety Confessional handoff. Standard ceremonies let
   players resume in the Hub after sealing their save target. The review confirmed
   that VIP ceremony playback, its existing access rules, and marketplace

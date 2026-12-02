@@ -15,8 +15,14 @@ import {
 import socialReducer from '../../../social/socialSlice'
 import challengeReducer from '../../../store/challengeSlice'
 import finaleReducer from '../../../store/finaleSlice'
-import gameReducer, { addTvEvent, advance, hydrateGame } from '../../../store/gameSlice'
+import gameReducer, {
+  addTvEvent,
+  advance,
+  consumeBroadcastEvent,
+  hydrateGame,
+} from '../../../store/gameSlice'
 import { withLohNominationPlanning } from '../../../store/lohNominationPlanning'
+import { presentationConsistencyMiddleware } from '../../../store/presentationConsistencyMiddleware'
 import profilesReducer from '../../../store/profilesSlice'
 import settingsReducer from '../../../store/settingsSlice'
 import type { GameState, Player } from '../../../types'
@@ -56,7 +62,10 @@ function ambushStore() {
       settings: settingsReducer,
     },
     middleware: (getDefaultMiddleware) =>
-      getDefaultMiddleware().concat(backdoorPresentationMiddleware),
+      getDefaultMiddleware().concat(
+        backdoorPresentationMiddleware,
+        presentationConsistencyMiddleware
+      ),
   })
   const game = store.getState().game
   store.dispatch(
@@ -108,6 +117,7 @@ function renderTv(store: ReturnType<typeof ambushStore>, blocked: boolean) {
     <I18nContext.Provider value={i18n}>
       <Provider store={store}>
         <MemoryRouter>
+          {ambushPresentationBlocked && <div className="ceremony-overlay" aria-hidden="true" />}
           <TvZone ambushPresentationBlocked={ambushPresentationBlocked} />
         </MemoryRouter>
       </Provider>
@@ -127,6 +137,23 @@ function play(store: ReturnType<typeof ambushStore>) {
 afterEach(() => vi.useRealTimers())
 
 describe('Ambush Safety results handoff', () => {
+  it('queues the Ambush once without a visual host and advances after it is consumed', () => {
+    const store = ambushStore()
+    store.dispatch(advance())
+    const ambush = selectPendingAmbushBroadcast(store.getState().game)
+    expect(ambush?.meta?.major).toBe('backdoor')
+    expect(store.getState().game.phase).toBe('pos_ceremony_results')
+
+    store.dispatch(advance())
+    const held = store.getState().game
+    expect(held.phase).toBe('pos_ceremony_results')
+    expect(held.tvFeed.filter((event) => event.id === ambush?.id)).toHaveLength(1)
+
+    store.dispatch(consumeBroadcastEvent(ambush!.id))
+    store.dispatch(advance())
+    expect(store.getState().game.phase).toBe('social_2')
+  })
+
   it('shows the replacement first, holds a covered card, accents the Ambush once, and then advances', async () => {
     vi.useFakeTimers()
     const store = ambushStore()
