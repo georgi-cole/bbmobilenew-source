@@ -6,9 +6,11 @@ import type { GameMode } from '../../modes/modeTypes'
 import type { GameCategory } from '../../minigames/registry'
 import type { RootState } from '../../store/store'
 import type { ConfessionalMusicMode, MusicScene } from '../../store/uiSlice'
+import { PRACTICE_DAY_PATH } from '../../onboarding/practiceDayRuntime'
 import {
   DEFAULT_MUSIC_CONFIG,
   resolveMusicCue,
+  SILENT_MUSIC,
   type MusicConfigDocument,
   type MusicMinigameVariant,
   type ResolvedMusicCue,
@@ -68,6 +70,17 @@ export function resolveDesiredMusicCue(
   hash: string,
   config: MusicConfigDocument = DEFAULT_MUSIC_CONFIG
 ): ResolvedMusicCue {
+  if (hash.replace(/^#/, '').split(/[?#]/, 1)[0] === PRACTICE_DAY_PATH) {
+    // The embedded game owns its own audio settings and phase cues.
+    return {
+      track: 'none',
+      selection: SILENT_MUSIC,
+      assignmentId: 'route.practice-day',
+      source: 'fallback',
+      inheritedAssignments: [],
+    }
+  }
+
   const pendingChallenge = state.challenge.pending
   const baseCue = resolveMusicCue(
     {

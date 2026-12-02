@@ -1,3 +1,4 @@
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 /**
  * remoteConfigService.ts — fetch the live-config JSON document.
  *
@@ -553,6 +554,7 @@ interface CachedEntry {
 
 /** Reads the cached remote config from localStorage. Returns null if absent or expired. */
 export function loadCachedRemoteConfig(): RemoteConfig | null {
+  if (isPracticeDayRuntime) return null
   try {
     const raw = localStorage.getItem(REMOTE_CONFIG_STORAGE_KEY)
     if (!raw) return null

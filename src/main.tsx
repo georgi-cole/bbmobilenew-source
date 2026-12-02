@@ -12,7 +12,7 @@ import './styles/voxCupidFauxTvPolish.css'
 import './compat/legacySpectatorAdapter.js'
 import { applyDisplayModeClasses } from './utils/displayMode'
 import { applyVisualFreezeState } from './utils/visualFreeze'
-import { buildViewportMetaContent } from './components/layout/viewportMeta'
+import { applyViewportMeta } from './components/layout/viewportMeta'
 import { store } from './store/store'
 import { initializeDurablePersistence } from './store/durablePersistence'
 import { setAudio } from './store/settingsSlice'
@@ -25,6 +25,8 @@ import { installAdMobBridge, invalidateAdMobRequests } from './services/ads/admo
 import { installE2EStateProbe } from './testSupport/e2eStateProbe'
 import { isPlayerSignInConfigured, PLAYER_ACCOUNT_PATH } from './services/backend/config'
 import { router } from './routes'
+import { advance, resetGame } from './store/gameSlice'
+import { isPracticeDayRuntime } from './onboarding/practiceDayRuntime'
 import App from './App.tsx'
 
 const BUILD_ID = import.meta.env.VITE_BUILD_ID ?? 'local'
@@ -49,7 +51,7 @@ if (recoveryUrl.searchParams.has('bbmobile-recovery')) {
 // Layout diagnostics are a development-only facility. Clear both activation
 // paths before React mounts so a stale browser flag or copied debug URL can
 // never expose the responsive-layout overlay in a production build.
-if (!import.meta.env.DEV) {
+if (!import.meta.env.DEV && !isPracticeDayRuntime) {
   try {
     localStorage.removeItem('bbmobile:debugLayout')
   } catch {
@@ -81,21 +83,17 @@ applyVisualFreezeState()
 // React mounts any phase overlays.
 installAudioVisualSync()
 
-// Native pinch zoom remains available; the preference only expands its range.
-const viewportMeta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
-if (viewportMeta) {
-  viewportMeta.content = buildViewportMetaContent(
-    store.getState().settings.visual?.enableZoom ?? false
-  )
-}
+applyViewportMeta(store.getState().settings.visual?.enableZoom ?? false)
 // Initialize the Social Engine with the Redux store so it can dispatch actions
 // and read state throughout the session.
 SocialEngine.init(store)
 
 // Register the window.onAdRewardGranted callback so native Android/iOS wrappers
 // can complete rewarded ad flows.
-initAdBridge()
-installAdMobBridge((placement) => canShowAd(placement, store.getState()))
+if (!isPracticeDayRuntime) {
+  initAdBridge()
+  installAdMobBridge((placement) => canShowAd(placement, store.getState()))
+}
 let adRunId = store.getState().game.gameId
 store.subscribe(() => {
   const nextRunId = store.getState().game.gameId
@@ -171,8 +169,13 @@ const rootElement = document.getElementById('root')!
 rootElement.dataset.buildId = BUILD_ID
 
 async function mountApp() {
-  await initializeDurablePersistence()
-  if (isPlayerSignInConfigured()) {
+  if (isPracticeDayRuntime) {
+    store.dispatch(resetGame([]))
+    store.dispatch(advance())
+  } else {
+    await initializeDurablePersistence()
+  }
+  if (!isPracticeDayRuntime && isPlayerSignInConfigured()) {
     void import('./services/backend/playerSignInRedirects')
       .then(({ registerPlayerSignInRedirects }) =>
         registerPlayerSignInRedirects((signInError) => {

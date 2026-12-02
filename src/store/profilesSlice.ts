@@ -1,3 +1,4 @@
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 // src/store/profilesSlice.ts
 //
 // Multi-profile system.
@@ -524,6 +525,7 @@ export function coerceStoredProfile(raw: unknown): StoredProfile | null {
 
 /** Load profiles state from localStorage. Returns DEFAULT_PROFILES_STATE on error/miss. */
 export function loadProfilesState(): ProfilesState {
+  if (isPracticeDayRuntime) return { ...DEFAULT_PROFILES_STATE, isGuest: true }
   try {
     const raw = localStorage.getItem(PROFILES_STORAGE_KEY)
     if (!raw) return DEFAULT_PROFILES_STATE
@@ -565,6 +567,7 @@ export function loadActiveProfile(): {
   appearanceSelection?: AppearanceSelection
   bio?: ProfileBio
 } {
+  if (isPracticeDayRuntime) return { name: 'You', avatar: '👤' }
   const state = loadProfilesState()
   if (!state.isGuest && state.activeProfileId) {
     const profile = state.profiles.find((p) => p.id === state.activeProfileId)

@@ -7,6 +7,7 @@ import {
   ALLIANCE_LIMITS,
   allianceKind,
   currentAllianceCounts,
+  getCurrentPact,
   isCurrentAlliance,
 } from './reality/allianceIdentity'
 import {
@@ -87,15 +88,27 @@ export function planAiAllianceProposal(state: RootState, actorId: string): Propo
         candidateId: deputy,
       }
   }
-  if (ledGroup && ledGroup.memberIds.length >= ALLIANCE_LIMITS.groupMembers) return null
-  if (!ledGroup && groups.length >= ALLIANCE_LIMITS.groupsPerMember) return null
+  const recruitingGroup = [ledGroup, ...groups].find(
+    (group) =>
+      group &&
+      (group.leaderId === actorId || (group.memberCommitment[actorId] ?? 0) >= 0.4) &&
+      group.memberIds.length < ALLIANCE_LIMITS.groupMembers &&
+      !requests.some(
+        (request) =>
+          request.kind === 'ADMIT' &&
+          request.allianceId === group.id &&
+          isPendingAllianceRequest(request)
+      )
+  )
+  if (ledGroup && !recruitingGroup) return null
+  if (!recruitingGroup && groups.length >= ALLIANCE_LIMITS.groupsPerMember) return null
 
   const candidates = context.activeActorIds
     .filter(
       (id) =>
         id !== actorId &&
-        !ledGroup?.memberIds.includes(id) &&
-        !ledGroup?.currentTargetIds.includes(id) &&
+        !recruitingGroup?.memberIds.includes(id) &&
+        !recruitingGroup?.currentTargetIds.includes(id) &&
         currentAllianceCounts(reality, id).groups < ALLIANCE_LIMITS.groupsPerMember &&
         !hasRelationshipBoundary(reality, id, actorId, 'NO_ALLIANCE_PITCHES') &&
         !hasRelationshipBoundary(reality, id, actorId, 'MINIMIZE_CONTACT')
@@ -125,13 +138,13 @@ export function planAiAllianceProposal(state: RootState, actorId: string): Propo
     .sort((left, right) => right.score - left.score || left.id.localeCompare(right.id))
 
   let proposal: Proposal
-  if (ledGroup) {
+  if (recruitingGroup) {
     const candidate = candidates.find(
       ({ id }) =>
         !requests.some(
           (request) =>
             request.kind === 'ADMIT' &&
-            request.allianceId === ledGroup.id &&
+            request.allianceId === recruitingGroup.id &&
             request.candidateId === id &&
             (isPendingAllianceRequest(request) || request.createdAt.day >= context.at.day - 1)
         )
@@ -141,7 +154,7 @@ export function planAiAllianceProposal(state: RootState, actorId: string): Propo
       type: 'PROPOSE',
       kind: 'ADMIT',
       actorId,
-      allianceId: ledGroup.id,
+      allianceId: recruitingGroup.id,
       candidateId: candidate.id,
     }
   } else {
@@ -155,6 +168,10 @@ export function planAiAllianceProposal(state: RootState, actorId: string): Propo
       if (!outsider) return null
       partners[1] = outsider.id
     }
+    // Retain the existing option to grow a resolved pact by mutual consent.
+    const basePact = partners
+      .map((id) => getCurrentPact(reality, actorId, id))
+      .find((pact) => pact && pact.provenance !== 'UNRESOLVED')
     const memberIds = [actorId, ...partners]
     if (groups.some((group) => memberIds.every((id) => group.memberIds.includes(id)))) return null
     if (
@@ -171,6 +188,7 @@ export function planAiAllianceProposal(state: RootState, actorId: string): Propo
       kind: 'FOUND',
       actorId,
       memberIds,
+      ...(basePact ? { basePactId: basePact.id } : {}),
       purpose:
         'Compare plans, share information and protect one another while keeping individual decisions.',
     }

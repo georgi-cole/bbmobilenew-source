@@ -1,3 +1,5 @@
+import { isPracticeDayRuntime } from './practiceDayRuntime'
+
 export type TutorialGuide = 'game' | 'social' | 'loh-rules' | 'pos-rules'
 export type SocialTutorialVariant = 'normal' | 'reality' | 'reality-upgrade'
 export type SocialGuideLevel = 0 | 1 | 2
@@ -31,7 +33,7 @@ const LEGACY_SEASON_ENABLED_VERSION = 'v2'
 const LEGACY_REALITY_SOCIAL_VERSION = 'v1'
 
 function tutorialStorage(isGuest: boolean): Storage | null {
-  if (typeof window === 'undefined') return null
+  if (isPracticeDayRuntime || typeof window === 'undefined') return null
   try {
     return isGuest ? window.sessionStorage : window.localStorage
   } catch {
@@ -127,6 +129,7 @@ export function isTutorialGuidePending(
   isGuest: boolean,
   guide: TutorialGuide
 ): boolean {
+  if (isPracticeDayRuntime) return false
   const state = readReplayState(profileId, isGuest)
   return state[GUIDE_KEYS[guide]]
 }

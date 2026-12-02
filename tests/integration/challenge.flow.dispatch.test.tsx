@@ -16,13 +16,14 @@ import { MemoryRouter } from 'react-router'
 import { configureStore } from '@reduxjs/toolkit'
 import gameReducer, { resetGame, setPhase } from '../../src/store/gameSlice'
 import challengeReducer, {
+  hydrateChallenge,
   startChallenge,
   recordRun,
   setPendingChallenge,
 } from '../../src/store/challengeSlice'
 import profilesReducer, { type ProfilesState } from '../../src/store/profilesSlice'
 import socialReducer from '../../src/social/socialSlice'
-import settingsReducer, { DEFAULT_SETTINGS } from '../../src/store/settingsSlice'
+import settingsReducer, { DEFAULT_SETTINGS, setGameUX } from '../../src/store/settingsSlice'
 import publicOpinionReducer from '../../src/publicOpinion/publicOpinionSlice'
 import GameScreen from '../../src/screens/GameScreen/GameScreen'
 import { I18nProvider } from '../../src/i18n'
@@ -32,6 +33,7 @@ import {
   getClassicCampaignPoolForContext,
 } from '../../src/ai/competition/bracketTemplate'
 import { getPoolByFilter, supportsPlayerCount } from '../../src/minigames/registry'
+import { getCompetitionDirectorCandidates } from '../../src/ai/competition/competitionDirector'
 import { createSurvivorRun } from '../../src/modes/survivorRun'
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
@@ -166,6 +168,71 @@ describe('challenge flow – phase transition dispatch', () => {
     expect(state.challenge.pending?.game.key).toBeTruthy()
   })
 
+  it.each([
+    ['final3_comp1', 'competition-map', 3, 'finalThreeCircuit'],
+    ['final3_comp2', 'competition-map', 2, 'finalThreeCircuit'],
+    ['final3_comp2', 'single-game', 2, 'finalThreeCircuit'],
+    ['final3_comp3', 'competition-map', 2, 'downMemoryLane'],
+    ['final3_comp3', 'single-game', 2, 'downMemoryLane'],
+  ] as const)('launches %s from GameScreen in %s mode', (phaseKey, mode, count, expectedGame) => {
+    const players = [
+      { id: 'p1', name: 'Ari', avatar: '', status: 'active' as const, isUser: true },
+      { id: 'p2', name: 'Bo', avatar: '', status: 'active' as const },
+      { id: 'p3', name: 'Cy', avatar: '', status: 'active' as const },
+    ]
+    const participants = players.slice(0, count).map((player) => player.id)
+    const store = makeStoreWithGame({
+      week: 14,
+      phase: `${phaseKey}_minigame`,
+      players,
+      f3Part1WinnerId: phaseKey === 'final3_comp3' ? 'p1' : count === 2 ? 'p3' : null,
+      f3Part2WinnerId: phaseKey === 'final3_comp3' ? 'p2' : null,
+      minigameContext: { phaseKey, participants, seed: 144 },
+    })
+    store.dispatch(
+      setGameUX({
+        compSelection: {
+          ...DEFAULT_SETTINGS.gameUX.compSelection,
+          mode,
+          selectedGameId: 'holdWall',
+        },
+      })
+    )
+
+    renderWithStore(store)
+
+    expect(store.getState().challenge.pending).toMatchObject({
+      game: { key: expectedGame },
+      participants,
+    })
+  })
+
+  it('opens Down Memory Lane when resuming untouched Part 3 rules from an older save', () => {
+    const participants = ['p1', 'p2']
+    const store = makeStoreWithGame({
+      week: 14,
+      phase: 'final3_comp3_minigame',
+      players: [
+        { id: 'p1', name: 'Ari', avatar: '', status: 'active', isUser: true },
+        { id: 'p2', name: 'Bo', avatar: '', status: 'active' },
+        { id: 'p3', name: 'Cy', avatar: '', status: 'active' },
+      ],
+      f3Part1WinnerId: 'p1',
+      f3Part2WinnerId: 'p2',
+      minigameContext: { phaseKey: 'final3_comp3', participants, seed: 144 },
+    })
+    dispatchThunk(store, startChallenge(144, participants, { forceGameKey: 'quickTapSeasons' }))
+    expect(store.getState().challenge.pending?.game.key).toBe('quickTapSeasons')
+    store.dispatch(hydrateChallenge(store.getState().challenge))
+
+    renderWithStore(store)
+
+    expect(store.getState().challenge.pending).toMatchObject({
+      game: { key: 'downMemoryLane' },
+      participants,
+    })
+  })
+
   it('does not dispatch a second challenge if one is already pending', async () => {
     const store = makeStore()
     renderWithStore(store)
@@ -268,7 +335,7 @@ describe('challenge flow – startChallenge thunk', () => {
     expect(state.challenge.pending?.phase).toBe('rules')
   })
 
-  it('keeps Capitalization exclusive to the Back 2 the Game return flow', () => {
+  it('allows Capitalization in the retained competition map and direct launches', () => {
     const store = makeStoreWithCompSelection({
       mode: 'single-game',
       selectedGameId: 'capitalization',
@@ -277,7 +344,7 @@ describe('challenge flow – startChallenge thunk', () => {
 
     dispatchThunk(store, startChallenge(42, ['p1', 'p2'], { forceGameKey: 'capitalization' }))
 
-    expect(store.getState().challenge.pending?.game.key).not.toBe('capitalization')
+    expect(store.getState().challenge.pending?.game.key).toBe('capitalization')
   })
 
   it('forces Find your twin for an activated but unresolved Day 5 Twin Shock', () => {
@@ -559,17 +626,91 @@ describe('startChallenge – compSelection modes', () => {
     expect(typeof pending?.game.key).toBe('string')
   })
 
-  it('survivor mode rotates through all roster-safe non-retired games, independently of Classic', () => {
+  it.each(['classic', 'cupidArrow', 'voxPopuli'] as const)(
+    'schedules and resumes the social competitions in a %s finite season',
+    (expansion) => {
+      const initialGame = gameReducer(undefined, { type: '@@INIT' })
+      const players = initialGame.players.slice(0, 8)
+      expect(players).toHaveLength(8)
+      for (const [gameKey, prizeType, phase] of [
+        ['rockPaperScissors', 'LOH', 'loh_comp'],
+        ['lastLight', 'POS', 'pos_comp'],
+      ] as const) {
+        const store = makeStoreWithGame({
+          week: 8,
+          phase,
+          players,
+          expansionMode: expansion === 'classic' ? null : expansion,
+          ...(expansion === 'cupidArrow' && initialGame.cupidArrow
+            ? { cupidArrow: { ...initialGame.cupidArrow, status: 'active' as const } }
+            : {}),
+          ...(expansion === 'voxPopuli' && initialGame.voxPopuli
+            ? { voxPopuli: { ...initialGame.voxPopuli, status: 'active' as const } }
+            : {}),
+        })
+        const playedGameKeys = ['glass_bridge_brutal']
+        const candidates = getCompetitionDirectorCandidates({
+          day: 8,
+          playerCount: players.length,
+          compType: prizeType,
+          playedGameKeys,
+        })
+        expect(candidates.map(({ game }) => game.key)).toContain(gameKey)
+        for (const priorKey of new Set([
+          ...playedGameKeys,
+          ...candidates.map(({ game }) => game.key),
+        ])) {
+          if (priorKey === gameKey) continue
+          store.dispatch(
+            recordRun({
+              id: `prior-${priorKey}`,
+              gameKey: priorKey,
+              seed: 1,
+              participants: [],
+              rawScores: {},
+              canonicalScores: {},
+              winnerId: players[0].id,
+              timestamp: 1,
+              authoritative: false,
+            })
+          )
+        }
+
+        const playerIds = players.map((player) => player.id)
+        dispatchThunk(store, startChallenge(42, playerIds, { prizeType }))
+        const save = store.getState().challenge
+        expect(save.pending).toMatchObject({
+          game: { key: gameKey, implementation: 'react', authoritative: true },
+          participants: playerIds,
+          prizeType,
+          phase: 'rules',
+          attempt: { number: 0, status: 'ready' },
+        })
+
+        store.dispatch(hydrateChallenge(save))
+        expect(store.getState().challenge.pending).toMatchObject({
+          id: save.pending?.id,
+          game: { key: gameKey, reactComponentKey: save.pending?.game.reactComponentKey },
+          participants: playerIds,
+          attempt: { number: 0, status: 'ready' },
+        })
+      }
+    }
+  )
+
+  it('Surveyeval keeps the broad roster-safe rotation, independently of Classic', () => {
     const store = makeSurvivorStore()
     const playerCount = store
       .getState()
       .game.players.filter(
         (player) => player.status !== 'evicted' && player.status !== 'jury'
       ).length
-    const availableKeys = getPoolByFilter({ retired: false })
+    const availableKeys = [
+      ...getPoolByFilter({ retired: false }),
+      ...getPoolByFilter({ retired: true }).filter((game) => game.survivalModeEligible),
+    ]
       .filter((game) => supportsPlayerCount(game, playerCount))
       .filter((game) => game.key !== 'rescueTheKing')
-      .filter((game) => game.key !== 'capitalization')
       .map((game) => game.key)
     const classicKeys = new Set(getApprovedCompetitionGameKeys())
     const survivorOnlyKeys = availableKeys.filter((key) => !classicKeys.has(key))
@@ -585,13 +726,15 @@ describe('startChallenge – compSelection modes', () => {
         )
       )
       const pending = store.getState().challenge.pending
-      expect(pending?.game.retired).toBe(false)
+      expect(pending?.game.retired === false || pending?.game.survivalModeEligible).toBe(true)
       selectedKeys.add(pending?.game.key ?? '')
       store.dispatch(setPendingChallenge(null))
     })
 
     expect([...selectedKeys].some((key) => survivorOnlyKeys.includes(key))).toBe(true)
     expect(selectedKeys.size).toBe(availableKeys.length)
+    expect(selectedKeys.has('rockPaperScissors')).toBe(true)
+    expect(selectedKeys.has('lastLight')).toBe(true)
     expect(selectedKeys.has('rescueTheKing')).toBe(false)
   })
 

@@ -3,6 +3,13 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ConfessionalSpotlightOverlay from '../ConfessionalSpotlightOverlay';
 
+const practice = vi.hoisted(() => ({ active: false }));
+vi.mock('../../../onboarding/practiceDayRuntime', () => ({
+  get isPracticeDayRuntime() {
+    return practice.active;
+  },
+}));
+
 vi.mock('framer-motion', async () => {
   const React = await import('react');
 
@@ -44,6 +51,7 @@ describe('ConfessionalSpotlightOverlay', () => {
   });
 
   afterEach(() => {
+    practice.active = false;
     vi.restoreAllMocks();
     vi.useRealTimers();
     globalThis.ResizeObserver = originalResizeObserver;
@@ -51,6 +59,27 @@ describe('ConfessionalSpotlightOverlay', () => {
       configurable: true,
       value: originalVisualViewport,
     });
+  });
+
+  it('lets the practice coach own the highlight while completing the cue', () => {
+    practice.active = true;
+    vi.useFakeTimers();
+    const targetRef = createRef<HTMLElement>();
+    targetRef.current = document.createElement('button');
+    const onComplete = vi.fn();
+
+    render(
+      <ConfessionalSpotlightOverlay
+        active
+        targetRef={targetRef}
+        onComplete={onComplete}
+        durationMs={100}
+      />,
+    );
+
+    expect(screen.queryByTestId('confessional-spotlight')).toBeNull();
+    act(() => vi.advanceTimersByTime(100));
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
   it('anchors the spotlight to the measured target center with badge-inclusive radii', () => {
