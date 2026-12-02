@@ -102,6 +102,7 @@ import { setRuntimeSocialActionOverrides } from '../social/socialActionManager'
 import { gameplayAnalyticsMiddleware } from '../services/backend/gameplayAnalyticsMiddleware'
 import { initializeCloudBackend } from '../services/backend/backendService'
 import { profileAppearanceMiddleware } from './profileAppearanceMiddleware'
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 
 const strategicGameReducer = withImmediateVoxPublicMode(
   withLohNominationPlanning(gameReducer, getNominationTargetScore)
@@ -197,7 +198,7 @@ export const store = configureStore({
         eyeoleanPowerMiddleware,
         minigameSessionMiddleware,
         gameDiagnosticsMiddleware,
-        gameplayAnalyticsMiddleware
+        ...(isPracticeDayRuntime ? [] : [gameplayAnalyticsMiddleware])
       ),
   enhancers: (getDefaultEnhancers) =>
     getDefaultEnhancers().prepend(batchNestedDispatchSubscriptions),
@@ -286,7 +287,7 @@ if (initialRemoteBroadcastManager?.enabled) {
 // The Broadcast Manager is commonly kept open beside the game. localStorage
 // persists its authoring data; this listener makes a save in that manager tab
 // immediately update the live game tab and its ordered presentation queue.
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && !isPracticeDayRuntime) {
   window.addEventListener('storage', (event) => {
     if (event.key !== BROADCAST_CONFIG_STORAGE_KEY) return
     const config = loadBroadcastConfig()
@@ -295,7 +296,7 @@ if (typeof window !== 'undefined') {
 }
 
 // Keep Social Manager edits synchronized with a game running in another tab.
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && !isPracticeDayRuntime) {
   window.addEventListener('storage', (event) => {
     if (event.key !== SETTINGS_STORAGE_KEY) return
     store.dispatch(importSettings(loadSettings()))
@@ -407,6 +408,7 @@ let prevSeasonArchives = store.getState().game.seasonArchives
 let prevSeasonArchivesLength = prevSeasonArchives?.length ?? 0
 let prevArchiveProfileId: string | null = store.getState().profiles?.activeProfileId ?? null
 store.subscribeImmediate(() => {
+  if (isPracticeDayRuntime) return
   const current = store.getState()
   const remoteBroadcastManager = current.remoteConfig.config?.broadcastManager
   if (
@@ -554,7 +556,7 @@ const skipUnloadAutosaveForE2E =
   window.__E2E__ === true &&
   window.__bbE2ESkipUnloadAutosave === true
 
-if (typeof document !== 'undefined' && !skipUnloadAutosaveForE2E) {
+if (typeof document !== 'undefined' && !skipUnloadAutosaveForE2E && !isPracticeDayRuntime) {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'hidden' || isRunAutosaveSuspended()) return
     const current = store.getState()
@@ -573,7 +575,7 @@ if (typeof document !== 'undefined' && !skipUnloadAutosaveForE2E) {
   })
 }
 
-if (typeof window !== 'undefined' && !skipUnloadAutosaveForE2E) {
+if (typeof window !== 'undefined' && !skipUnloadAutosaveForE2E && !isPracticeDayRuntime) {
   window.addEventListener('pagehide', () => {
     if (store.getState().game.weekendInterlude?.debug === true) return
     runSnapshotAutosave.flush()
@@ -582,7 +584,9 @@ if (typeof window !== 'undefined' && !skipUnloadAutosaveForE2E) {
 }
 
 // Cloud sync starts automatically when Supabase is configured for this build.
-initializeCloudBackend({ ...store, subscribe: store.subscribeImmediate })
+if (!isPracticeDayRuntime) {
+  initializeCloudBackend({ ...store, subscribe: store.subscribeImmediate })
+}
 
 export type RootState = ReturnType<typeof store.getState>
 export type AppDispatch = typeof store.dispatch

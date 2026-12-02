@@ -36,6 +36,13 @@ function makeState(overrides: Partial<RootState> = {}): RootState {
 }
 
 describe('resolveDesiredMusic', () => {
+  it('silences the tutorial host even when a season still has a music cue', () => {
+    const state = makeState({ ui: { musicScene: 'season_recap' } })
+    expect(resolveDesiredMusic(state, '#/how-to-play/tutorial')).toBe('none')
+    expect(resolveDesiredMusic(state, '#/how-to-play/tutorial?replay=1')).toBe('none')
+    expect(resolveDesiredMusic(state, '#/game')).toBe('season_recap')
+  })
+
   it('starts Player Reveal Hits when gameplay opens the season and releases it for Day 1', () => {
     const state = makeState({ game: { phase: 'season_start' } })
     const opening = resolveDesiredMusicCue(state, '#/game')

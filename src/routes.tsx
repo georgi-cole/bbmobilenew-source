@@ -7,7 +7,7 @@
  *   3. Add a <Route> inside the AppShell layout route
  *   That's it — no other files need changing.
  */
-import { createHashRouter, Navigate } from 'react-router'
+import { createHashRouter, Navigate, type RouteObject } from 'react-router'
 
 import AppShell from './components/layout/AppShell'
 import RouteErrorBoundary from './components/RouteErrorBoundary/RouteErrorBoundary'
@@ -16,6 +16,7 @@ import HomeHub from './screens/HomeHub/HomeHub'
 import NotFound from './screens/NotFound/NotFound'
 import { Suspense, type ReactNode } from 'react'
 import { lazyWithChunkRecovery } from './utils/lazyWithChunkRecovery'
+import { isPracticeDayRuntime, PRACTICE_DAY_PATH } from './onboarding/practiceDayRuntime'
 
 const lazy = lazyWithChunkRecovery
 const includeQaTools = import.meta.env.VITE_CINEMATIC_PACK_EXTERNAL !== 'true'
@@ -36,6 +37,8 @@ const CreatePlayer = lazy(() => import('./screens/CreatePlayer/CreatePlayer'))
 const GameOver = lazy(() => import('./screens/GameOver/GameOver'))
 const SelfEvicted = lazy(() => import('./screens/SelfEvicted/SelfEvicted'))
 const Rules = lazy(() => import('./screens/Rules/Rules'))
+const PracticeDay = lazy(() => import('./screens/PracticeDay/PracticeDay'))
+const PracticeDayCoach = lazy(() => import('./screens/PracticeDay/PracticeDayCoach'))
 const VoxPopuliRules = lazy(() => import('./screens/Rules/VoxPopuliRules'))
 const PublicMeter = lazy(() => import('./screens/PublicMeter/PublicMeter'))
 const AdvertisingPrivacy = lazy(() => import('./services/ads/AdvertisingPrivacy'))
@@ -157,7 +160,7 @@ const MinigameTurnDemos = import.meta.env.DEV
   ? lazy(() => import('./screens/MinigameTurnDemos/MinigameTurnDemos'))
   : null
 
-export const router = createHashRouter([
+const appRoutes: RouteObject[] = [
   ...(CinematicPreview && PhonePreviewPage
     ? [
         {
@@ -223,6 +226,7 @@ export const router = createHashRouter([
       { path: 'game-over', element: load(<GameOver />) },
       { path: 'self-evicted', element: load(<SelfEvicted />) },
       { path: 'rules', element: load(<Rules />) },
+      { path: PRACTICE_DAY_PATH, element: load(<PracticeDay />) },
       { path: 'vox-populi-rules', element: load(<VoxPopuliRules />) },
       { path: 'public-meter', element: load(<PublicMeter />) },
       { path: 'player-privacy', element: load(<AdvertisingPrivacy />) },
@@ -433,4 +437,29 @@ export const router = createHashRouter([
       { path: '*', element: <NotFound /> },
     ],
   },
-])
+]
+
+export const router = createHashRouter(
+  isPracticeDayRuntime
+    ? [
+        {
+          element: (
+            <>
+              <AppShell />
+              <Suspense fallback={null}>
+                <PracticeDayCoach />
+              </Suspense>
+            </>
+          ),
+          errorElement: <RouteErrorBoundary />,
+          children: [
+            { index: true, element: null },
+            { path: 'game', element: load(<GameRoute />) },
+            { path: 'diary-room', element: load(<ConfessionalRoute />) },
+            { path: 'rules', element: load(<Rules />) },
+            { path: '*', element: <Navigate to="/game" replace /> },
+          ],
+        },
+      ]
+    : appRoutes
+)

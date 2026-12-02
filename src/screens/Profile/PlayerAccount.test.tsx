@@ -72,18 +72,26 @@ it('keeps names on the manager and offers one clear route back to account manage
   })
 })
 
-it.each([false, true])(
-  'offers restored profiles when there is no active profile (guest: %s)',
-  async (guest) => {
-    profiles = initialProfiles.slice(0, 2)
+it.each([
+  [false, 1],
+  [true, 1],
+  [false, 3],
+  [true, 3],
+])(
+  'offers restored profiles when there is no active profile (guest: %s, profiles: %i)',
+  async (guest, count) => {
+    profiles = initialProfiles.slice(0, count)
     activeProfileId = null
     isGuest = guest
     render(<PlayerAccount />)
     const choose = await screen.findByRole('button', { name: 'Choose Profile' })
     expect(choose).toHaveClass('game-button--primary')
-    expect(screen.getByRole('button', { name: 'Create another profile' })).toHaveClass(
-      'game-button--secondary'
-    )
+    const createAnother = screen.queryByRole('button', { name: 'Create another profile' })
+    if (count < initialProfiles.length) {
+      expect(createAnother).toHaveClass('game-button--secondary')
+    } else {
+      expect(createAnother).toBeNull()
+    }
     fireEvent.click(choose)
     expect(mocks.navigate).toHaveBeenCalledWith('/profile-picker', {
       state: { from: '/profile/account', manageOnly: true },
