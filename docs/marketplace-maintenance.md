@@ -44,9 +44,9 @@ store listings or change configured prices.
 
 ## Review log
 
-- 2026-12-02: Reviewed Tribunal Highlights and its sequester guide. The opt-in
-  feature adds condensed viewing and replay controls for eligible jurors.
-  Existing products, access, prices, rewards and Store benefits stay the same.
+- 2026-12-02: Reviewed the Ambush handoff after the Safety replacement reveal.
+  Standard and VIP use the same queued card. VIP keeps its film, skip and
+  fallback, with existing access and marketplace copy.
 
 - 2026-11-28: Reviewed the Faux TV Social and Incoming prompts for Standard
   and VIP/Reality. The prompts open existing moves and replies under their
@@ -69,6 +69,11 @@ store listings or change configured prices.
   competition registry. Standard, Premium Challenges, and VIP use the shared
   Abyss rules and artwork. The existing premium Risk Wheel presentation and
   the entitlements listed in the Marketplace catalog continue to apply.
+
+- 2026-12-02: Reviewed the Find Your Twin and Lost Again layout fix. The
+  original games size their canvas and controls to the host in portrait and
+  landscape. The VIP remasters use their dedicated renderer, and the existing
+  Marketplace descriptions cover both editions.
 
 - 2026-11-27: Reviewed the wider POS pool in Classic, Cupid, and Vox Populi.
   Approved daily games retain their roster requirements and story unlocks.
@@ -114,10 +119,23 @@ store listings or change configured prices.
   the active rules. Existing product descriptions, access, prices, rewards,
   and premium benefits remain accurate.
 
+- 2026-12-02: Reviewed the Ambush advance during Safety results in Standard
+  and VIP. The replacement presentation retains the screen while the queue
+  holds the Ambush reveal. Product access, benefits and prices stay the same.
+
 - 2026-11-17: Reviewed the Safety Confessional handoff. Standard ceremonies let
   players resume in the Hub after sealing their save target. The review confirmed
   that VIP ceremony playback, its existing access rules, and marketplace
   benefits continue as advertised.
+
+- 2026-11-17: Reviewed AI alliance formation, recruitment and officer consent,
+  individual campaigning, meaningful incoming-request delivery and voluntary
+  façade nominations. NPC proposals use the existing player resource prices;
+  human replies keep their explicit choices and existing mode/access rules.
+  This is social-simulation balancing within the current modes. No product,
+  price, entitlement, human-action unlock, reward, advertising rule or Store
+  benefit changes. Existing VIP/Reality and marketplace offer copy remains
+  accurate. The separate inactivity proposal is documented but not implemented.
 
 - 2026-11-16: Reviewed VIP ceremony Skip and AI continuation recovery. Media-start
   claims and broadcast acknowledgements no longer interrupt a committed Safety
@@ -512,6 +530,10 @@ store listings or change configured prices.
   The subsequent scoped sound/weather/winner lifecycle fixes and isolated
   device-test packaging preserve those same offers. QA builds simulate native
   purchases, use separate identifiers, and are not store products.
+
+- 2026-12-02: Reviewed Tribunal Highlights and its sequester guide. The opt-in
+  feature adds condensed viewing and replay controls for eligible jurors.
+  Existing products, access, prices, rewards and Store benefits stay the same.
 
 - 2026-10-29: Reviewed the Tribunal Agree/Exit choice and its sequester arrival
   and season departure scenes. These are base post-elimination presentations.

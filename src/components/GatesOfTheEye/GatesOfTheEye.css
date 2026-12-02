@@ -403,8 +403,10 @@
 }
 .gate-door-card__offer {
   display: flex;
+  flex-wrap: wrap;
+  grid-area: offer;
   align-items: baseline;
-  gap: 4px;
+  gap: 0 4px;
   white-space: nowrap;
 }
 .gate-door-card__offer strong {
@@ -417,16 +419,16 @@
   color: rgba(232, 235, 247, 0.74);
   font-size: 0.6rem;
 }
-.gate-door-card__offer em {
-  flex: 0 0 100%;
+.gate-door-card__bonus {
+  grid-area: bonus;
   color: rgba(132, 222, 225, 0.92);
-  font-size: 0.48rem;
-  font-style: normal;
+  font-size: 0.6rem;
   font-weight: 800;
-  line-height: 1;
+  line-height: 1.15;
 }
 .gate-door-card__risk {
   display: flex;
+  grid-area: risk;
   flex-direction: row;
   align-items: baseline;
   justify-content: space-between;
@@ -446,6 +448,7 @@
   line-height: 1;
 }
 .gate-door-card__risk-meter {
+  grid-area: meter;
   width: 100%;
   height: 4px;
   overflow: hidden;
@@ -1416,7 +1419,9 @@
     grid-row: 2;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto 5px;
+    grid-template-areas:
+      'offer risk'
+      'meter meter';
     align-items: center;
     gap: 3px 7px;
     height: auto;
@@ -1427,20 +1432,10 @@
     box-shadow: none;
     backdrop-filter: none;
   }
-  .gate-door-card__offer {
-    grid-column: 1;
-    grid-row: 1;
-  }
   .gate-door-card__risk {
-    grid-column: 2;
-    grid-row: 1;
     flex-direction: row;
     align-items: baseline;
     gap: 3px;
-  }
-  .gate-door-card__risk-meter {
-    grid-column: 1 / -1;
-    grid-row: 2;
   }
   .gate-door-mark {
     width: 72px;
@@ -1717,7 +1712,9 @@
   grid-row: 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto 5px;
+  grid-template-areas:
+    'offer risk'
+    'meter meter';
   align-items: center;
   gap: 4px 8px;
   height: auto;
@@ -1725,21 +1722,17 @@
   border-left: 0;
   padding: 6px 2px 0;
 }
-.gate-stage--choice .gate-door-card__offer {
-  grid-column: 1;
-  grid-row: 1;
+.gate-door-card__details.gate-door-card__details--with-bonus {
+  grid-template-areas:
+    'bonus bonus'
+    'offer risk'
+    'meter meter';
 }
 .gate-stage--choice .gate-door-card__risk {
-  grid-column: 2;
-  grid-row: 1;
   flex-direction: row;
   align-items: baseline;
   justify-content: flex-end;
   gap: 6px;
-}
-.gate-stage--choice .gate-door-card__risk-meter {
-  grid-column: 1 / -1;
-  grid-row: 2;
 }
 .gate-door-card.is-expanded {
   grid-column: 1;
@@ -1780,7 +1773,6 @@
 .gate-door-card.is-expanded .gate-door-card__details {
   grid-column: 1;
   grid-row: 2;
-  grid-template-rows: auto 7px;
   gap: 7px 12px;
   border-top-color: rgba(240, 198, 107, 0.28);
   padding: 10px 5px 2px;
@@ -1790,6 +1782,9 @@
 }
 .gate-door-card.is-expanded .gate-door-card__offer span {
   font-size: clamp(0.72rem, 2.8vw, 1rem);
+}
+.gate-door-card.is-expanded .gate-door-card__bonus {
+  font-size: clamp(0.65rem, 2.45vw, 0.8rem);
 }
 .gate-door-card.is-expanded .gate-door-card__risk-label {
   font-size: clamp(0.62rem, 2.2vw, 0.82rem);

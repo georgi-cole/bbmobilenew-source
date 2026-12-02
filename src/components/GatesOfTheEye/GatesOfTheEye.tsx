@@ -523,13 +523,17 @@ export default function GatesOfTheEye({
                             <img className="gate-door-card__art" src={DOOR_ART[index]} alt="" />
                             <span className="gate-door-card__roman">{ROMAN_NUMERALS[index]}</span>
                           </div>
-                          <div className="gate-door-card__details">
+                          <div
+                            className={`gate-door-card__details${humanNextBonusPercent > 0 ? ' gate-door-card__details--with-bonus' : ''}`}
+                          >
+                            {humanNextBonusPercent > 0 && (
+                              <span className="gate-door-card__bonus">
+                                +{humanNextBonusPercent}% streak
+                              </span>
+                            )}
                             <div className="gate-door-card__offer">
                               <strong>+{getStreakReward(door.points, humanNextStreak)}</strong>
                               <span>points</span>
-                              {humanNextBonusPercent > 0 && (
-                                <em>+{humanNextBonusPercent}% streak</em>
-                              )}
                             </div>
                             <div className="gate-door-card__risk">
                               <span className="gate-door-card__risk-label">RISK</span>

@@ -1,11 +1,18 @@
 import { isMissionOpeningProtected, isMissionBackupProtected } from '../bb/missionPowers'
-import type { Reducer, UnknownAction } from '@reduxjs/toolkit'
+import { createAction, type Reducer, type UnknownAction } from '@reduxjs/toolkit'
 import type { GameState, Player, TvEvent } from '../types'
 import { getCompetitionPerceptionRead } from '../ai/competition'
 import { TWIN_SHOCK_ALI_ID, TWIN_SHOCK_LIA_ID } from '../bb/twinShock'
 import { getHoldTheWallDealDisposition } from '../features/holdTheWall/deal'
 import { addTvEvent } from './gameSlice'
+import { selectPendingSafetyAmbush } from '../broadcasting/fauxTvPresentation'
 import { getLohDecisionStage } from '../social/lohReplacementWindow'
+
+export const adoptConsensualFacade = createAction<{
+  lohId: string
+  facadeId: string
+  intendedEvicteeId: string
+}>('game/adoptConsensualFacade')
 
 export type LohNominationStrategy = 'direct' | 'backdoor'
 export type LohNominationPlanStatus =
@@ -747,15 +754,22 @@ function buildBackdoorRevealEvent(state: GameState, plan: LohNominationPlan): Tv
   }
 }
 
-function maybePublishBackdoorReveal(
-  previous: GameState,
+function publishBackdoorReveal(
   state: GameState,
-  action: UnknownAction,
   baseReducer: Reducer<GameState, UnknownAction>
 ): GameState {
   const plan = state.lohNominationPlan
-  if (action.type !== 'game/advance' || !plan?.revealPending || plan.revealed) return state
-  if (previous.phase !== 'pos_ceremony_results') return state
+  if (
+    !plan?.revealPending ||
+    plan.revealed ||
+    state.awaitingPovDecision ||
+    state.awaitingPovSaveTarget ||
+    state.awaitingMissionImmunityOffer ||
+    state.replacementNeeded ||
+    state.aiReplacementStep !== 0
+  ) {
+    return state
+  }
   const event = buildBackdoorRevealEvent(state, plan)
   if (!event) return state
   return {
@@ -957,6 +971,12 @@ export function withLohNominationPlanning(
 ): Reducer<GameState, UnknownAction> {
   return (state, action) => {
     const previous = state
+    if (previous?.phase === 'pos_ceremony_results' && action.type === 'game/advance') {
+      if (selectPendingSafetyAmbush(previous)) return previous
+      const revealed = publishBackdoorReveal(previous, baseReducer)
+      if (selectPendingSafetyAmbush(revealed)) return revealed
+    }
+
     let next = baseReducer(state, action)
     if (!previous) return next
 
@@ -968,11 +988,46 @@ export function withLohNominationPlanning(
     }
 
     next = establishPlan(next, scoreFn, previous)
+    if (adoptConsensualFacade.match(action)) {
+      const { lohId, facadeId, intendedEvicteeId } = action.payload
+      const plan = next.lohNominationPlan
+      const candidate = alivePlayers(next).find((player) => player.id === facadeId)
+      const loh = next.players.find((player) => player.id === lohId)
+      if (
+        isCanonicalPlanningDay(next) &&
+        ['social_1', 'nominations'].includes(next.phase) &&
+        plan?.week === next.week &&
+        plan.lohId === lohId &&
+        next.lohId === lohId &&
+        !loh?.isUser &&
+        plan.status === 'planned' &&
+        plan.targetId === intendedEvicteeId &&
+        facadeId !== intendedEvicteeId &&
+        candidate &&
+        candidate.id !== next.posWinnerId &&
+        canPlanAgainst(next, lohId, candidate)
+      ) {
+        const opening = [...plan.initialNomineeIds]
+        const seat = opening.findIndex((id) => id !== plan.targetId)
+        if (seat >= 0) {
+          if (!opening.includes(facadeId)) opening[seat] = facadeId
+          next = {
+            ...next,
+            lohNominationPlan: {
+              ...plan,
+              revision: (plan.revision ?? 1) + 1,
+              initialNomineeIds: opening,
+              pawnIds: opening.filter((id) => id !== plan.targetId),
+              preferredSurvivorId: facadeId,
+            },
+          }
+        }
+      }
+    }
     next = reconcileInitialAiNominations(previous, next)
     next = recordSafetyField(previous, next)
     next = deliverBackdoorSafetyPitch(previous, next)
     next = reconcileBackdoorReplacement(previous, next)
-    next = maybePublishBackdoorReveal(previous, next, action, baseReducer)
 
     if (action.type === 'game/setLohSocialPlan') {
       next = reconcileCanonicalSocialDisclosure(previous, next)

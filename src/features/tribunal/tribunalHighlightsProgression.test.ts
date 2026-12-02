@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { store } from '../../store/store'
+import { selectPendingSafetyAmbush } from '../../broadcasting/fauxTvPresentation'
 import gameReducer, {
   activateBattleBack,
   completeBattleBack,
@@ -86,6 +87,45 @@ describe('condensed Tribunal progression', () => {
       expect(store.dispatch(stepTribunalHighlights(game.gameId))).toBe('vote')
     }
   )
+
+  it('records and consumes a pending Safety Ambush before the vote window', () => {
+    const fixture = createTribunalScenario('arrival')
+    const [loh, target, nominee, saved, pos] = fixture.players.filter((p) => p.status === 'active')
+    fixture.phase = 'pos_ceremony_results'
+    fixture.lohId = loh.id
+    fixture.posWinnerId = pos.id
+    fixture.povSavedId = saved.id
+    fixture.nomineeIds = [target.id, nominee.id]
+    fixture.replacementNomineeIds = [target.id]
+    fixture.lohNominationPlan = {
+      week: fixture.week,
+      lohId: loh.id,
+      targetId: target.id,
+      backupTargetId: null,
+      pawnIds: [nominee.id, saved.id],
+      initialNomineeIds: [nominee.id, saved.id],
+      strategy: 'backdoor',
+      status: 'executed',
+      selectionBasis: 'strategy',
+      targetScore: 80,
+      backdoorChance: 0.5,
+      revealPending: true,
+    }
+    store.dispatch(hydrateGame(fixture))
+
+    expect(store.dispatch(stepTribunalHighlights(fixture.gameId))).toBe('advanced')
+    const safety = store.getState().game
+    expect(safety.phase).toBe('pos_ceremony_results')
+    const event = selectPendingSafetyAmbush(safety)
+    expect(event?.meta?.major).toBe('backdoor')
+
+    expect(store.dispatch(stepTribunalHighlights(fixture.gameId))).toBe('advanced')
+    const voting = store.getState().game
+    expect(voting.phase).toBe('social_2')
+    const logged = voting.tvFeed.filter(({ id }) => id === event?.id)
+    expect(logged).toHaveLength(1)
+    expect(logged[0].meta?.broadcastConsumed).toBe(true)
+  })
 
   it('commits both double-elimination exits into one recap, without duplicated jurors', () => {
     const fixture = createTribunalScenario('double')
