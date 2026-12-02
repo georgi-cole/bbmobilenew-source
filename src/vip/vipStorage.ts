@@ -1,3 +1,4 @@
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 import type { StoreEntitlementKey } from './vipConfig'
 import { getSeasonLaunchIntent } from '../modes/seasonLaunchIntent'
 import { hasEffectiveStoreEntitlement, isEffectiveVipActive } from './effectiveEntitlements'
@@ -51,7 +52,7 @@ function normalizeEntitlements(raw: unknown): StoreEntitlements {
 
 export function loadCachedVipEntitlement(): PersistedVipEntitlement {
   try {
-    const raw = localStorage.getItem(VIP_STORAGE_KEY)
+    const raw = isPracticeDayRuntime ? null : localStorage.getItem(VIP_STORAGE_KEY)
     if (!raw) {
       return {
         isActive: false,

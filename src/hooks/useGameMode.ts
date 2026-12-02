@@ -1,3 +1,4 @@
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 import { useEffect } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { hasNativeGameDisplay, syncNativeGameDisplay } from '../platform/nativeGameDisplay'
@@ -26,14 +27,14 @@ interface LockableOrientationLike {
  */
 export default function useGameMode(activePlay = false, allowLandscape = false): void {
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return undefined
+    if (isPracticeDayRuntime || !Capacitor.isNativePlatform()) return undefined
     return () => {
       void syncNativeGameDisplay({ active: false, allowLandscape: false })
     }
   }, [])
 
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return undefined
+    if (isPracticeDayRuntime || !Capacitor.isNativePlatform()) return undefined
 
     function syncDisplay() {
       void syncNativeGameDisplay({
@@ -65,7 +66,7 @@ export default function useGameMode(activePlay = false, allowLandscape = false):
   }, [activePlay, allowLandscape])
 
   useEffect(() => {
-    if (hasNativeGameDisplay()) return undefined
+    if (isPracticeDayRuntime || hasNativeGameDisplay()) return undefined
 
     let isMounted = true
     let wakeLockSentinel: WakeLockSentinelLike | null = null

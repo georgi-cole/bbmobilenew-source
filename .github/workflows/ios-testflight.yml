@@ -1,9 +1,13 @@
 name: Build TestFlight and Google Play test apps
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Test distribution to build and upload
+        type: choice
+        default: both
+        options: [both, ios, android]
 
 permissions:
   contents: read
@@ -16,7 +20,7 @@ concurrency:
 jobs:
   quality:
     name: Validate the selected store source
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/testflight-')
+    if: github.ref == 'refs/heads/main' || (inputs.platform != 'android' && startsWith(github.ref, 'refs/heads/release/testflight-'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -40,7 +44,6 @@ jobs:
   cinematic-media:
     name: Publish and verify the matching cinematic download
     needs: quality
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/testflight-')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -60,8 +63,7 @@ jobs:
   upload:
     name: Build, sign, and upload iOS app
     needs: [quality, cinematic-media]
-    # Automatic main builds and explicitly selected TestFlight candidates share validation.
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/testflight-')
+    if: inputs.platform != 'android'
     # Use the GitHub-hosted Xcode 27 image so archives use a supported iOS 27 SDK.
     runs-on: xcode-27
     timeout-minutes: 60
@@ -169,8 +171,10 @@ jobs:
         run: npm run sync:ios
 
       - name: Smoke-test iOS 27 launch
-        timeout-minutes: 15
+        # A cold simulator and Release build can exceed 15 minutes on a hosted runner.
+        timeout-minutes: 25
         run: |
+          echo 'Discovering an available iOS 27 iPhone simulator.'
           SIMULATOR_ID="$(xcrun simctl list devices available -j | node --input-type=module -e '
             import fs from "node:fs";
             const { devices } = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -183,7 +187,9 @@ jobs:
             console.log(device.udid);
           ')"
           trap 'xcrun simctl shutdown "$SIMULATOR_ID" >/dev/null 2>&1 || true' EXIT
+          echo "Booting simulator $SIMULATOR_ID."
           xcrun simctl boot "$SIMULATOR_ID" || xcrun simctl bootstatus "$SIMULATOR_ID"
+          echo 'Compiling the release app for the simulator.'
           LAUNCH_DERIVED_DATA="$RUNNER_TEMP/launch-smoke"
           xcodebuild -quiet build \
             -project ios/App/App.xcodeproj \
@@ -194,6 +200,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
           xcrun simctl bootstatus "$SIMULATOR_ID" -b
           xcrun simctl install "$SIMULATOR_ID" "$LAUNCH_DERIVED_DATA/Build/Products/Release-iphonesimulator/App.app"
+          echo 'Launching the release app and checking that it stays running.'
           LAUNCH="$(xcrun simctl launch "$SIMULATOR_ID" com.georgicole.thebigeye)"
           APP_PID="${LAUNCH##*: }"
           sleep 12
@@ -202,6 +209,7 @@ jobs:
             xcrun simctl spawn "$SIMULATOR_ID" log show --last 30s --predicate 'process == "App"' | tail -60
             exit 1
           fi
+          echo 'The Big Eye stayed running on the iOS 27 simulator.'
 
       - name: Install Apple signing certificate and profile
         env:
@@ -281,6 +289,24 @@ jobs:
           test -n "$IPA_PATH"
           echo "IOS_IPA_PATH=$IPA_PATH" >> "$GITHUB_ENV"
 
+      - name: Verify the signed IPA targets iPhone only
+        run: |
+          python3 - "$IOS_IPA_PATH" <<'PY'
+          import plistlib
+          import re
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as ipa:
+              manifests = [name for name in ipa.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", name)]
+              if len(manifests) != 1:
+                  sys.exit("The signed IPA must contain one top-level app Info.plist.")
+              families = plistlib.loads(ipa.read(manifests[0])).get("UIDeviceFamily")
+          if families != [1]:
+              sys.exit(f"Expected signed IPA to target iPhone only, received UIDeviceFamily={families!r}.")
+          print("Verified signed IPA device family: [1] (iPhone only).")
+          PY
+
       - name: Upload the build to App Store Connect
         env:
           ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
@@ -330,7 +356,7 @@ jobs:
 
   android:
     name: Build and publish Google Play Internal Testing
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.platform != 'ios'
     needs: [quality, cinematic-media]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -383,7 +409,7 @@ jobs:
 
       - name: Configure production Android services
         env:
-          ANDROID_ADMOB_MODE: ${{ vars.ANDROID_ADMOB_MODE || 'off' }}
+          ANDROID_ADMOB_MODE: 'off'
           ANDROID_ADMOB_APP_ID: ${{ vars.ANDROID_ADMOB_APP_ID }}
           ANDROID_ADMOB_INTERSTITIAL_ID: ${{ vars.ANDROID_ADMOB_INTERSTITIAL_ID }}
           ANDROID_ADMOB_REWARDED_ID: ${{ vars.ANDROID_ADMOB_REWARDED_ID }}
@@ -397,7 +423,7 @@ jobs:
           cp .env.android.example .env.android
           cat >> .env.android <<EOF
 
-          VITE_APP_ENVIRONMENT=production
+          VITE_APP_ENVIRONMENT=qa
           VITE_BUILD_TARGET=release
           VITE_BUILD_ID=$GITHUB_SHA
           VITE_VIP_DEV_ENTITLEMENT=false
@@ -414,7 +440,7 @@ jobs:
           EOF
           npm run verify:store-env:android
 
-      - name: Build and synchronize the production Android bundle
+      - name: Build and synchronize the Android internal testing bundle
         run: npm run sync:android
 
       - name: Sign the release bundle with the existing upload key
