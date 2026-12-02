@@ -784,3 +784,7 @@ store listings or change configured prices.
 - 2026-12-02: Reviewed the tutorial's new default audio setting. It applies
   only to Day 1 practice, whose guest session has no ads, purchases, or
   premium unlocks.
+
+- 2026-12-02: Reviewed Depression Shock opening and Day 2 presentation for
+  Standard and VIP. The fix preserves the authored sequence and existing
+  entitlements while restoring the unread broadcast and its SHOCK badge.

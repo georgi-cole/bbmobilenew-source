@@ -6225,13 +6225,26 @@ const gameSlice = createSlice({
       // example, the ordinary LOH card becoming Democracia). Keep the old
       // card in history, but never leave it eligible in the live queue beside
       // the newly selected card.
+      const retainedDepressionCards = new Map<string, TvEvent>()
       for (const event of state.tvFeed) {
         if (event.meta?.phase !== action.payload.phase || event.meta?.week !== state.week) continue
         const templateId = event.meta?.broadcastTemplateId
         const template =
           typeof templateId === 'string' ? getBroadcastTemplate(templateId) : undefined
+        if (template?.kind !== 'phase_card' || event.meta?.broadcastConsumed === true) continue
+        // The shock lifecycle publishes these independently of the phase
+        // branch. Keep one unread copy if an older save contains both producers.
+        if (template.campaign === 'depression_shock') {
+          const retained = retainedDepressionCards.get(template.id)
+          if (!retained || event.id === state.activeBroadcastEventId) {
+            if (retained?.meta) retained.meta.broadcastConsumed = true
+            retainedDepressionCards.set(template.id, event)
+          } else {
+            event.meta.broadcastConsumed = true
+          }
+          continue
+        }
         if (
-          template?.kind === 'phase_card' &&
           event.meta?.broadcastRuntimeDelivery !== true &&
           template.id !== activeCardTemplate?.id
         ) {
@@ -8901,6 +8914,22 @@ const gameSlice = createSlice({
       state.dayStartShock = action.payload
       state.dayStartShockUsedThisSeason = true
       state.twistActivatedThisWeek = true
+    },
+
+    /** Update only this shock so other reducers' presentation claims survive. */
+    syncDepressionShockLifecycle(
+      state,
+      action: PayloadAction<{
+        gameId: string
+        week: number
+        mirror?: DepressionShockState
+        markActivated?: true
+      }>
+    ) {
+      const { gameId, week, mirror, markActivated } = action.payload
+      if (state.gameId !== gameId || state.week !== week) return
+      if (mirror) state.depressionShock = mirror
+      if (markActivated) state.twistActivatedThisWeek = true
     },
 
     /** Start (or advance) the two-day Depression Shock at a clear day boundary. */
@@ -14476,6 +14505,7 @@ export const {
   confirmDayStartShock,
   activateDepressionShock,
   endDepressionShock,
+  syncDepressionShockLifecycle,
   setDepressionShockRoll,
   submitDiamondReplacement,
   submitCoupReplacement,
