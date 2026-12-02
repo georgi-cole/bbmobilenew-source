@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useBlocker } from 'react-router'
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 import type { ActiveConfessionalDecision } from '../../store/confessionalDecisionSelectors'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import { setConfessionalMusicMode } from '../../store/uiSlice'
@@ -202,6 +203,9 @@ export default function RequiredConfessionalSession({
                     {displayPresentation.title}
                   </strong>
                   <span className="diary-room__bubble-text">{displayPresentation.prompt}</span>
+                  {isPracticeDayRuntime && !decisionComplete && (
+                    <div data-practice-decision-coach />
+                  )}
 
                   {decisionComplete ? (
                     <section

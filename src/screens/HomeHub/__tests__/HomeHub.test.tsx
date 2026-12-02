@@ -194,6 +194,7 @@ describe('HomeHub', () => {
       seasonArchives: [],
     }
     mockState.remoteConfig.config = null
+    mockState.profiles.isGuest = true
     mockBackgroundUrl = '/assets/background.jpg'
     mockState.vip.isActive = false
     mockState.vip.entitlements.survivalMode = false
@@ -228,6 +229,30 @@ describe('HomeHub', () => {
 
     expect(screen.queryByTestId('kolequant-splash')).toBeNull()
     await waitForMenuReady()
+  })
+
+  it('opens How to play from the main menu', async () => {
+    renderHomeHub()
+    fireEvent.click(screen.getByTestId('kolequant-splash'))
+    await waitForMenuReady()
+
+    fireEvent.click(screen.getByRole('button', { name: 'How to play' }))
+    expect(mockNavigate).toHaveBeenCalledWith('/?menu=how-to-play', undefined)
+  })
+
+  it('offers the playable tutorial and the rules handbook in How to play', async () => {
+    renderHomeHub('/?menu=how-to-play')
+    fireEvent.click(screen.getByTestId('kolequant-splash'))
+    const tutorial = await screen.findByRole('button', { name: 'Day 1 tutorial' })
+
+    expect(screen.getByRole('navigation', { name: 'How to play menu' })).toBeInTheDocument()
+    expect(tutorial).toHaveAttribute('data-has-icon', 'true')
+    fireEvent.click(tutorial)
+    expect(mockNavigate).toHaveBeenCalledWith('/how-to-play/tutorial')
+    fireEvent.click(screen.getByRole('button', { name: 'Read the rules' }))
+    expect(mockNavigate).toHaveBeenCalledWith('/rules')
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true })
   })
 
   it('explains local weather and waits for a player action before requesting permission', async () => {
@@ -577,12 +602,17 @@ describe('HomeHub', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true })
   })
 
-  it('starts Classic directly from Play without a separate contestant setup page', async () => {
+  it('starts Classic directly from Play as a guest when no profile is selected', async () => {
+    mockState.profiles.isGuest = false
     renderHomeHub()
     fireEvent.click(screen.getByTestId('kolequant-splash'))
     await waitForMenuReady()
     fireEvent.click(screen.getByRole('button', { name: 'Play' }))
     fireEvent.click(screen.getByRole('button', { name: 'Classic' }))
+    expect(mockDispatch).toHaveBeenCalledWith({
+      type: 'profiles/enterGuestMode',
+      payload: undefined,
+    })
     expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'game/resetGame' }))
     expect(screen.getByTestId('asset-preloader-overlay')).toBeInTheDocument()
     expect(mockNavigate).not.toHaveBeenCalledWith('/new-season?mode=classic')

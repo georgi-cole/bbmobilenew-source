@@ -52,41 +52,43 @@ describe('Depression Shock broadcast recovery', () => {
     )
   })
 
-  it('updates both storm days without publishing a second opening or color-drain card', () => {
-    let state = gameReducer(undefined, activateDepressionShock({ source: 'debug' }))
-    expect(state.depressionShock?.activeDay).toBe(1)
+  it('keeps the day-two card on its registered major key for one-shot queue detection', () => {
+    let state = gameReducer(undefined, { type: '@@INIT' })
+    state = gameReducer(state, activateDepressionShock({ source: 'debug' }))
     state = { ...state, week: state.week + 1 }
     state = gameReducer(state, activateDepressionShock({ source: 'debug' }))
-    expect(state.depressionShock?.activeDay).toBe(2)
-    expect(
-      state.tvFeed.filter((event) =>
-        ['depression_shock_start', 'depression_shock_day_2'].includes(event.major ?? '')
-      )
-    ).toHaveLength(0)
+
+    const dayTwoEvents = state.tvFeed.filter((event) =>
+      event.text.includes('Colour drains from the rooms')
+    )
+    expect(dayTwoEvents).toHaveLength(1)
+    expect(dayTwoEvents[0].major).toBe('depression_shock_day_2')
+    expect(dayTwoEvents[0].meta?.major).toBe('depression_shock_day_2')
   })
 
-  it('keeps a claimed opening and clears its duplicate when a saved morning is synced', () => {
+  it('keeps the claimed opening when a legacy save has two unread copies', () => {
     const major = 'depression_shock_start'
     let state = gameReducer(undefined, setPhase('week_start'))
-    state = gameReducer(
-      state,
-      addTvEvent({ text: 'The legacy opening.', type: 'twist', meta: { major } })
-    )
-    const retainedId = state.tvFeed.find((event) => event.major === major)!.id
-    state = gameReducer(state, claimActiveBroadcastEvent(retainedId))
-    state = gameReducer(
-      state,
-      addTvEvent({ text: 'A second copy of the opening.', type: 'twist', meta: { major } })
-    )
+    state = gameReducer(state, activateDepressionShock({ source: 'debug' }))
+    const opening = state.tvFeed.find((event) => event.major === major)!
+    state = gameReducer(state, claimActiveBroadcastEvent(opening.id))
+    const duplicate = { ...opening, id: `${opening.id}:legacy-duplicate` }
+    state = {
+      ...state,
+      tvFeed: [duplicate, ...state.tvFeed],
+      broadcastQueue: [...(state.broadcastQueue ?? []), duplicate.id],
+    }
+
     state = gameReducer(state, syncPhaseBroadcasts({ phase: 'week_start', cardMajor: null }))
 
-    expect(state.tvFeed.filter((event) => event.major === major)).toHaveLength(2)
-    expect(
-      state.tvFeed
-        .filter((event) => event.major === major && event.meta?.broadcastConsumed !== true)
-        .map((event) => event.id)
-    ).toEqual([retainedId])
-    expect(state.broadcastQueue).toContain(retainedId)
-    expect(state.activeBroadcastEventId).toBe(retainedId)
+    expect(state.tvFeed.find((event) => event.id === duplicate.id)?.meta?.broadcastConsumed).toBe(
+      true
+    )
+    expect(state.tvFeed.find((event) => event.id === opening.id)?.meta?.broadcastConsumed).not.toBe(
+      true
+    )
+    expect(state.broadcastQueue).toContain(opening.id)
+    expect(state.broadcastQueue).not.toContain(duplicate.id)
+    expect(state.activeBroadcastEventId).toBe(opening.id)
   })
 })

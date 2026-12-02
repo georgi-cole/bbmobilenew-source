@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "packId": "vip-cinematics",
   "rendererVersion": 1,
-  "catalogSha256": "f308b62b02d0ddb9ed9d7d0193cdf138f311214ad412c02c82f60b874b6e1cce",
-  "totalBytes": 37035212,
+  "catalogSha256": "3278792372d33bad70c61b73fd5feffd21222dba601c5c4f7356581fb097e365",
+  "totalBytes": 37721364,
   "files": [
     {
       "path": "assets/ceremonies/characters/ali/ceremony-decision-back.webp",
@@ -1446,6 +1446,36 @@
       "sha256": "30bc571bba49926c48793b84bef749010bc26b18f79a4f0472c69d04705169bd"
     },
     {
+      "path": "assets/ceremonies/characters/lia-ali/ceremony-decision-back.webp",
+      "bytes": 39552,
+      "sha256": "1e7b0fff5ad9bcfd84aff62f22dd63c742604c97c8430553e11fbc67025293bf"
+    },
+    {
+      "path": "assets/ceremonies/characters/lia-ali/ceremony-exit-back.webp",
+      "bytes": 41288,
+      "sha256": "30ade56f487fd761aff523279ae5c9b8d699607a1b852590689b484e5fa57909"
+    },
+    {
+      "path": "assets/ceremonies/characters/lia-ali/ceremony-front.webp",
+      "bytes": 47730,
+      "sha256": "fdf9e2219d0ecb59536d14a3253a668a7f0fa15b59c0565018099d450f56e210"
+    },
+    {
+      "path": "assets/ceremonies/characters/lia-ali/ceremony-royal-seated.webp",
+      "bytes": 73140,
+      "sha256": "0b7d37166d44628cb295202a040ff8ef746dc36ca2554ea8e673706c0e8e6dfd"
+    },
+    {
+      "path": "assets/ceremonies/characters/lia-ali/ceremony-royal-standing.webp",
+      "bytes": 45592,
+      "sha256": "1cfdfd0062e58c38798b0daf3fea71b986e68ac27754f2597455dcf67ad9be7b"
+    },
+    {
+      "path": "assets/ceremonies/characters/lia-ali/ceremony-safety-knight.webp",
+      "bytes": 58312,
+      "sha256": "d19cabd229029c726858855107aad58b13763dfcc85859c2833dddf39c2222c0"
+    },
+    {
       "path": "assets/ceremonies/characters/lia/ceremony-decision-back.webp",
       "bytes": 26900,
       "sha256": "be165e4947e242b2b06cdb384078dfc4ce90e847055083b01768239d2b749e7d"
@@ -1896,6 +1926,46 @@
       "sha256": "2bd070a9f5d6fa978bda0fd010515b02811abb6f952ca52f9000e0a506a8608c"
     },
     {
+      "path": "assets/ceremonies/minigames/last-light-altar.webp",
+      "bytes": 36166,
+      "sha256": "3e639922a958d230f525bffb53725e3f407a40dccb52b719113116845bb594a0"
+    },
+    {
+      "path": "assets/ceremonies/minigames/last-light-candles.webp",
+      "bytes": 29208,
+      "sha256": "b6b9e5e965d5ac1e76c910b74308196a64b547801bd8d1717b3a4167e952ff07"
+    },
+    {
+      "path": "assets/ceremonies/minigames/last-light-prop-candle.webp",
+      "bytes": 10042,
+      "sha256": "5eab4c8aa27ba217984fb4762aabb496a5ecc510cc46a961e882241b5c5c24af"
+    },
+    {
+      "path": "assets/ceremonies/minigames/last-light-prop-flame.webp",
+      "bytes": 3606,
+      "sha256": "0c954735b952a6a770ce8233e856505cff2eac9fbe1aaa0c0cc4e75f36ca57bc"
+    },
+    {
+      "path": "assets/ceremonies/minigames/last-light-prop-protection.webp",
+      "bytes": 17248,
+      "sha256": "ee0ee15f1835f12de3c8e1425068b144a85ef72d9c9781e3910516a61590538a"
+    },
+    {
+      "path": "assets/ceremonies/minigames/last-light-reading.webp",
+      "bytes": 29496,
+      "sha256": "9367a973295fc12867481ddb3b917848be8402cbc68923994c6400d5239c593b"
+    },
+    {
+      "path": "assets/ceremonies/minigames/last-light.webp",
+      "bytes": 34462,
+      "sha256": "df790b8523e80ce05cb199687ca3416bb95570b16d80417fa705301f26d34340"
+    },
+    {
+      "path": "assets/ceremonies/minigames/rps.webp",
+      "bytes": 37780,
+      "sha256": "5c13e01b23c7243a24c455d4e3f2e2dbc68dbb62264dd18003b80b4546eecd9e"
+    },
+    {
       "path": "assets/ceremonies/shared/atmosphere.webp",
       "bytes": 25952,
       "sha256": "83debd9b9b0cc7de29f129d4cd3b8fd1e67cdf410ff0861c8d315cc89513dd09"
@@ -2266,6 +2336,11 @@
       "sha256": "b0dbeaa3b6fa16c6ea3768ef239528eaac16ffe2e4f594318ef93b5ec27379f2"
     },
     {
+      "path": "assets/ceremonies/walks/lia-ali.webp",
+      "bytes": 182530,
+      "sha256": "9b78287455305d1baa71e7b7f352cd1bc2b5664aa203faa8aab15765b9a944d5"
+    },
+    {
       "path": "assets/ceremonies/walks/lia.webp",
       "bytes": 232856,
       "sha256": "5241c280a79a1d2216b98092ae6a9692cb175b09f85eb724ea4d10e5ba317bef"
@@ -2341,5 +2416,5 @@
       "sha256": "8e06cef243f5c1bfe85f9e1f0f6bc6cf9b05c412a607bd52589eeb9e0f88ea77"
     }
   ],
-  "revision": "4696f7870bb43a457053675d29fa42c1f58e02722fadd4ecac34c173988c1a08"
+  "revision": "1bc4b07176b707201262522e1b2e1aed67fdbff29e0611a1eedcde82e67c4ff2"
 }

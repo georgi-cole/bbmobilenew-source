@@ -39,12 +39,12 @@ A permanent, non-consumable purchase. Existing eligible standalone purchases rec
 - Product ID: `com.georgicole.thebigeye.premiumchallenges`
 - Availability: Released
 - Shelf: extras
-- Badge: 10 premium minigame versions
+- Badge: 11 premium minigame versions
 - Access: Premium versions launch automatically in eligible competitions.
 
 Permanently unlock every premium minigame version.
 
-10 premium minigame versions. Every premium version, one permanent unlock.
+11 premium minigame versions. Every premium version, one permanent unlock.
 
 Unlock every premium minigame version, including remasters, enhanced presentations, and the Quick Tap variants. Premium versions launch automatically in eligible competitions.
 
@@ -52,6 +52,7 @@ Unlock every premium minigame version, including remasters, enhanced presentatio
 - Quick Tap Race 2: Seasons
 - Deck of Light
 - Risk Wheel
+- Risk Wheel: Abyss
 - The Crystal Path
 - Crystal Path: Infinity
 - Chain of Greed
@@ -153,7 +154,7 @@ Whispers travel. Loyalties shift. One conversation can save your game.
 - Availability: Released
 - Shelf: game-modes
 - Badge: Season expansion
-- Access: Cupid's Arrow enters eligible new seasons automatically once the expansion is active.
+- Access: Choose Cupid's Arrow from Play on the Home screen to start a new season.
 
 Permanently unlock the Cupid's Arrow seasonal expansion.
 
@@ -164,7 +165,7 @@ A full-season paired format where every victory, nomination, vote, and eliminati
 - A complete paired-season rule set
 - Shared power, danger, votes, and exits
 - Dedicated ceremonies, broadcasts, and season archive
-- Permanent access whenever the expansion is scheduled
+- Permanent access to Cupid's Arrow
 
 75% of this purchase counts toward a future VIP upgrade. The final upgrade price is rounded to the nearest supported store tier.
 
@@ -174,7 +175,7 @@ A full-season paired format where every victory, nomination, vote, and eliminati
 - Availability: Released
 - Shelf: game-modes
 - Badge: Season expansion
-- Access: Vox Populi enters eligible new seasons automatically once the expansion is active.
+- Access: Choose Vox Populi from Play on the Home screen to start a new season.
 
 Permanently unlock the Vox Populi seasonal expansion.
 
@@ -262,6 +263,7 @@ Nominal VIP price: 19.99. Standalone credit: 75%. Minimum upgrade price: 4.99. T
 | Quick Tap Race 2: Seasons    | `quickTapSeasons`         | variant      | Premium Challenges or VIP |
 | Deck of Light                | `cardClash`               | presentation | Premium Challenges or VIP |
 | Risk Wheel                   | `riskWheel`               | presentation | Premium Challenges or VIP |
+| Risk Wheel: Abyss            | `riskWheelAbyss`          | presentation | Premium Challenges or VIP |
 | The Crystal Path             | `glass_bridge_brutal`     | presentation | Premium Challenges or VIP |
 | Crystal Path: Infinity       | `crystal_path_shattered`  | presentation | Premium Challenges or VIP |
 | Chain of Greed               | `chainOfGreed`            | presentation | Premium Challenges or VIP |

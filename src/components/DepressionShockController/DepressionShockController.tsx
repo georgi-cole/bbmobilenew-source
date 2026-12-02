@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
-import { consumeBroadcastEvent, claimPresentationEvent } from '../../store/gameSlice'
+import {
+  consumeBroadcastEvent,
+  claimPresentationEvent,
+  syncDepressionShockLifecycle,
+} from '../../store/gameSlice'
 import { hasPresentationEventClaim } from '../../broadcasting/fauxTvPresentation'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import {
@@ -101,7 +105,9 @@ export default function DepressionShockController() {
     setRuntime(next)
 
     if (isDepressionShockActiveOnDay(next, game.week) && game.twistActivatedThisWeek !== true) {
-      dispatch({ type: 'game/hydrateGame', payload: { ...game, twistActivatedThisWeek: true } })
+      dispatch(
+        syncDepressionShockLifecycle({ gameId: game.gameId, week: game.week, markActivated: true })
+      )
     }
   }, [dispatch, enableTwists, game])
 
@@ -111,7 +117,7 @@ export default function DepressionShockController() {
   useEffect(() => {
     const mirror = buildLegacyDepressionShockMirror(runtime, game.week)
     if (legacyDepressionShockMirrorEquals(game.depressionShock, mirror)) return
-    dispatch({ type: 'game/hydrateGame', payload: { ...game, depressionShock: mirror } })
+    dispatch(syncDepressionShockLifecycle({ gameId: game.gameId, week: game.week, mirror }))
   }, [dispatch, game, runtime])
 
   const presentation = useMemo(
