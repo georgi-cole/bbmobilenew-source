@@ -44,8 +44,17 @@ vi.mock('@capacitor-community/admob', () => ({
   },
   MaxAdContentRating: { Teen: 'Teen', General: 'General' },
   AdmobConsentStatus: { REQUIRED: 'REQUIRED' },
-  RewardAdPluginEvents: { Rewarded: 'earned', Dismissed: 'closed', FailedToShow: 'failed' },
-  InterstitialAdPluginEvents: { Dismissed: 'closed', FailedToShow: 'failed' },
+  RewardAdPluginEvents: {
+    Rewarded: 'earned',
+    Dismissed: 'closed',
+    FailedToShow: 'failed',
+    AdImpression: 'paid',
+  },
+  InterstitialAdPluginEvents: {
+    Dismissed: 'closed',
+    FailedToShow: 'failed',
+    AdImpression: 'paid',
+  },
 }))
 
 describe('native AdMob integration', () => {
@@ -99,6 +108,143 @@ describe('native AdMob integration', () => {
     vi.stubEnv('VITE_ADMOB_INTERSTITIAL_ID', 'ca-app-pub-1000000000000000/1000000002')
     vi.stubEnv('VITE_ADMOB_REWARDED_ID', 'ca-app-pub-1000000000000000/1000000003')
   }
+
+  function enableRevenueFixtures() {
+    enableLiveAdFixtures()
+    vi.stubEnv('VITE_AD_REVENUE_ANALYTICS_ENABLED', 'true')
+    vi.stubEnv('VITE_APP_ENVIRONMENT', 'production')
+    vi.stubEnv('VITE_BUILD_TARGET', 'release')
+    vi.stubEnv('MODE', 'ios')
+    vi.stubEnv('DEV', false)
+    installSafetyFixture(28, ['analytics'])
+  }
+
+  it.each(['rewarded', 'interstitial'] as const)(
+    'records one valid paid %s impression independently of reward delivery',
+    async (format) => {
+      enableRevenueFixtures()
+      await install()
+      const { subscribeProductEvents } = await import('../../liveOps/productTelemetry')
+      const observed = vi.fn()
+      const unsubscribe = subscribeProductEvents(observed)
+      try {
+        const rewarded = format === 'rewarded'
+        const placement = rewarded ? 'competition_retry' : 'live_vote_auto'
+        const result = rewarded
+          ? window.GameAds!.showRewarded(placement)
+          : window.GameAds!.showInterstitial(placement)
+        await vi.waitFor(() => expect(mock.show).toHaveBeenCalledOnce())
+        const paid = mock.handlers.get('paid')!
+        const data = {
+          adUnitId: rewarded
+            ? 'ca-app-pub-1000000000000000/1000000003'
+            : 'ca-app-pub-1000000000000000/1000000002',
+          valueMicros: 4500,
+          currencyCode: 'EUR',
+          precision: 1,
+          impressionId: 'native-response-id',
+          networkName: 'native-network',
+        }
+        paid({ ...data, adUnitId: 'another-ad' })
+        paid({ ...data, valueMicros: -1 })
+        expect(observed).not.toHaveBeenCalled()
+        paid(data)
+        paid(data)
+        expect(observed).toHaveBeenCalledOnce()
+        expect(observed).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: 'ad_revenue_paid',
+            properties: {
+              ad_format: format,
+              ad_placement: placement,
+              value_micros: 4500,
+              currency: 'EUR',
+              precision: 1,
+            },
+          }),
+          null
+        )
+        mock.handlers.get('closed')!()
+        expect(await result).toBe(!rewarded)
+        expect(mock.handlers.size).toBe(0)
+      } finally {
+        unsubscribe()
+      }
+    }
+  )
+
+  it.each(['test_ads', 'qa_build', 'no_consent', 'rollout_off'] as const)(
+    'does not attach revenue measurement for %s',
+    async (scenario) => {
+      enableRevenueFixtures()
+      if (scenario === 'test_ads') vi.stubEnv('VITE_ADMOB_MODE', 'test')
+      if (scenario === 'qa_build') vi.stubEnv('VITE_APP_ENVIRONMENT', 'qa')
+      if (scenario === 'no_consent') installSafetyFixture(28)
+      if (scenario === 'rollout_off') vi.stubEnv('VITE_AD_REVENUE_ANALYTICS_ENABLED', 'false')
+      await install()
+      const result = window.GameAds!.showRewarded('competition_retry')
+      await vi.waitFor(() => expect(mock.show).toHaveBeenCalledOnce())
+      expect(mock.handlers.has('paid')).toBe(false)
+      mock.handlers.get('earned')!()
+      mock.handlers.get('closed')!()
+      expect(await result).toBe(true)
+    }
+  )
+
+  it('discards a paid callback after usage-measurement consent is withdrawn', async () => {
+    enableRevenueFixtures()
+    await install()
+    const { subscribeProductEvents } = await import('../../liveOps/productTelemetry')
+    const safety = await import('../../../safety/playerSafety')
+    const observed = vi.fn()
+    const unsubscribe = subscribeProductEvents(observed)
+    try {
+      const result = window.GameAds!.showRewarded('competition_retry')
+      await vi.waitFor(() => expect(mock.show).toHaveBeenCalledOnce())
+      safety.setOptionalPlayerFeature('analytics', false)
+      mock.handlers.get('paid')!({
+        adUnitId: 'ca-app-pub-1000000000000000/1000000003',
+        valueMicros: 4500,
+        currencyCode: 'EUR',
+        precision: 1,
+      })
+      expect(observed).not.toHaveBeenCalled()
+      mock.handlers.get('closed')!()
+      expect(await result).toBe(false)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('sanitizes paid-event data and rejects invalid monetary values at the queue boundary', async () => {
+    const { sanitizeAnalyticsEvent } = await import('../../backend/analyticsSchema')
+    const event = {
+      name: 'ad_revenue_paid',
+      occurredAt: '2026-12-06T12:00:00Z',
+      sessionId: 'session',
+      properties: {
+        ad_format: 'rewarded',
+        ad_placement: 'competition_retry',
+        value_micros: 4500,
+        currency: 'EUR',
+        precision: 1,
+        impression_id: 'private-response',
+      },
+    }
+    expect(sanitizeAnalyticsEvent(event)?.properties).toEqual({
+      ad_format: 'rewarded',
+      ad_placement: 'competition_retry',
+      value_micros: 4500,
+      currency: 'EUR',
+      precision: 1,
+    })
+    expect(
+      sanitizeAnalyticsEvent({
+        ...event,
+        properties: { ...event.properties, value_micros: -1 },
+      })
+    ).toBeNull()
+  })
 
   it.each([undefined, 12, 15, 17])(
     'uses only child-treated interstitials for age %s',
