@@ -10,6 +10,7 @@ import vipReducer, { type VipState } from '../../store/vipSlice'
 import profilesReducer from '../../store/profilesSlice'
 import gameReducer, { createInitialGameState } from '../../store/gameSlice'
 import Store from './Store'
+import { subscribeProductEvents } from '../../services/liveOps/productTelemetry'
 
 const purchaseStoreProductMock = vi.hoisted(() => vi.fn())
 const loadVipStoreSnapshotMock = vi.hoisted(() => vi.fn())
@@ -272,15 +273,32 @@ describe('Store product presentation', () => {
   })
 
   it('keeps the modal open and reports purchase cancellation', async () => {
-    purchaseStoreProductMock.mockRejectedValue(new Error('Purchase cancelled.'))
-    renderStore()
-    openDramaMode()
+    const observed = vi.fn()
+    const unsubscribe = subscribeProductEvents(observed)
+    try {
+      purchaseStoreProductMock.mockRejectedValue(new Error('Purchase cancelled.'))
+      renderStore()
+      openDramaMode()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock for $4.99' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Unlock for $4.99' }))
 
-    expect(await screen.findByText('Purchase cancelled.')).toBeInTheDocument()
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(requestCinematicPackMock).not.toHaveBeenCalled()
+      expect(await screen.findByText('Purchase cancelled.')).toBeInTheDocument()
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+      expect(requestCinematicPackMock).not.toHaveBeenCalled()
+      expect(
+        observed.mock.calls
+          .map(([event]) => event)
+          .filter((event) => event.name.startsWith('store_purchase_'))
+      ).toEqual([
+        expect.objectContaining({ name: 'store_purchase_started' }),
+        expect.objectContaining({
+          name: 'store_purchase_failed',
+          properties: { product_key: 'dramaMode', failure_reason: 'cancelled' },
+        }),
+      ])
+    } finally {
+      unsubscribe()
+    }
   })
 
   it('offers cinematic scenes only after a VIP purchase has completed and closes the purchase dialog', async () => {
