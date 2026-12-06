@@ -326,7 +326,8 @@ export async function purchaseStoreProduct(productKey: StoreProductKey): Promise
     )
   ) {
     throw new Error(
-      transaction.purchaseState === '0'
+      transaction.productIdentifier === billingProductId &&
+      (transaction.purchaseState === '2' || transaction.purchaseState === 'PENDING')
         ? 'Your purchase is pending. It will unlock after the store confirms payment.'
         : 'The store did not return this purchase as owned yet. Try Restore Purchases in a moment.'
     )
