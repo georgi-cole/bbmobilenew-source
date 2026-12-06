@@ -46,12 +46,7 @@ function bufferEvent(event: ProductEvent): void {
   }
 }
 
-export function trackProductEvent(
-  name: string,
-  properties: EventProperties = {},
-  profileId?: string | null
-): void {
-  const event: ProductEvent = { name, occurredAt: new Date().toISOString(), sessionId, properties }
+function notifyProductEvent(event: ProductEvent, profileId?: string | null): void {
   eventListeners.forEach((listener) => {
     try {
       listener(event, profileId)
@@ -59,6 +54,25 @@ export function trackProductEvent(
       // Analytics observers must never interrupt gameplay.
     }
   })
+}
+
+/** Deliver financial diagnostics only to the backend subscriber, not remote sampled telemetry. */
+export function trackBackendProductEvent(
+  name: string,
+  properties: EventProperties = {},
+  profileId?: string | null
+): void {
+  const event: ProductEvent = { name, occurredAt: new Date().toISOString(), sessionId, properties }
+  notifyProductEvent(event, profileId)
+}
+
+export function trackProductEvent(
+  name: string,
+  properties: EventProperties = {},
+  profileId?: string | null
+): void {
+  const event: ProductEvent = { name, occurredAt: new Date().toISOString(), sessionId, properties }
+  notifyProductEvent(event, profileId)
   if (!sampled) return
   bufferEvent(event)
   if (!telemetry?.endpointUrl) return

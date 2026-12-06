@@ -1,4 +1,5 @@
 import type { ProductEvent } from '../liveOps/productTelemetry'
+import { AD_REVENUE_EVENT, sanitizeAdRevenueProperties } from '../ads/adRevenueTelemetry'
 import { isPurchaseFailureReason } from '../../vip/purchaseFailureReason'
 
 const EVENT_FIELDS: Record<string, readonly string[]> = {
@@ -163,6 +164,10 @@ const EVENT_FIELDS: Record<string, readonly string[]> = {
 }
 
 export function sanitizeAnalyticsEvent(event: ProductEvent): ProductEvent | null {
+  if (event.name === AD_REVENUE_EVENT) {
+    const properties = sanitizeAdRevenueProperties(event.properties)
+    return properties ? { ...event, properties } : null
+  }
   const allowed = EVENT_FIELDS[event.name]
   if (!allowed) return null
   const properties: ProductEvent['properties'] = {}
