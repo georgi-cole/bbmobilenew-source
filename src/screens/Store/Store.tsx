@@ -183,7 +183,11 @@ export default function Store() {
       const result = await dispatch(purchaseStoreItem(productKey))
       if (purchaseStoreItem.fulfilled.match(result)) {
         outcomeRecorded = true
-        trackProductEvent('store_purchase_completed', { product_key: productKey }, purchaseProfileId)
+        trackProductEvent(
+          'store_purchase_completed',
+          { product_key: productKey },
+          purchaseProfileId
+        )
         const definition = getStoreProductDefinition(productKey)
         if (productKey === 'dramaMode' || productKey === 'vip') {
           dispatch(setGameUX({ dramaMode: true }))
