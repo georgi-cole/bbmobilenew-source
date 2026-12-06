@@ -325,9 +325,12 @@ export async function purchaseStoreProduct(productKey: StoreProductKey): Promise
       productKey
     )
   ) {
-    throw new Error(
+    const pending =
       transaction.productIdentifier === billingProductId &&
+      Capacitor.getPlatform() === 'android' &&
       (transaction.purchaseState === '2' || transaction.purchaseState === 'PENDING')
+    throw new Error(
+      pending
         ? 'Your purchase is pending. It will unlock after the store confirms payment.'
         : 'The store did not return this purchase as owned yet. Try Restore Purchases in a moment.'
     )
