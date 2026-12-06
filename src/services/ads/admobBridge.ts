@@ -11,6 +11,7 @@ import { subscribePlayerSafety } from '../../safety/playerSafety'
 import { retainContextualAdTreatment, usesContextualAdTreatment } from './adAudience'
 import { resolveAdMobConfig, type AdMobConfig } from './admobConfig'
 import type { AdPlacement } from './adsService'
+import { adRevenueTrackingEnabled, createAdRevenueReporter } from './adRevenueTelemetry'
 import { getAdAvailabilityMessage, setAdRequestFailure } from './adAvailability'
 
 let busy = false
@@ -104,6 +105,22 @@ async function present(
       finish = resolve
     })
     stage = 'presentation'
+    if (config.mode === 'live' && !contextual && adRevenueTrackingEnabled()) {
+      const report = createAdRevenueReporter({
+        adId,
+        format: rewarded ? 'rewarded' : 'interstitial',
+        placement,
+        isCurrent: canPresent,
+      })
+      try {
+        const listener = rewarded
+          ? await AdMob.addListener(RewardAdPluginEvents.AdImpression, report)
+          : await AdMob.addListener(InterstitialAdPluginEvents.AdImpression, report)
+        listeners.push(listener)
+      } catch {
+        // Missing or unavailable paid callbacks must not prevent ads from opening.
+      }
+    }
     const failedToShow = () => {
       setAdRequestFailure('The ad could not open. Please try again.')
       finish(false)
