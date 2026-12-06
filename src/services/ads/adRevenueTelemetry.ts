@@ -1,9 +1,6 @@
 import type { AdMobRevenueData } from '@capacitor-community/admob'
 import { canUseOptionalFeature } from '../../safety/playerSafety'
-import {
-  trackBackendProductEvent,
-  type EventProperties,
-} from '../liveOps/productTelemetry'
+import { trackBackendProductEvent, type EventProperties } from '../liveOps/productTelemetry'
 
 export const AD_REVENUE_EVENT = 'ad_revenue_paid'
 
