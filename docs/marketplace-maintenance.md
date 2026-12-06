@@ -806,3 +806,8 @@ store listings or change configured prices.
 - 2026-12-02: Reviewed Depression Shock opening and Day 2 presentation for
   Standard and VIP. The fix preserves the authored sequence and existing
   entitlements while restoring the unread broadcast and its SHOCK badge.
+
+- 2026-12-06: Reviewed native AdMob paid-impression measurement. The revenue
+  callback is an optional analytics observer; ad frequency, placement, audience
+  eligibility, rewards, native billing, product benefits, prices and entitlements
+  remain unchanged. The existing marketplace offers and catalog apply.
