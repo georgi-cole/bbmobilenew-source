@@ -203,24 +203,29 @@ describe('permanent purchases with manual native finishing', () => {
     expect(native.consumePurchase).not.toHaveBeenCalled()
   })
 
-  it('does not acknowledge or grant a pending Android payment', async () => {
-    native.platform = 'android'
-    native.purchaseProduct.mockResolvedValue(
-      transaction(noAdsProductId, {
-        transactionId: '',
-        purchaseToken: 'pending-token',
-        purchaseState: '2',
-        isAcknowledged: false,
-      })
-    )
-    const { purchaseStoreProduct } = await import('./vipPurchaseService')
+  it.each(['2', 'PENDING'] as const)(
+    'does not acknowledge or grant a pending Android payment (%s)',
+    async (purchaseState) => {
+      native.platform = 'android'
+      native.purchaseProduct.mockResolvedValue(
+        transaction(noAdsProductId, {
+          transactionId: '',
+          purchaseToken: 'pending-token',
+          purchaseState,
+          isAcknowledged: false,
+        })
+      )
+      const { purchaseStoreProduct } = await import('./vipPurchaseService')
 
-    await expect(purchaseStoreProduct('noAds')).rejects.toThrow()
-    expect(native.acknowledgePurchase).not.toHaveBeenCalled()
-    expect(native.finishTransaction).not.toHaveBeenCalled()
-    expect(native.consumePurchase).not.toHaveBeenCalled()
-    expect(native.getPurchases).not.toHaveBeenCalled()
-  })
+      await expect(purchaseStoreProduct('noAds')).rejects.toThrow(
+        'Your purchase is pending. It will unlock after the store confirms payment.'
+      )
+      expect(native.acknowledgePurchase).not.toHaveBeenCalled()
+      expect(native.finishTransaction).not.toHaveBeenCalled()
+      expect(native.consumePurchase).not.toHaveBeenCalled()
+      expect(native.getPurchases).not.toHaveBeenCalled()
+    }
+  )
 
   it.each(['Purchase cancelled.', 'Purchase pending approval.'])(
     'leaves iOS transactions unfinished when checkout reports "%s"',
