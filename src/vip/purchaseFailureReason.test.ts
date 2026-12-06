@@ -12,7 +12,10 @@ describe('purchase failure analytics', () => {
     [{ code: 'BILLING_UNAVAILABLE' }, 'billing_unavailable'],
     [{ code: 'SERVICE_DISCONNECTED' }, 'billing_disconnected'],
     [{ code: 'DEVELOPER_ERROR' }, 'billing_error'],
-    [{ code: 'OWNERSHIP_UNCONFIRMED', message: 'Your payment is pending.' }, 'ownership_unconfirmed'],
+    [
+      { code: 'OWNERSHIP_UNCONFIRMED', message: 'Your payment is pending.' },
+      'ownership_unconfirmed',
+    ],
     [new Error('Unknown store error with private details'), 'unknown'],
     [null, 'unknown'],
   ]
