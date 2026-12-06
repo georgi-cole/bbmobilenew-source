@@ -1,4 +1,5 @@
 import type { ProductEvent } from '../liveOps/productTelemetry'
+import { isPurchaseFailureReason } from '../../vip/purchaseFailureReason'
 
 const EVENT_FIELDS: Record<string, readonly string[]> = {
   session_started: [
@@ -157,7 +158,7 @@ const EVENT_FIELDS: Record<string, readonly string[]> = {
   store_product_selected: ['product_key'],
   store_purchase_started: ['product_key'],
   store_purchase_completed: ['product_key'],
-  store_purchase_failed: ['product_key'],
+  store_purchase_failed: ['product_key', 'failure_reason'],
   eyeolean_purchase_completed: ['item_key', 'game_mode', 'game_mode_label', 'week', 'day'],
 }
 
@@ -167,6 +168,10 @@ export function sanitizeAnalyticsEvent(event: ProductEvent): ProductEvent | null
   const properties: ProductEvent['properties'] = {}
   for (const key of allowed) {
     const value = event.properties[key]
+    if (key === 'failure_reason') {
+      if (isPurchaseFailureReason(value)) properties[key] = value
+      continue
+    }
     if (typeof value === 'number' && Number.isFinite(value)) properties[key] = value
     else if (typeof value === 'boolean') properties[key] = value
     else if (typeof value === 'string' && /^[a-zA-Z0-9 _./#-]{1,80}$/.test(value))

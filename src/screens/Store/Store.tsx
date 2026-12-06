@@ -43,6 +43,7 @@ import {
 } from '../../vip/effectiveEntitlements'
 import { resolveVipUpgradeOffer } from '../../vip/vipUpgrade'
 import { trackProductEvent } from '../../services/liveOps/productTelemetry'
+import { classifyPurchaseFailure } from '../../vip/purchaseFailureReason'
 import './Store.css'
 import './StoreProductList.css'
 
@@ -175,14 +176,17 @@ export default function Store() {
     purchaseLockRef.current = true
     setNotice(null)
     setModalError(null)
-    trackProductEvent('store_purchase_started', { product_key: productKey }, currentProfile?.id)
+    const purchaseProfileId = currentProfile?.id ?? null
+    let outcomeRecorded = false
+    trackProductEvent('store_purchase_started', { product_key: productKey }, purchaseProfileId)
     try {
       const result = await dispatch(purchaseStoreItem(productKey))
       if (purchaseStoreItem.fulfilled.match(result)) {
+        outcomeRecorded = true
         trackProductEvent(
           'store_purchase_completed',
           { product_key: productKey },
-          currentProfile?.id
+          purchaseProfileId
         )
         const definition = getStoreProductDefinition(productKey)
         if (productKey === 'dramaMode' || productKey === 'vip') {
@@ -194,11 +198,22 @@ export default function Store() {
           requestCinematicPack()
         }
       } else if (purchaseStoreItem.rejected.match(result)) {
-        trackProductEvent('store_purchase_failed', { product_key: productKey }, currentProfile?.id)
+        outcomeRecorded = true
+        trackProductEvent(
+          'store_purchase_failed',
+          { product_key: productKey, failure_reason: result.meta.failureReason ?? 'unknown' },
+          purchaseProfileId
+        )
         setModalError(result.payload ?? 'The purchase could not be completed.')
       }
     } catch (error) {
-      trackProductEvent('store_purchase_failed', { product_key: productKey }, currentProfile?.id)
+      if (!outcomeRecorded) {
+        trackProductEvent(
+          'store_purchase_failed',
+          { product_key: productKey, failure_reason: classifyPurchaseFailure(error) },
+          purchaseProfileId
+        )
+      }
       throw error
     } finally {
       purchaseLockRef.current = false

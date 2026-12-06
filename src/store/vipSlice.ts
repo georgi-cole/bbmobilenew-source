@@ -13,6 +13,7 @@ import {
 } from '../vip/vipStorage'
 import { hasEffectiveStoreEntitlement, isEffectiveVipActive } from '../vip/effectiveEntitlements'
 import type { StoreEntitlementKey, StoreProductKey } from '../vip/vipConfig'
+import { classifyPurchaseFailure, type PurchaseFailureReason } from '../vip/purchaseFailureReason'
 
 export type VipStatus = 'idle' | 'loading' | 'ready' | 'purchasing' | 'restoring' | 'error'
 
@@ -63,12 +64,12 @@ export const initializeVip = createAsyncThunk<VipStoreSnapshot, void, { rejectVa
 export const purchaseStoreItem = createAsyncThunk<
   VipStoreSnapshot,
   StoreProductKey,
-  { rejectValue: string }
+  { rejectValue: string; rejectedMeta: { failureReason: PurchaseFailureReason } }
 >('vip/purchaseStoreItem', async (productKey, { rejectWithValue }) => {
   try {
     return await purchaseStoreProduct(productKey)
   } catch (error) {
-    return rejectWithValue(errorMessage(error))
+    return rejectWithValue(errorMessage(error), { failureReason: classifyPurchaseFailure(error) })
   }
 })
 
