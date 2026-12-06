@@ -62,7 +62,8 @@ export function trackBackendProductEvent(
   properties: EventProperties = {},
   profileId?: string | null
 ): void {
-  notifyProductEvent({ name, occurredAt: new Date().toISOString(), sessionId, properties }, profileId)
+  const event: ProductEvent = { name, occurredAt: new Date().toISOString(), sessionId, properties }
+  notifyProductEvent(event, profileId)
 }
 
 export function trackProductEvent(
