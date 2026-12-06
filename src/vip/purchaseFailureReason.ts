@@ -21,11 +21,7 @@ export function classifyPurchaseFailure(error: unknown): PurchaseFailureReason {
     error && typeof error === 'object' ? (error as { code?: unknown; message?: unknown }) : {}
   const code = typeof details.code === 'string' ? details.code.toUpperCase() : ''
   const message =
-    typeof error === 'string'
-      ? error
-      : typeof details.message === 'string'
-        ? details.message
-        : ''
+    typeof error === 'string' ? error : typeof details.message === 'string' ? details.message : ''
 
   switch (code) {
     case 'USER_CANCELED':
