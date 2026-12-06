@@ -9,6 +9,7 @@ import { getBackendConfig } from './config'
 import { resolveAppEnvironment } from './appEnvironment'
 import { readAppDistribution, readPlayInstallAttribution } from './appDistribution'
 import { sanitizeAnalyticsEvent } from './analyticsSchema'
+import { AD_REVENUE_EVENT, adRevenueTrackingEnabled } from '../ads/adRevenueTelemetry'
 import { readDeviceAnalyticsContext } from './deviceContext'
 import { serializeProfileBackup } from './profileBackup'
 import { authenticatedBackend, subscribeBackendAuth } from './supabaseTransport'
@@ -32,6 +33,7 @@ let lastSynced: string | null = null
 const listeners = new Set<() => void>()
 
 function eventIsDeployed(name: string): boolean {
+  if (name === AD_REVENUE_EVENT) return adRevenueTrackingEnabled()
   // The new event name needs the same migration as player accounts. Keep old
   // analytics batches valid until that deployment is explicitly enabled.
   return name !== 'tribunal_action' || import.meta.env.VITE_PLAYER_ACCOUNTS_ENABLED === 'true'
