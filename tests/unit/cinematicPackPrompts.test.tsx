@@ -19,7 +19,8 @@ import { I18nProvider } from '../../src/i18n'
 import * as downloads from '../../src/cinematic/media/cinematicPackDownloads'
 import { VIP_CINEMATIC_PACK } from '../../src/cinematic/media/vipCinematicPack'
 
-vi.mock('../../src/vip/effectiveEntitlements', () => ({
+vi.mock('../../src/vip/effectiveEntitlements', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/vip/effectiveEntitlements')>()),
   isEffectiveVipActive: (vip: { isActive: boolean }) => vip.isActive,
   hasEffectiveStoreEntitlement: (vip: { isActive: boolean }) => vip.isActive,
 }))
