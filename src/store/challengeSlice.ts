@@ -24,6 +24,7 @@ import {
 import { selectNextCompetitionGame } from '../ai/competition/scheduling'
 import {
   CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS,
+  CLASSIC_CAMPAIGN_GAME_MIN_DAY,
   getClassicCampaignPoolForContext,
   getFinalThreeCompetitionGameKey,
 } from '../ai/competition/bracketTemplate'
@@ -514,10 +515,17 @@ export const startChallenge =
     }
     const pickFromCompetitionMap = (category?: GameCategory, excludeKeys?: string[]) => {
       const excluded = new Set(excludeKeys ?? [])
-      const pool = CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS.map((key) => getGame(key)).filter(
-        (game): game is GameRegistryEntry =>
-          game !== undefined && !game.retired && !excluded.has(game.key) && eligibleForRoster(game)
+      const pool = CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS.filter(
+        (key) => state.game.week >= (CLASSIC_CAMPAIGN_GAME_MIN_DAY[key] ?? 1)
       )
+        .map((key) => getGame(key))
+        .filter(
+          (game): game is GameRegistryEntry =>
+            game !== undefined &&
+            !game.retired &&
+            !excluded.has(game.key) &&
+            eligibleForRoster(game)
+        )
       if (pool.length === 0) {
         throw new Error(
           `[challengeSlice] No in-map minigame supports ${scheduledPlayerCount} competitors`

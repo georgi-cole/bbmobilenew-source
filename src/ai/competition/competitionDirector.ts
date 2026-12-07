@@ -21,11 +21,11 @@ type PreferredGames = Record<CompetitionType, readonly string[]>
 export const COMPETITION_DIRECTOR_PREFERENCES: Record<number, PreferredGames> = {
   16: { LOH: ['majorityRules', 'boxedOut'], POS: ['quickTap'] },
   15: {
-    LOH: ['trapAuction', 'batteryLow', 'holdWall', 'boxedOut'],
+    LOH: ['trapAuction', 'batteryLow', 'timingBar', 'boxedOut'],
     POS: ['riskWheel', 'cardClash'],
   },
   14: {
-    LOH: ['batteryLow', 'trapAuction', 'boxedOut'],
+    LOH: ['batteryLow', 'trapAuction', 'timingBar', 'boxedOut'],
     POS: ['colorMatch'],
   },
   13: {
@@ -33,11 +33,11 @@ export const COMPETITION_DIRECTOR_PREFERENCES: Record<number, PreferredGames> = 
     POS: ['cardClash'],
   },
   12: {
-    LOH: ['chainOfGreed', 'batteryLow', 'boxedOut'],
+    LOH: ['chainOfGreed', 'batteryLow', 'holdWall', 'boxedOut'],
     POS: ['riskWheel'],
   },
   11: {
-    LOH: ['chainOfGreed', 'batteryLow', 'boxedOut'],
+    LOH: ['chainOfGreed', 'batteryLow', 'holdWall', 'boxedOut'],
     POS: ['quickTapSeasons'],
   },
   10: {

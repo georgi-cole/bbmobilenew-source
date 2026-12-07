@@ -811,3 +811,8 @@ store listings or change configured prices.
   callback is an optional analytics observer; ad frequency, placement, audience
   eligibility, rewards, native billing, product benefits, prices and entitlements
   remain unchanged. The existing marketplace offers and catalog apply.
+
+- 2026-12-07: Reviewed the campaign competition order for Classic, Cupid and Vox.
+  Timing Bar joins the early LOH pool, and Hold the Wall enters the daily rotation
+  from Day 5. Both games use their existing access rules, so the marketplace
+  listings and Premium Challenges and VIP benefits still apply.
