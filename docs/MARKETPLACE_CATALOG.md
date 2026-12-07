@@ -214,7 +214,7 @@ Optional rewarded opportunities remain available by choice. 75% of this purchase
 
 - Duration: 3 days from claim, once per player account.
 - iOS: `com.georgicole.thebigeye.realitymode.3daytrial`, a zero-price, non-consumable 3-day Trial. Android: free in-game claim.
-- Availability: when enabled, after a player completes an eviction ceremony in a regular season.
+- Availability: when enabled, after the player is eliminated from a regular season.
 - Includes Reality Mode for the trial period. When it ends, the current season continues in Standard unless the player owns Reality Mode.
 
 ## Consumable products

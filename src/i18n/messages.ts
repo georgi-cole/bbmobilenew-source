@@ -5,7 +5,7 @@ export const EN_US_MESSAGES = {
   'realityPreview.button': 'Reality Mode preview',
   'realityPreview.title': 'Try Reality Mode',
   'realityPreview.terms':
-    'Explore deeper relationships, deals and rivalries for {days} days. Your season carries on in Standard when the preview ends. Permanent access is available in the Store. There is no automatic charge.',
+    'Try deeper relationships, deals and rivalries in your next season. The {days}-day preview starts when you claim it. Permanent access is available in the Store. There is no automatic charge.',
   'realityPreview.signInTerms': 'Sign in to claim your one-time preview across devices.',
   'realityPreview.active': 'Reality Mode preview active',
   'realityPreview.expires': 'Your preview ends {date}.',
@@ -196,7 +196,7 @@ const FR_FR_MESSAGES = {
   'realityPreview.button': 'Essai du mode Réalité',
   'realityPreview.title': 'Essayer le mode Réalité',
   'realityPreview.terms':
-    'Explorez des relations, des accords et des rivalités plus poussés pendant {days} jours. Votre saison continue en mode Standard après l’essai. L’accès permanent est disponible dans la boutique. Aucun paiement automatique.',
+    'Découvrez des relations, des accords et des rivalités plus poussés lors de votre prochaine saison. L’essai de {days} jours commence à l’activation. L’accès permanent est disponible dans la boutique. Aucun paiement automatique.',
   'realityPreview.signInTerms': 'Connectez-vous pour activer votre essai unique sur vos appareils.',
   'realityPreview.active': 'Essai du mode Réalité actif',
   'realityPreview.expires': 'Votre essai se termine le {date}.',
@@ -380,7 +380,7 @@ const IT_IT_MESSAGES = {
   'realityPreview.button': 'Prova della modalità Reality',
   'realityPreview.title': 'Prova la modalità Reality',
   'realityPreview.terms':
-    'Esplora relazioni, accordi e rivalità più articolati per {days} giorni. Dopo la prova, la stagione continua in modalità Standard. L’accesso permanente è disponibile nel negozio. Nessun addebito automatico.',
+    'Esplora relazioni, accordi e rivalità più articolati nella tua prossima stagione. La prova di {days} giorni inizia quando la attivi. L’accesso permanente è disponibile nel negozio. Nessun addebito automatico.',
   'realityPreview.signInTerms':
     'Accedi per attivare la prova una sola volta su tutti i tuoi dispositivi.',
   'realityPreview.active': 'Prova della modalità Reality attiva',
@@ -565,7 +565,7 @@ const ES_ES_MESSAGES = {
   'realityPreview.button': 'Prueba del modo Reality',
   'realityPreview.title': 'Prueba el modo Reality',
   'realityPreview.terms':
-    'Explora relaciones, acuerdos y rivalidades más profundos durante {days} días. Al acabar la prueba, la temporada sigue en modo Estándar. El acceso permanente está en la tienda. No hay ningún cobro automático.',
+    'Explora relaciones, acuerdos y rivalidades más profundos en tu próxima temporada. La prueba de {days} días empieza al activarla. El acceso permanente está en la tienda. No hay ningún cobro automático.',
   'realityPreview.signInTerms': 'Inicia sesión para activar tu prueba única en tus dispositivos.',
   'realityPreview.active': 'Prueba del modo Reality activa',
   'realityPreview.expires': 'La prueba termina el {date}.',
@@ -748,7 +748,7 @@ const PT_PT_MESSAGES = {
   'realityPreview.button': 'Teste do modo Reality',
   'realityPreview.title': 'Experimenta o modo Reality',
   'realityPreview.terms':
-    'Explora relações, acordos e rivalidades mais complexos durante {days} dias. Quando o teste terminar, a temporada continua em modo Padrão. O acesso permanente está disponível na loja. Não há cobrança automática.',
+    'Explora relações, acordos e rivalidades mais complexos na tua próxima temporada. O teste de {days} dias começa quando o ativares. O acesso permanente está disponível na loja. Não há cobrança automática.',
   'realityPreview.signInTerms':
     'Inicia sessão para ativar o teu teste único nos teus dispositivos.',
   'realityPreview.active': 'Teste do modo Reality ativo',
@@ -932,7 +932,7 @@ const DE_DE_MESSAGES = {
   'realityPreview.button': 'Reality-Modus testen',
   'realityPreview.title': 'Teste den Reality-Modus',
   'realityPreview.terms':
-    'Erlebe {days} Tage lang intensivere Beziehungen, Abmachungen und Rivalitäten. Danach läuft deine Staffel im Standardmodus weiter. Dauerhafter Zugang ist im Shop erhältlich. Es gibt keine automatische Abbuchung.',
+    'Erlebe in deiner nächsten Staffel intensivere Beziehungen, Abmachungen und Rivalitäten. Die {days} Tage beginnen mit der Aktivierung. Dauerhafter Zugang ist im Shop erhältlich. Es gibt keine automatische Abbuchung.',
   'realityPreview.signInTerms':
     'Melde dich an, um den einmaligen Test auf deinen Geräten zu aktivieren.',
   'realityPreview.active': 'Test des Reality-Modus aktiv',
@@ -1116,7 +1116,7 @@ const ZH_CN_MESSAGES = {
   'realityPreview.button': '真人秀模式试用',
   'realityPreview.title': '试用真人秀模式',
   'realityPreview.terms':
-    '在 {days} 天内体验更深入的人际关系、交易和竞争。试用结束后，当前赛季将以标准模式继续。可在商店购买永久使用权。不会自动扣费。',
+    '在下一季体验更深入的人际关系、交易和竞争。领取后开始为期 {days} 天的试用。可在商店购买永久使用权。不会自动扣费。',
   'realityPreview.signInTerms': '登录后可在你的设备上使用一次试用机会。',
   'realityPreview.active': '真人秀模式试用中',
   'realityPreview.expires': '试用将于 {date} 结束。',
@@ -1285,7 +1285,7 @@ const BG_BG_MESSAGES = {
   'realityPreview.button': 'Пробен достъп до Риалити режим',
   'realityPreview.title': 'Пробвай Риалити режим',
   'realityPreview.terms':
-    'Изпробвай по-дълбоки отношения, сделки и съперничества за {days} дни. След това сезонът ти продължава в стандартен режим. В магазина можеш да купиш постоянен достъп. Няма автоматично таксуване.',
+    'Изпробвай по-дълбоки отношения, сделки и съперничества в следващия си сезон. Пробният достъп за {days} дни започва при активиране. В магазина можеш да купиш постоянен достъп. Няма автоматично таксуване.',
   'realityPreview.signInTerms':
     'Влез в профила си, за да активираш еднократния пробен достъп на устройствата си.',
   'realityPreview.active': 'Пробният достъп до Риалити режим е активен',
@@ -1467,7 +1467,7 @@ const RU_RU_MESSAGES = {
   'realityPreview.button': 'Пробный доступ к режиму «Реалити»',
   'realityPreview.title': 'Попробуйте режим «Реалити»',
   'realityPreview.terms':
-    'Откройте более глубокие отношения, сделки и соперничество на {days} дня. После пробного периода сезон продолжится в стандартном режиме. Постоянный доступ можно купить в магазине. Автоматического списания нет.',
+    'Откройте более глубокие отношения, сделки и соперничество в следующем сезоне. Пробный доступ на {days} дня начнётся после активации. Постоянный доступ можно купить в магазине. Автоматического списания нет.',
   'realityPreview.signInTerms':
     'Войдите в аккаунт, чтобы активировать пробный доступ один раз на всех устройствах.',
   'realityPreview.active': 'Пробный доступ к режиму «Реалити» активен',
@@ -1650,7 +1650,7 @@ const UK_UA_MESSAGES = {
   'realityPreview.button': 'Пробний доступ до режиму «Реаліті»',
   'realityPreview.title': 'Спробуйте режим «Реаліті»',
   'realityPreview.terms':
-    'Випробуйте глибші стосунки, угоди й суперництво протягом {days} днів. Після завершення пробного періоду сезон продовжиться у стандартному режимі. Постійний доступ можна придбати в магазині. Автоматичної оплати немає.',
+    'Випробуйте глибші стосунки, угоди й суперництво в наступному сезоні. Пробний доступ на {days} дні починається після активації. Постійний доступ можна придбати в магазині. Автоматичної оплати немає.',
   'realityPreview.signInTerms':
     'Увійдіть в обліковий запис, щоб один раз активувати пробний доступ на всіх пристроях.',
   'realityPreview.active': 'Пробний режим «Реаліті» активний',
@@ -1834,7 +1834,7 @@ const TR_TR_MESSAGES = {
   'realityPreview.button': 'Reality Modu denemesi',
   'realityPreview.title': 'Reality Modunu dene',
   'realityPreview.terms':
-    '{days} gün boyunca daha derin ilişkileri, anlaşmaları ve rekabeti keşfet. Deneme sona erdiğinde sezonun Standart modda devam eder. Kalıcı erişim mağazada bulunur. Otomatik ücret alınmaz.',
+    'Bir sonraki sezonunda daha derin ilişkileri, anlaşmaları ve rekabeti keşfet. {days} günlük deneme, etkinleştirdiğinde başlar. Kalıcı erişim mağazada bulunur. Otomatik ücret alınmaz.',
   'realityPreview.signInTerms': 'Tek seferlik denemeyi cihazlarında etkinleştirmek için oturum aç.',
   'realityPreview.active': 'Reality Modu denemesi etkin',
   'realityPreview.expires': 'Denemenin bitiş tarihi {date}.',

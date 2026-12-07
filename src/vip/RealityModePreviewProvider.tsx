@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
 import ConfirmExitModal from '../components/ConfirmExitModal/ConfirmExitModal'
 import { useI18n } from '../i18n'
 import { canUseAdultServices, subscribePlayerSafety } from '../safety/playerSafety'
@@ -18,7 +25,7 @@ import {
 import { RealityModePreviewContext } from './realityModePreviewContext'
 import { REALITY_MODE_PREVIEW } from './vipConfig'
 
-const eligibilityKey = 'bbmobilenew:reality-preview-eligibility:v1'
+const eligibilityKey = 'bbmobilenew:reality-preview-eligibility:v2'
 type Eligibility = 'locked' | 'earned' | 'offered'
 
 function readEligibility(): Eligibility {
@@ -41,11 +48,9 @@ function persistEligibility(value: Eligibility) {
 
 export default function RealityModePreviewProvider({
   children,
-  hash,
   onSignIn,
 }: {
   children: ReactNode
-  hash: string
   onSignIn: () => void
 }) {
   const dispatch = useAppDispatch()
@@ -54,13 +59,14 @@ export default function RealityModePreviewProvider({
   const supported = ageEligible && getRealityPreviewPlatform() !== null
   const ownsRealityMode = useAppSelector(selectOwnsDramaMode)
   const vipStatus = useAppSelector((state) => state.vip.status)
-  const phase = useAppSelector((state) => state.game.phase)
-  const completedEviction = useAppSelector(
-    (state) =>
-      state.game.mode !== 'survival' &&
-      !state.game.pendingEviction &&
-      hasCompletedPreviewEviction(state.game.history)
-  )
+  const completedEviction = useAppSelector(({ game }) => {
+    if (game.mode === 'survival' || game.pendingEviction) return false
+    const player = game.players.find((candidate) => candidate.isUser)
+    return (
+      (player?.status === 'evicted' || player?.status === 'jury') &&
+      hasCompletedPreviewEviction(game.history, player.id)
+    )
+  })
   const [eligibility, setEligibility] = useState(readEligibility)
   const [available, setAvailable] = useState(false)
   const [account, setAccount] = useState<PlayerAccount | null | undefined>()
@@ -69,6 +75,7 @@ export default function RealityModePreviewProvider({
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [resumeAfterSignIn, setResumeAfterSignIn] = useState(false)
   const requestInFlight = useRef(false)
   const accountIdRef = useRef<string | undefined>(undefined)
   const previewWasActive = useRef(false)
@@ -176,30 +183,19 @@ export default function RealityModePreviewProvider({
     }
   }, [availableClaim, dispatch, ownsRealityMode, supported])
 
-  useEffect(() => {
-    if (
-      canClaim &&
-      eligibility === 'earned' &&
-      /^#\/game(?:[/?]|$)/.test(hash) &&
-      phase === 'social_1'
-    ) {
-      persistEligibility('offered')
-      setEligibility('offered')
-      setOpen(true)
-    }
-  }, [canClaim, eligibility, hash, phase])
-
-  function showOffer() {
+  const showOffer = useCallback(() => {
+    setResumeAfterSignIn(false)
     setFailed(false)
     setOpen(true)
     if (eligibility === 'earned') {
       persistEligibility('offered')
       setEligibility('offered')
     }
-  }
+  }, [eligibility])
 
   async function claim() {
     if (!accountId) {
+      setResumeAfterSignIn(completedEviction)
       setOpen(false)
       onSignIn()
       return
@@ -239,11 +235,16 @@ export default function RealityModePreviewProvider({
     days: REALITY_MODE_PREVIEW.days,
   })
   const offerDescription = account ? terms : `${terms} ${t('realityPreview.signInTerms')}`
+  const isOpen = open && (canClaim || expiresAt !== null || busy)
+  const shouldOfferAfterEviction =
+    canClaim && completedEviction && (eligibility === 'earned' || (resumeAfterSignIn && !!account))
   return (
-    <RealityModePreviewContext.Provider value={{ canClaim, expiresAt, open: showOffer }}>
+    <RealityModePreviewContext.Provider
+      value={{ canClaim, expiresAt, open: showOffer, isOpen, shouldOfferAfterEviction }}
+    >
       {children}
       <ConfirmExitModal
-        open={open && (canClaim || expiresAt !== null || busy)}
+        open={isOpen}
         title={t(expiresAt === null ? 'realityPreview.title' : 'realityPreview.active')}
         description={
           expiresAt === null

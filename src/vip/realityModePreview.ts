@@ -17,12 +17,17 @@ export type RealityPreviewClaim = {
   monotonicDeadline: number
 }
 
-export function hasCompletedPreviewEviction(history?: readonly GameHistoryEvent[]): boolean {
+export function hasCompletedPreviewEviction(
+  history: readonly GameHistoryEvent[] | undefined,
+  playerId: string
+): boolean {
   return (
     history?.some(
       (event) =>
         event.type === 'seasonExit' &&
-        (event.data.exitMethod === 'vote' || event.data.exitMethod === 'doubleExit')
+        event.data.playerId === playerId &&
+        typeof event.data.exitMethod === 'string' &&
+        event.data.exitMethod !== 'selfEviction'
     ) ?? false
   )
 }

@@ -813,7 +813,8 @@ store listings or change configured prices.
   remain unchanged. The existing marketplace offers and catalog apply.
 
 - 2026-12-07: Reviewed the one-time Reality Mode preview. Its separate 72-hour
-  access is available after a regular-season eviction, starts on claim, and
-  expires back to Standard in the same save. The free iOS trial is a separate
+  access is available after the player is eliminated from a regular season.
+  The offer follows the eviction recap. Access starts on claim and expires
+  back to Standard in the same save. The free iOS trial is a separate
   non-consumable and the Android claim has no checkout. Neither contributes to
   VIP upgrade credit. Classic’s Play button identifies it as a free full season.

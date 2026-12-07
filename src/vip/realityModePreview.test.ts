@@ -9,14 +9,19 @@ import { getEffectiveSocialMode } from '../social/socialMode'
 afterEach(() => vi.useRealTimers())
 
 describe('Reality Mode preview', () => {
-  it('qualifies a completed vote exit, without qualifying a self-exit or skipped season start', () => {
-    const exit = { type: 'seasonExit', week: 1, data: { exitMethod: 'vote' }, timestamp: 0 }
-    expect(hasCompletedPreviewEviction([exit])).toBe(true)
-    expect(hasCompletedPreviewEviction([{ ...exit, data: { exitMethod: 'selfEvict' } }])).toBe(
-      false
-    )
-    expect(hasCompletedPreviewEviction([{ ...exit, type: 'seasonStart' }])).toBe(false)
-    expect(hasCompletedPreviewEviction(undefined)).toBe(false)
+  it('qualifies the player’s own completed elimination', () => {
+    const data = { exitMethod: 'vote', playerId: 'player' }
+    const exit = { type: 'seasonExit', week: 1, data, timestamp: 0 }
+    expect(hasCompletedPreviewEviction([exit], 'player')).toBe(true)
+    expect(hasCompletedPreviewEviction([exit], 'aria')).toBe(false)
+    expect(
+      hasCompletedPreviewEviction(
+        [{ ...exit, data: { ...data, exitMethod: 'selfEviction' } }],
+        'player'
+      )
+    ).toBe(false)
+    expect(hasCompletedPreviewEviction([{ ...exit, type: 'seasonStart' }], 'player')).toBe(false)
+    expect(hasCompletedPreviewEviction(undefined, 'player')).toBe(false)
   })
 
   it('restores the original remaining duration and expires against both clocks', async () => {
