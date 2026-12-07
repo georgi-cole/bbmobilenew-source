@@ -178,8 +178,20 @@ async function mountApp() {
   if (!isPracticeDayRuntime && isPlayerSignInConfigured()) {
     void import('./services/backend/playerSignInRedirects')
       .then(({ registerPlayerSignInRedirects }) =>
-        registerPlayerSignInRedirects((signInError) => {
-          void router.navigate(PLAYER_ACCOUNT_PATH, { replace: true, state: { signInError } })
+        registerPlayerSignInRedirects((signInError, previewReturnTo) => {
+          if (previewReturnTo && !signInError) {
+            if (router.state.location.pathname !== previewReturnTo) {
+              void router.navigate(previewReturnTo, { replace: true })
+            }
+            return
+          }
+          void router.navigate(PLAYER_ACCOUNT_PATH, {
+            replace: true,
+            state: {
+              signInError,
+              ...(previewReturnTo && { entryFrom: previewReturnTo, realityPreview: true }),
+            },
+          })
         })
       )
       .then((stop) => {

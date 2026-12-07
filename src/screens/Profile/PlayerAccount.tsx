@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import ConfirmExitModal from '../../components/ConfirmExitModal/ConfirmExitModal'
 import GameBackButton from '../../components/ui/GameBackButton/GameBackButton'
@@ -21,6 +21,8 @@ import {
   subscribeAccountProfileSync,
 } from '../../services/backend/playerAccountProfiles'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
+import { RealityModePreviewContext } from '../../vip/realityModePreviewContext'
+import type { RealityPreviewReturnPath } from '../../vip/realityPreviewSignIn'
 import {
   MAX_PROFILES,
   selectAllProfiles,
@@ -39,13 +41,16 @@ export default function PlayerAccount() {
     signInError?: string
     profileFrom?: string
     pickerFrom?: string
-    entryFrom?: '/' | '/game'
+    entryFrom?: RealityPreviewReturnPath
+    realityPreview?: boolean
   } | null
   const dispatch = useAppDispatch()
   const profiles = useAppSelector(selectAllProfiles)
   const isGuest = useAppSelector(selectIsGuest)
   const hasSelectedProfile = Boolean(useAppSelector(selectCurrentProfile))
   const entryReturnTo = routeState?.entryFrom ?? routeState?.profileFrom ?? '/'
+  const previewReturnTo = routeState?.realityPreview ? routeState.entryFrom : undefined
+  const realityPreview = useContext(RealityModePreviewContext)
   const returnDirectly = Boolean(routeState?.entryFrom || (!hasSelectedProfile && !isGuest))
   const gameInProgress = useAppSelector(
     ({ game }) =>
@@ -72,6 +77,8 @@ export default function PlayerAccount() {
     : []
   const [profileSyncStatus, setProfileSyncStatus] = useState(getAccountProfileSyncStatus())
   const signInError = error || routeState?.signInError
+  const showGuestEntry =
+    !previewReturnTo && !emailOpen && (!configured || !eligible || preview || account === null)
 
   useEffect(() => {
     if (!configured || !eligible || preview) return
@@ -101,9 +108,23 @@ export default function PlayerAccount() {
     []
   )
 
+  useEffect(() => {
+    if (account && previewReturnTo) void navigate(previewReturnTo, { replace: true })
+  }, [account, navigate, previewReturnTo])
+
+  function exitPreviewSignIn() {
+    realityPreview?.cancelSignIn()
+    void navigate(entryReturnTo, { replace: true })
+  }
+
   function clearError() {
     setError('')
-    if (routeState?.signInError) void navigate(location.pathname, { replace: true, state: null })
+    if (routeState?.signInError) {
+      void navigate(location.pathname, {
+        replace: true,
+        state: { ...routeState, signInError: undefined },
+      })
+    }
   }
 
   async function run(operation: () => Promise<void>, failure: string) {
@@ -235,7 +256,7 @@ export default function PlayerAccount() {
           <p>Account sign-in is unavailable. You can play with a local profile or as a guest.</p>
         ) : account === undefined && !preview ? (
           <p role="status">Checking sign-in…</p>
-        ) : account ? (
+        ) : account && previewReturnTo ? null : account ? (
           <>
             <p className="player-account__email">Signed in as {account.email}</p>
             {profileSyncStatus === 'synced' && profiles.length === 0 && (
@@ -392,7 +413,7 @@ export default function PlayerAccount() {
             </button>
           </>
         )}
-        {(!configured || !eligible || preview || account === null) && !emailOpen && (
+        {showGuestEntry && (
           <button
             type="button"
             className="game-button game-button--secondary"
@@ -415,17 +436,19 @@ export default function PlayerAccount() {
             }
             disabled={busy}
             onClick={() =>
-              routeState?.pickerFrom
-                ? navigate('/profile-picker', {
-                    replace: true,
-                    state: { from: routeState.pickerFrom },
-                  })
-                : returnDirectly
-                  ? navigate(entryReturnTo, { replace: true })
-                  : navigate('/profile', {
+              previewReturnTo
+                ? exitPreviewSignIn()
+                : routeState?.pickerFrom
+                  ? navigate('/profile-picker', {
                       replace: true,
-                      state: { from: routeState?.profileFrom ?? '/' },
+                      state: { from: routeState.pickerFrom },
                     })
+                  : returnDirectly
+                    ? navigate(entryReturnTo, { replace: true })
+                    : navigate('/profile', {
+                        replace: true,
+                        state: { from: routeState?.profileFrom ?? '/' },
+                      })
             }
           />
           <a

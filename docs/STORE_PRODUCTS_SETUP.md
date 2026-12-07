@@ -41,6 +41,33 @@ platform environment files. Checkout displays the localized price returned by Ap
 Set the normal VIP price below the combined price of the standalone products.
 VIP is a permanent bundle, not a subscription.
 
+### Reality Mode preview
+
+Create a separate zero-price, non-consumable **3-day Trial** in App Store Connect
+for `com.georgicole.thebigeye.realitymode.3daytrial`. The app checks for a zero
+store price before checkout and links the purchase to the signed-in game
+account. Android grants the same free preview in game.
+
+Apply the `reality_mode_preview` migration and deploy the
+`reality-mode-preview` Edge Function. Its public request reports availability
+only. Status and claim requests verify the current player account in the
+handler. Deploy with `--no-verify-jwt` so signed-out players can see the offer.
+
+- Set `REALITY_PREVIEW_ANDROID_ENABLED=true` when the Android claim is ready.
+- For iOS, supply `REALITY_PREVIEW_APPLE_APP_ID` and
+  `REALITY_PREVIEW_APPLE_ROOT_CA_BASE64`, a comma-separated list of base64 DER
+  Apple root certificates from Apple PKI. Set `REALITY_PREVIEW_IOS_ENABLED=true`
+  after the free product is available. Set `REALITY_PREVIEW_APPLE_SANDBOX=true`
+  only on the QA backend for StoreKit sandbox and TestFlight testing.
+- Test a housemate’s eviction, then the signed-out adult player’s own eviction.
+  Check that the offer appears after the player's vote recap. Accept and sign in.
+  Verify that the player returns to the game with Reality Mode enabled, then
+  start a new season. Check the original expiry after
+  reinstallation and across devices, including a claim restored after a dropped
+  network connection. Check that purchased Reality Mode stays active after the
+  preview expires. The app needs a connection to verify preview access after a
+  cold launch. An already verified preview keeps counting down while offline.
+
 ### Survival runs consumable
 
 | Setting                          | Value                                                                         |

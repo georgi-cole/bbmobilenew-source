@@ -12,6 +12,11 @@ export type StoreEntitlementKey =
 
 export type StoreProductKey = 'vip' | StoreEntitlementKey
 
+export const REALITY_MODE_PREVIEW = {
+  days: 3,
+  appleProductId: 'com.georgicole.thebigeye.realitymode.3daytrial',
+} as const
+
 export type StoreProductCategory =
   | 'bundle'
   | 'game-mode'

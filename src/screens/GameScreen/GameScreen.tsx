@@ -8,6 +8,7 @@ import {
   useMemo,
   useState,
   useCallback,
+  useContext,
   useRef,
   useSyncExternalStore,
 } from 'react'
@@ -20,6 +21,7 @@ import { LayoutGroup, AnimatePresence } from 'framer-motion'
 import { useStore } from 'react-redux'
 import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
+import { RealityModePreviewContext } from '../../vip/realityModePreviewContext'
 import { gameScreenGameEquality } from './gameScreenGameEquality'
 import { getPresentedRosterPlayers } from '../../features/reserveEntrants/wildcardReplacement'
 import {
@@ -1061,6 +1063,7 @@ function FullGameScreen() {
     showAiSecondTieBreakOverlay,
     pendingEvictionPlayer,
     showEvictionSplash,
+    evictionPresentationSettling,
     handleEvictionSplashDone,
     handleEvictionPresentationSettled,
     handlePostVoteAnnouncementDismiss,
@@ -1359,6 +1362,7 @@ function FullGameScreen() {
     game.tribunalInvitationAcknowledged !== true &&
     !game.pendingEviction &&
     !game.doubleEviction?.pendingSecondEviction &&
+    !evictionPresentationSettling &&
     !game.battleBack?.active &&
     !game.battleBack?.returnAnimationPending &&
     !showBattleBackReturn &&
@@ -1419,6 +1423,23 @@ function FullGameScreen() {
     showPressurePlank ||
     showBullseyeBlitz ||
     showTravelingDots
+
+  const realityPreview = useContext(RealityModePreviewContext)
+  const openRealityPreview = realityPreview?.open
+  const waitingForEvictionRecap =
+    Boolean(game.pendingEviction) ||
+    evictionPresentationSettling ||
+    showVoteResults ||
+    Boolean(postVoteAnnouncement) ||
+    showVoteBreakdownPrompt ||
+    Boolean(postEvictionVoteBreakdown)
+  const shouldOpenRealityPreview =
+    realityPreview?.shouldOfferAfterEviction === true &&
+    !waitingForEvictionRecap &&
+    !deferConditionPromptsForPresentation
+  useEffect(() => {
+    if (shouldOpenRealityPreview) openRealityPreview?.()
+  }, [openRealityPreview, shouldOpenRealityPreview])
 
   const flowCoordination = coordinateGameFlows({
     hasStartedGame: game.status === 'active',
@@ -2635,7 +2656,12 @@ function FullGameScreen() {
           />
         )}
         <ConfirmExitModal
-          open={preJuryGameOver}
+          open={
+            preJuryGameOver &&
+            !waitingForEvictionRecap &&
+            !shouldOpenRealityPreview &&
+            !realityPreview?.isOpen
+          }
           title="Your season is over"
           description={
             isVoxPopuli

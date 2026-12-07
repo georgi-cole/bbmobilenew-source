@@ -210,6 +210,13 @@ Remove automatic advertising breaks while keeping optional rewarded opportunitie
 
 Optional rewarded opportunities remain available by choice. 75% of this purchase counts toward a future VIP upgrade. The final upgrade price is rounded to the nearest supported store tier.
 
+## Free Reality Mode preview
+
+- Duration: 3 days from claim, once per player account.
+- iOS: `com.georgicole.thebigeye.realitymode.3daytrial`, a zero-price, non-consumable 3-day Trial. Android: free in-game claim.
+- Availability: when enabled, after the player is eliminated from a regular season.
+- Includes Reality Mode for the trial period. When it ends, the current season continues in Standard unless the player owns Reality Mode.
+
 ## Consumable products
 
 ### Survival runs

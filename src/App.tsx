@@ -29,6 +29,8 @@ import {
 import { installGameDiagnostics } from './services/diagnostics/gameDiagnostics'
 import LiveOpsController from './components/LiveOpsController/LiveOpsController'
 import VipEntitlementSync from './components/VipEntitlementSync/VipEntitlementSync'
+import RealityModePreviewProvider from './vip/RealityModePreviewProvider'
+import { PLAYER_ACCOUNT_PATH } from './services/backend/config'
 import CinematicPackController from './components/CinematicPackController/CinematicPackController'
 import DepressionShockController from './components/DepressionShockController/DepressionShockController'
 import WeatherController from './weather/WeatherController'
@@ -176,7 +178,16 @@ export default function App() {
         <VipEntitlementSync />
         <CinematicPackController hash={hash} />
         <AudioGate />
-        <RouterProvider router={router} />
+        <RealityModePreviewProvider
+          path={router.state.location.pathname}
+          onSignIn={(entryFrom) =>
+            void router.navigate(PLAYER_ACCOUNT_PATH, {
+              state: { entryFrom, realityPreview: true },
+            })
+          }
+        >
+          <RouterProvider router={router} />
+        </RealityModePreviewProvider>
       </I18nProvider>
     </Provider>
   )

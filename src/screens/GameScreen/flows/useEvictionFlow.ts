@@ -187,6 +187,7 @@ export function useEvictionFlow({
   const [voteBreakdownPromptIsPostEviction, setVoteBreakdownPromptIsPostEviction] = useState(false)
   const [postEvictionVoteBreakdown, setPostEvictionVoteBreakdown] =
     useState<VoteBreakdownSnapshot | null>(null)
+  const [evictionPresentationSettling, setEvictionPresentationSettling] = useState(false)
   const [postVoteAnnouncement, setPostVoteAnnouncement] = useState<Announcement | null>(null)
   const [aiTiebreakStage, setAiTiebreakStage] = useState<AiTiebreakStage | null>(null)
   const [activeAiTiebreakContext, setActiveAiTiebreakContext] = useState<AiTiebreakContext | null>(
@@ -949,6 +950,7 @@ export function useEvictionFlow({
     dispatch(setEvictionOverlay(null))
     // Capture the phase before dispatch since finalizePendingEviction may change it.
     const isFinal4 = game.phase === 'final4_eviction'
+    if (game.mode !== 'survival') setEvictionPresentationSettling(true)
     dispatch(finalizePendingEviction(evicteeId))
     // Survivor middleware queues the substitute synchronously when the
     // eviction is finalized. Reveal it in the same presentation beat instead
@@ -985,7 +987,7 @@ export function useEvictionFlow({
   }, [dispatch, game, setFinal4Stage])
 
   const handleEvictionPresentationSettled = useCallback(() => {
-    if (!postEvictionPresentationPendingRef.current) return
+    const showBreakdown = postEvictionPresentationPendingRef.current
     postEvictionPresentationPendingRef.current = false
 
     if (postEvictionSettleFrameRef.current != null) {
@@ -997,7 +999,9 @@ export function useEvictionFlow({
     // can occupy the same visual area.
     postEvictionSettleFrameRef.current = window.requestAnimationFrame(() => {
       postEvictionSettleFrameRef.current = null
-      if (!isMountedRef.current || !isPostEvictionConfessionalModeRef.current) return
+      if (!isMountedRef.current) return
+      setEvictionPresentationSettling(false)
+      if (!showBreakdown || !isPostEvictionConfessionalModeRef.current) return
 
       if (autoRevealOwnEvictionVotesRef.current && postEvictionVoteSnapshotRef.current) {
         setPostEvictionVoteBreakdown(postEvictionVoteSnapshotRef.current)
@@ -1039,6 +1043,7 @@ export function useEvictionFlow({
     showAiSecondTieBreakOverlay,
     pendingEvictionPlayer,
     showEvictionSplash,
+    evictionPresentationSettling,
     handleEvictionSplashDone,
     handleEvictionPresentationSettled,
     handlePostVoteAnnouncementDismiss,

@@ -11,7 +11,11 @@ import {
   loadCachedVipEntitlement,
   type StoreEntitlements,
 } from '../vip/vipStorage'
-import { hasEffectiveStoreEntitlement, isEffectiveVipActive } from '../vip/effectiveEntitlements'
+import {
+  hasEffectiveRealityModeAccess,
+  hasEffectiveStoreEntitlement,
+  isEffectiveVipActive,
+} from '../vip/effectiveEntitlements'
 import type { StoreEntitlementKey, StoreProductKey } from '../vip/vipConfig'
 import { classifyPurchaseFailure, type PurchaseFailureReason } from '../vip/purchaseFailureReason'
 
@@ -22,6 +26,7 @@ export interface VipState {
   isActive: boolean
   /** QA-only in-memory override; persistence writes only verified purchase fields. */
   debugUnlocked: boolean
+  realityModePreviewActive?: boolean
   entitlements: StoreEntitlements
   billingAvailable: boolean
   products: Partial<Record<StoreProductKey, StoreProduct>>
@@ -91,6 +96,9 @@ const vipSlice = createSlice({
     setDebugVipUnlocked(state, action: { payload: boolean }) {
       state.debugUnlocked = action.payload
     },
+    setRealityModePreviewActive(state, action: { payload: boolean }) {
+      state.realityModePreviewActive = action.payload
+    },
   },
   extraReducers: (builder) => {
     const applySnapshot = (state: VipState, action: { payload: VipStoreSnapshot }) => {
@@ -150,7 +158,8 @@ export const selectHasSurvivalModeAccess = (state: RootState) =>
 export const selectHasTribunalHouseAccess = (state: RootState) =>
   selectHasEntitlement(state, 'tribunalHouse')
 export const selectHasDramaModeAccess = (state: RootState) =>
-  selectHasEntitlement(state, 'dramaMode')
+  hasEffectiveRealityModeAccess(state.vip)
+export const selectOwnsDramaMode = (state: RootState) => selectHasEntitlement(state, 'dramaMode')
 export const selectHasCupidArrowAccess = (state: RootState) =>
   selectHasEntitlement(state, 'cupidArrow')
 export const selectHasVoxPopuliAccess = (state: RootState) =>
@@ -161,6 +170,6 @@ export const selectHasNoAdsAccess = (state: RootState) => selectHasEntitlement(s
 
 export const EMPTY_STORE_ENTITLEMENTS = createEmptyStoreEntitlements()
 
-export const { setDebugVipUnlocked } = vipSlice.actions
+export const { setDebugVipUnlocked, setRealityModePreviewActive } = vipSlice.actions
 
 export default vipSlice.reducer

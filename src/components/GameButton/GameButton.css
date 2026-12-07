@@ -155,6 +155,17 @@
   line-height: 1;
 }
 
+.btn-text {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+
+.btn-description {
+  font-size: 0.72em;
+  line-height: 1;
+}
+
 /* Holiday artwork preserves the purple glass surface and adds theme motifs. */
 .btn-holiday-artwork {
   position: absolute;

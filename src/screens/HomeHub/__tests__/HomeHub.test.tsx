@@ -152,16 +152,21 @@ vi.mock('../../../components/HousematesBioCinematic/HousematesBioCinematic', () 
 vi.mock('../../../components/GameButton/GameButton', () => ({
   default: ({
     label,
+    description,
+    ariaLabel,
     icon,
     variant,
     onClick,
   }: {
     label: string
+    description?: string
+    ariaLabel?: string
     icon?: React.ReactNode
     variant: string
     onClick: () => void
   }) => (
     <button
+      aria-label={ariaLabel}
       className={`game-btn--${variant}`}
       data-has-icon={Boolean(icon)}
       onClick={onClick}
@@ -169,6 +174,7 @@ vi.mock('../../../components/GameButton/GameButton', () => ({
     >
       {icon}
       {label}
+      {description && <span>{description}</span>}
     </button>
   ),
 }))
@@ -616,7 +622,9 @@ describe('HomeHub', () => {
     fireEvent.click(screen.getByTestId('kolequant-splash'))
     await waitForMenuReady()
     fireEvent.click(screen.getByRole('button', { name: 'Play' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Classic' }))
+    const classic = screen.getByRole('button', { name: 'Classic' })
+    expect(classic).toHaveTextContent('Full season · Free')
+    fireEvent.click(classic)
     expect(mockDispatch).toHaveBeenCalledWith({
       type: 'profiles/enterGuestMode',
       payload: undefined,

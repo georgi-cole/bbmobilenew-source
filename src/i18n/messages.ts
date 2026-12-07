@@ -1,6 +1,17 @@
 import type { AppLanguage } from './languages'
 
 export const EN_US_MESSAGES = {
+  'classic.fullSeasonFree': 'Full season · Free',
+  'realityPreview.button': 'Reality Mode preview',
+  'realityPreview.title': 'Try Reality Mode',
+  'realityPreview.terms': 'Play your next season in Reality Mode, free for {days} days.',
+  'realityPreview.signInTerms': 'Sign in to start.',
+  'realityPreview.active': 'Reality Mode preview active',
+  'realityPreview.expires': 'Your preview ends {date}.',
+  'realityPreview.continue': 'Continue',
+  'realityPreview.claim': 'Start free preview',
+  'realityPreview.signIn': 'Sign in to claim',
+  'realityPreview.retry': 'The preview could not start. Please try again.',
   'settings.weekends': 'Weekends',
   'settings.weekendsDescription':
     'Take a weekend break with the Hub after Days 5, 10 and 15. Turn off to keep playing straight through.',
@@ -180,6 +191,18 @@ const EN_GB_MESSAGES = {
 } satisfies PartialMessageCatalog
 
 const FR_FR_MESSAGES = {
+  'classic.fullSeasonFree': 'Saison complète · Gratuite',
+  'realityPreview.button': 'Essai du mode Réalité',
+  'realityPreview.title': 'Essayer le mode Réalité',
+  'realityPreview.terms':
+    'Jouez votre prochaine saison en mode Réalité, gratuitement pendant {days} jours.',
+  'realityPreview.signInTerms': 'Connectez-vous pour commencer.',
+  'realityPreview.active': 'Essai du mode Réalité actif',
+  'realityPreview.expires': 'Votre essai se termine le {date}.',
+  'realityPreview.continue': 'Continuer',
+  'realityPreview.claim': 'Démarrer l’essai gratuit',
+  'realityPreview.signIn': 'Se connecter',
+  'realityPreview.retry': 'Impossible de démarrer l’essai. Réessayez.',
   'chainOfGreed.round': 'Manche {round}',
   'chainOfGreed.roundIntro.title': 'Construisez la chaîne.',
   'chainOfGreed.roundIntro.warning': 'Mettez en banque avant qu’elle ne se brise.',
@@ -352,6 +375,18 @@ const FR_FR_MESSAGES = {
 } satisfies MessageCatalog
 
 const IT_IT_MESSAGES = {
+  'classic.fullSeasonFree': 'Stagione completa · Gratis',
+  'realityPreview.button': 'Prova della modalità Reality',
+  'realityPreview.title': 'Prova la modalità Reality',
+  'realityPreview.terms':
+    'Gioca la prossima stagione in modalità Reality, gratis per {days} giorni.',
+  'realityPreview.signInTerms': 'Accedi per iniziare.',
+  'realityPreview.active': 'Prova della modalità Reality attiva',
+  'realityPreview.expires': 'La prova termina il {date}.',
+  'realityPreview.continue': 'Continua',
+  'realityPreview.claim': 'Inizia la prova gratuita',
+  'realityPreview.signIn': 'Accedi per attivare',
+  'realityPreview.retry': 'La prova non è partita. Riprova.',
   'chainOfGreed.round': 'Round {round}',
   'chainOfGreed.roundIntro.title': 'Costruisci la catena.',
   'chainOfGreed.roundIntro.warning': 'Metti in banca prima che si spezzi.',
@@ -524,6 +559,17 @@ const IT_IT_MESSAGES = {
 } satisfies MessageCatalog
 
 const ES_ES_MESSAGES = {
+  'classic.fullSeasonFree': 'Temporada completa · Gratis',
+  'realityPreview.button': 'Prueba del modo Reality',
+  'realityPreview.title': 'Prueba el modo Reality',
+  'realityPreview.terms': 'Juega tu próxima temporada en modo Reality, gratis durante {days} días.',
+  'realityPreview.signInTerms': 'Inicia sesión para empezar.',
+  'realityPreview.active': 'Prueba del modo Reality activa',
+  'realityPreview.expires': 'La prueba termina el {date}.',
+  'realityPreview.continue': 'Continuar',
+  'realityPreview.claim': 'Iniciar prueba gratis',
+  'realityPreview.signIn': 'Iniciar sesión',
+  'realityPreview.retry': 'La prueba no pudo iniciarse. Inténtalo de nuevo.',
   'chainOfGreed.round': 'Ronda {round}',
   'chainOfGreed.roundIntro.title': 'Construye la cadena.',
   'chainOfGreed.roundIntro.warning': 'Guarda los puntos antes de que se rompa.',
@@ -695,6 +741,18 @@ const ES_ES_MESSAGES = {
 } satisfies MessageCatalog
 
 const PT_PT_MESSAGES = {
+  'classic.fullSeasonFree': 'Temporada completa · Grátis',
+  'realityPreview.button': 'Teste do modo Reality',
+  'realityPreview.title': 'Experimenta o modo Reality',
+  'realityPreview.terms':
+    'Joga a tua próxima temporada no modo Reality, grátis durante {days} dias.',
+  'realityPreview.signInTerms': 'Inicia sessão para começar.',
+  'realityPreview.active': 'Teste do modo Reality ativo',
+  'realityPreview.expires': 'O teste termina em {date}.',
+  'realityPreview.continue': 'Continuar',
+  'realityPreview.claim': 'Iniciar teste grátis',
+  'realityPreview.signIn': 'Iniciar sessão',
+  'realityPreview.retry': 'Não foi possível iniciar o teste. Tenta novamente.',
   'chainOfGreed.round': 'Ronda {round}',
   'chainOfGreed.roundIntro.title': 'Constrói a cadeia.',
   'chainOfGreed.roundIntro.warning': 'Guarda os pontos antes que se quebre.',
@@ -866,6 +924,18 @@ const PT_PT_MESSAGES = {
 } satisfies MessageCatalog
 
 const DE_DE_MESSAGES = {
+  'classic.fullSeasonFree': 'Ganze Staffel · Kostenlos',
+  'realityPreview.button': 'Reality-Modus testen',
+  'realityPreview.title': 'Teste den Reality-Modus',
+  'realityPreview.terms':
+    'Spiele deine nächste Staffel {days} Tage lang kostenlos im Reality-Modus.',
+  'realityPreview.signInTerms': 'Melde dich an, um zu starten.',
+  'realityPreview.active': 'Test des Reality-Modus aktiv',
+  'realityPreview.expires': 'Dein Test endet am {date}.',
+  'realityPreview.continue': 'Weiter',
+  'realityPreview.claim': 'Kostenlosen Test starten',
+  'realityPreview.signIn': 'Anmelden',
+  'realityPreview.retry': 'Der Test konnte nicht starten. Versuche es erneut.',
   'chainOfGreed.round': 'Runde {round}',
   'chainOfGreed.roundIntro.title': 'Baue die Kette auf.',
   'chainOfGreed.roundIntro.warning': 'Sichere die Punkte, bevor sie reißt.',
@@ -1037,6 +1107,17 @@ const DE_DE_MESSAGES = {
 } satisfies MessageCatalog
 
 const ZH_CN_MESSAGES = {
+  'classic.fullSeasonFree': '完整赛季 · 免费',
+  'realityPreview.button': '真人秀模式试用',
+  'realityPreview.title': '试用真人秀模式',
+  'realityPreview.terms': '下一季可免费体验真人秀模式 {days} 天。',
+  'realityPreview.signInTerms': '登录后即可开始。',
+  'realityPreview.active': '真人秀模式试用中',
+  'realityPreview.expires': '试用将于 {date} 结束。',
+  'realityPreview.continue': '继续',
+  'realityPreview.claim': '开始免费试用',
+  'realityPreview.signIn': '登录领取',
+  'realityPreview.retry': '未能开始试用，请重试。',
   'chainOfGreed.round': '第 {round} 轮',
   'chainOfGreed.roundIntro.title': '建立连胜链。',
   'chainOfGreed.roundIntro.warning': '在连胜链中断前锁定积分。',
@@ -1194,6 +1275,17 @@ const ZH_CN_MESSAGES = {
 } satisfies MessageCatalog
 
 const BG_BG_MESSAGES = {
+  'classic.fullSeasonFree': 'Пълен сезон · Безплатно',
+  'realityPreview.button': 'Пробен достъп до Риалити режим',
+  'realityPreview.title': 'Пробвай Риалити режим',
+  'realityPreview.terms': 'Играй следващия си сезон в Риалити режим, безплатно за {days} дни.',
+  'realityPreview.signInTerms': 'Влез, за да започнеш.',
+  'realityPreview.active': 'Пробният достъп до Риалити режим е активен',
+  'realityPreview.expires': 'Пробният достъп изтича на {date}.',
+  'realityPreview.continue': 'Продължи',
+  'realityPreview.claim': 'Започни безплатната проба',
+  'realityPreview.signIn': 'Влез, за да активираш',
+  'realityPreview.retry': 'Пробният достъп не можа да се активира. Опитай отново.',
   'chainOfGreed.round': 'Рунд {round}',
   'chainOfGreed.roundIntro.title': 'Изгради веригата.',
   'chainOfGreed.roundIntro.warning': 'Прибери точките, преди да се прекъсне.',
@@ -1363,6 +1455,18 @@ const BG_BG_MESSAGES = {
 } satisfies MessageCatalog
 
 const RU_RU_MESSAGES = {
+  'classic.fullSeasonFree': 'Полный сезон · Бесплатно',
+  'realityPreview.button': 'Пробный доступ к режиму «Реалити»',
+  'realityPreview.title': 'Попробуйте режим «Реалити»',
+  'realityPreview.terms':
+    'Сыграйте следующий сезон в режиме «Реалити» бесплатно в течение {days} дней.',
+  'realityPreview.signInTerms': 'Войдите, чтобы начать.',
+  'realityPreview.active': 'Пробный доступ к режиму «Реалити» активен',
+  'realityPreview.expires': 'Пробный доступ заканчивается {date}.',
+  'realityPreview.continue': 'Продолжить',
+  'realityPreview.claim': 'Начать бесплатный период',
+  'realityPreview.signIn': 'Войти в аккаунт',
+  'realityPreview.retry': 'Не удалось начать пробный период. Попробуйте снова.',
   'chainOfGreed.round': 'Раунд {round}',
   'chainOfGreed.roundIntro.title': 'Постройте цепочку.',
   'chainOfGreed.roundIntro.warning': 'Зафиксируйте очки, пока цепочка не оборвалась.',
@@ -1533,6 +1637,18 @@ const RU_RU_MESSAGES = {
 } satisfies MessageCatalog
 
 const UK_UA_MESSAGES = {
+  'classic.fullSeasonFree': 'Повний сезон · Безкоштовно',
+  'realityPreview.button': 'Пробний доступ до режиму «Реаліті»',
+  'realityPreview.title': 'Спробуйте режим «Реаліті»',
+  'realityPreview.terms':
+    'Зіграйте наступний сезон у режимі «Реаліті» безкоштовно протягом {days} днів.',
+  'realityPreview.signInTerms': 'Увійдіть, щоб почати.',
+  'realityPreview.active': 'Пробний режим «Реаліті» активний',
+  'realityPreview.expires': 'Пробний доступ закінчується {date}.',
+  'realityPreview.continue': 'Продовжити',
+  'realityPreview.claim': 'Почати безкоштовний період',
+  'realityPreview.signIn': 'Увійти',
+  'realityPreview.retry': 'Не вдалося почати пробний період. Спробуйте ще раз.',
   'chainOfGreed.round': 'Раунд {round}',
   'chainOfGreed.roundIntro.title': 'Побудуйте ланцюжок.',
   'chainOfGreed.roundIntro.warning': 'Зафіксуйте очки, доки ланцюжок не обірвався.',
@@ -1704,6 +1820,17 @@ const UK_UA_MESSAGES = {
 } satisfies MessageCatalog
 
 const TR_TR_MESSAGES = {
+  'classic.fullSeasonFree': 'Tam sezon · Ücretsiz',
+  'realityPreview.button': 'Reality Modu denemesi',
+  'realityPreview.title': 'Reality Modunu dene',
+  'realityPreview.terms': 'Bir sonraki sezonunu {days} gün boyunca ücretsiz Reality Modunda oyna.',
+  'realityPreview.signInTerms': 'Başlamak için oturum aç.',
+  'realityPreview.active': 'Reality Modu denemesi etkin',
+  'realityPreview.expires': 'Denemenin bitiş tarihi {date}.',
+  'realityPreview.continue': 'Devam et',
+  'realityPreview.claim': 'Ücretsiz denemeyi başlat',
+  'realityPreview.signIn': 'Oturum aç',
+  'realityPreview.retry': 'Deneme başlatılamadı. Lütfen tekrar dene.',
   'chainOfGreed.round': 'Tur {round}',
   'chainOfGreed.roundIntro.title': 'Zinciri oluştur.',
   'chainOfGreed.roundIntro.warning': 'Zincir kırılmadan puanları bankaya al.',
