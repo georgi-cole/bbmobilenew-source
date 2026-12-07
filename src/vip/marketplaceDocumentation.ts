@@ -7,7 +7,7 @@ import {
   VIP_UPGRADE_TIERS,
 } from './vipUpgrade'
 import { PREMIUM_GAME_UPGRADES } from './paidGameCatalog'
-import { STORE_PRODUCT_CATALOG, SURVIVAL_RUN_PRODUCT } from './vipConfig'
+import { REALITY_MODE_PREVIEW, STORE_PRODUCT_CATALOG, SURVIVAL_RUN_PRODUCT } from './vipConfig'
 
 /** Deterministic marketplace reference generated from the runtime catalogs. */
 export function renderMarketplaceDocumentation(): string {
@@ -47,6 +47,13 @@ export function renderMarketplaceDocumentation(): string {
   }
 
   lines.push(
+    '## Free Reality Mode preview',
+    '',
+    `- Duration: ${REALITY_MODE_PREVIEW.days} days from claim, once per player account.`,
+    `- iOS: \`${REALITY_MODE_PREVIEW.appleProductId}\`, a zero-price, non-consumable 3-day Trial. Android: free in-game claim.`,
+    '- Availability: when enabled, after a player completes an eviction ceremony in a regular season.',
+    '- Includes Reality Mode for the trial period. When it ends, the current season continues in Standard unless the player owns Reality Mode.',
+    '',
     '## Consumable products',
     '',
     `### ${SURVIVAL_RUN_PRODUCT.title}`,

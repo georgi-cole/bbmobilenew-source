@@ -5,6 +5,7 @@ export interface VipEntitlementStateLike {
   isActive?: boolean
   debugUnlocked?: boolean
   entitlements?: Partial<Record<StoreEntitlementKey, boolean>>
+  realityModePreviewActive?: boolean
 }
 
 /**
@@ -31,4 +32,8 @@ export function hasEffectiveStoreEntitlement(
   return (
     isEffectiveVipActive(vip, temporaryUnlocksEnabled) || vip?.entitlements?.[entitlement] === true
   )
+}
+
+export function hasEffectiveRealityModeAccess(vip: VipEntitlementStateLike | undefined): boolean {
+  return vip?.realityModePreviewActive === true || hasEffectiveStoreEntitlement(vip, 'dramaMode')
 }

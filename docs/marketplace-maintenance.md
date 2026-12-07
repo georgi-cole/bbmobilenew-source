@@ -811,3 +811,9 @@ store listings or change configured prices.
   callback is an optional analytics observer; ad frequency, placement, audience
   eligibility, rewards, native billing, product benefits, prices and entitlements
   remain unchanged. The existing marketplace offers and catalog apply.
+
+- 2026-12-07: Reviewed the one-time Reality Mode preview. Its separate 72-hour
+  access is available after a regular-season eviction, starts on claim, and
+  expires back to Standard in the same save. The free iOS trial is a separate
+  non-consumable and the Android claim has no checkout. Neither contributes to
+  VIP upgrade credit. Classic’s Play button identifies it as a free full season.

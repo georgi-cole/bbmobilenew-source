@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { useLocation, useNavigate } from 'react-router'
 import StoreProductIcon from '../../components/StoreProductModal/StoreProductIcon'
 import StoreProductModal from '../../components/StoreProductModal/StoreProductModal'
 import GameBackButton from '../../components/ui/GameBackButton/GameBackButton'
+import GameButton from '../../components/GameButton/GameButton'
+import { useTranslate } from '../../i18n'
 import SurvivalRunsProduct from './SurvivalRunsProduct'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import {
@@ -44,6 +46,7 @@ import {
 import { resolveVipUpgradeOffer } from '../../vip/vipUpgrade'
 import { trackProductEvent } from '../../services/liveOps/productTelemetry'
 import { classifyPurchaseFailure } from '../../vip/purchaseFailureReason'
+import { RealityModePreviewContext } from '../../vip/realityModePreviewContext'
 import './Store.css'
 import './StoreProductList.css'
 
@@ -80,6 +83,8 @@ const VIP_BENEFIT_HIGHLIGHTS: Record<string, string> = {
 }
 
 export default function Store() {
+  const t = useTranslate()
+  const realityPreview = useContext(RealityModePreviewContext)
   const navigate = useNavigate()
   const location = useLocation()
   const dispatch = useAppDispatch()
@@ -330,6 +335,14 @@ export default function Store() {
           onClick={goBack}
         />
       </header>
+
+      {realityPreview && (realityPreview.canClaim || realityPreview.expiresAt !== null) && (
+        <GameButton
+          label={t('realityPreview.button')}
+          variant="secondary_wide"
+          onClick={realityPreview.open}
+        />
+      )}
 
       <nav className="vip-store__shelf-nav" aria-label="Store categories">
         {STORE_SHELVES.map((shelf) => (

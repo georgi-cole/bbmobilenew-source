@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -60,6 +61,8 @@ import KolequantSplash from '../../components/KolequantSplash/KolequantSplash'
 import RouteLoadingScreen from '../../components/RouteLoadingScreen/RouteLoadingScreen'
 import AssetPreloaderOverlay from '../../components/AssetPreloaderOverlay/AssetPreloaderOverlay'
 import ConfirmExitModal from '../../components/ConfirmExitModal/ConfirmExitModal'
+import { useTranslate } from '../../i18n'
+import { RealityModePreviewContext } from '../../vip/realityModePreviewContext'
 import SurvivorRulesModal from '../../components/ConfirmExitModal/SurvivorRulesModal'
 import { SoundManager } from '../../services/sound/SoundManager'
 import { beginGameplayAudioExit } from '../../services/sound/audioRouteOwnership'
@@ -159,6 +162,7 @@ interface HomeHubBackgroundState {
 interface HubMenuButton {
   key: string
   label: string
+  description?: string
   icon: ReactNode
   badge?: ReactNode
   className?: string
@@ -213,17 +217,21 @@ function HomeHubAssetLayer({
         {menuVisible && (
           <nav className="home-hub__buttons" aria-label={submenu?.label ?? 'Main menu'}>
             {submenu ? (
-              submenu.buttons.map(({ key, label, icon, badge, className, variant, onClick }) => (
-                <GameButton
-                  key={key}
-                  label={label}
-                  icon={icon}
-                  badge={badge}
-                  className={className}
-                  variant={variant}
-                  onClick={onClick}
-                />
-              ))
+              submenu.buttons.map(
+                ({ key, label, description, icon, badge, className, variant, onClick }) => (
+                  <GameButton
+                    key={key}
+                    label={label}
+                    ariaLabel={description ? label : undefined}
+                    description={description}
+                    icon={icon}
+                    badge={badge}
+                    className={className}
+                    variant={variant}
+                    onClick={onClick}
+                  />
+                )
+              )
             ) : (
               <>
                 {HUB_BUTTONS.map(({ to, label, icon, variant }) => (
@@ -269,6 +277,8 @@ function HomeHubAssetLayer({
 }
 
 export default function HomeHub() {
+  const t = useTranslate()
+  const realityPreview = useContext(RealityModePreviewContext)
   const location = useLocation()
   const routeState = location.state as {
     autoStartGame?: boolean
@@ -800,6 +810,7 @@ export default function HomeHub() {
       {
         key: 'classic',
         label: 'Classic',
+        description: t('classic.fullSeasonFree'),
         icon: <HomeHubButtonIcon name="campaign" />,
         variant: 'secondary_wide',
         onClick: () => startSeasonRun('classic'),
@@ -836,6 +847,15 @@ export default function HomeHub() {
     }
   }
 
+  if (realityPreview && (realityPreview.canClaim || realityPreview.expiresAt !== null)) {
+    playSelectionButtons.push({
+      key: 'reality-preview',
+      label: t('realityPreview.button'),
+      icon: <HomeHubButtonIcon name="market" />,
+      variant: 'secondary_wide',
+      onClick: realityPreview.open,
+    })
+  }
   playSelectionButtons.push(
     {
       key: 'survival',

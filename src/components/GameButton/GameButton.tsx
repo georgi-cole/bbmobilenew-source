@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useState } from 'react'
+import { type CSSProperties, type ReactNode, useId, useState } from 'react'
 import type { HolidayThemeKey } from '../../utils/skinAssets'
 import HolidayButtonArtwork from './HolidayButtonArtwork'
 import './GameButton.css'
@@ -14,6 +14,7 @@ type GameButtonState = 'normal' | 'hover' | 'pressed' | 'disabled'
 interface GameButtonProps {
   label: string
   ariaLabel?: string
+  description?: string
   icon?: ReactNode
   badge?: ReactNode
   variant: GameButtonVariant
@@ -32,6 +33,7 @@ function resolveAsset(variant: GameButtonVariant, state: GameButtonState): strin
 export default function GameButton({
   label,
   ariaLabel,
+  description,
   icon,
   badge,
   variant,
@@ -42,6 +44,7 @@ export default function GameButton({
 }: GameButtonProps) {
   const [isHovered, setIsHovered] = useState(false)
   const [isPressed, setIsPressed] = useState(false)
+  const descriptionId = useId()
 
   // Temporarily keep Surprise Me out of the UI without changing season-selection logic.
   if (label === 'Surprise Me') return null
@@ -64,6 +67,7 @@ export default function GameButton({
   return (
     <button
       aria-label={ariaLabel}
+      aria-describedby={description ? descriptionId : undefined}
       className={`game-btn game-btn--${variant}${holidayTheme ? ' game-btn--holiday' : ''}${holidayClassName}${disabled ? ' game-btn--disabled' : ''}${badge ? ' game-btn--has-badge' : ''}${!disabled && isPressed ? ' game-btn--pressed' : ''}${className ? ` ${className}` : ''}`}
       style={{ '--button-mask': `url("${maskSrc}")` } as CSSProperties}
       type="button"
@@ -105,7 +109,16 @@ export default function GameButton({
             {icon}
           </span>
         )}
-        <span className="btn-label">{label}</span>
+        {description ? (
+          <span className="btn-text">
+            <span className="btn-label">{label}</span>
+            <span className="btn-description" id={descriptionId}>
+              {description}
+            </span>
+          </span>
+        ) : (
+          <span className="btn-label">{label}</span>
+        )}
       </div>
       {showHolidayArtwork && holidayTheme && <HolidayButtonArtwork theme={holidayTheme} />}
       {badge && (

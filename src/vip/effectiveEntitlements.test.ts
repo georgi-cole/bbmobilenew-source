@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  hasEffectiveRealityModeAccess,
   hasEffectiveStoreEntitlement,
   isEffectiveVipActive,
   type VipEntitlementStateLike,
@@ -52,5 +53,16 @@ describe('effective entitlements', () => {
     expect(isEffectiveVipActive(qaVip, false)).toBe(true)
     expect(hasEffectiveStoreEntitlement(qaVip, 'dramaMode', false)).toBe(true)
     expect(hasEffectiveStoreEntitlement(qaVip, 'premiumChallenges', false)).toBe(true)
+  })
+
+  it('grants preview access to Reality Mode without adding permanent ownership or VIP', () => {
+    const preview = { ...EMPTY_VIP, realityModePreviewActive: true }
+    expect(hasEffectiveRealityModeAccess(preview)).toBe(true)
+    expect(isEffectiveVipActive(preview, false)).toBe(false)
+    expect(hasEffectiveStoreEntitlement(preview, 'dramaMode', false)).toBe(false)
+    expect(hasEffectiveStoreEntitlement(preview, 'premiumChallenges', false)).toBe(false)
+    expect(hasEffectiveRealityModeAccess({ ...preview, realityModePreviewActive: false })).toBe(
+      false
+    )
   })
 })

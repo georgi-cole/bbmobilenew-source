@@ -4,7 +4,7 @@ import { setGameUX, setSim } from '../../store/settingsSlice'
 import { refreshSurvivalRuns } from '../../vip/survivalRunPurchaseService'
 import {
   initializeVip,
-  selectHasDramaModeAccess,
+  selectOwnsDramaMode,
   selectHasPublicModeAccess,
   selectHasTribunalHouseAccess,
   selectVip,
@@ -31,7 +31,7 @@ function markRealityModeDefaultApplied(): void {
 export default function VipEntitlementSync() {
   const dispatch = useAppDispatch()
   const storeState = useAppSelector(selectVip)
-  const hasDramaMode = useAppSelector(selectHasDramaModeAccess)
+  const hasDramaMode = useAppSelector(selectOwnsDramaMode)
   const hasPublicMode = useAppSelector(selectHasPublicModeAccess)
   const hasTribunalHouse = useAppSelector(selectHasTribunalHouseAccess)
   const dramaMode = useAppSelector((state) => state.settings.gameUX.dramaMode)

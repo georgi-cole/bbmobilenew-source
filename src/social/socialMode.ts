@@ -1,6 +1,9 @@
 import type { IncomingInteraction } from './types'
 import type { SocialMode } from './socialRuntimeConfig'
-import { hasEffectiveStoreEntitlement } from '../vip/effectiveEntitlements'
+import {
+  hasEffectiveRealityModeAccess,
+  type VipEntitlementStateLike,
+} from '../vip/effectiveEntitlements'
 
 interface SocialModeState {
   game?: {
@@ -12,12 +15,7 @@ interface SocialModeState {
       dramaModeAdminOverride?: boolean
     }
   }
-  vip?: {
-    isActive?: boolean
-    entitlements?: {
-      dramaMode?: boolean
-    }
-  }
+  vip?: VipEntitlementStateLike
 }
 
 /**
@@ -38,7 +36,7 @@ export function getEffectiveSocialMode(state: SocialModeState): SocialMode {
     return selected ? 'drama' : 'normal'
   }
 
-  if (!hasEffectiveStoreEntitlement(state.vip, 'dramaMode')) return 'normal'
+  if (!hasEffectiveRealityModeAccess(state.vip)) return 'normal'
 
   // The current toggle is authoritative for presentation and future interactions.
   // A purchase enables the toggle immediately; turning it off must also take effect immediately.
