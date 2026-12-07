@@ -60,8 +60,9 @@ handler. Deploy with `--no-verify-jwt` so signed-out players can see the offer.
   after the free product is available. Set `REALITY_PREVIEW_APPLE_SANDBOX=true`
   only on the QA backend for StoreKit sandbox and TestFlight testing.
 - Test a housemate’s eviction, then the signed-out adult player’s own eviction.
-  Check that the offer appears after the player’s vote recap. Sign in, return to
-  the game, claim the preview and start a new season. Check the original expiry after
+  Check that the offer appears after the player's vote recap. Accept and sign in.
+  Verify that the player returns to the game with Reality Mode enabled, then
+  start a new season. Check the original expiry after
   reinstallation and across devices, including a claim restored after a dropped
   network connection. Check that purchased Reality Mode stays active after the
   preview expires. The app needs a connection to verify preview access after a

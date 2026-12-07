@@ -23,6 +23,11 @@ import {
   type RealityPreviewClaim,
 } from './realityModePreview'
 import { RealityModePreviewContext } from './realityModePreviewContext'
+import {
+  readRealityPreviewSignIn,
+  saveRealityPreviewSignIn,
+  type RealityPreviewReturnPath,
+} from './realityPreviewSignIn'
 import { REALITY_MODE_PREVIEW } from './vipConfig'
 
 const eligibilityKey = 'bbmobilenew:reality-preview-eligibility:v2'
@@ -48,10 +53,12 @@ function persistEligibility(value: Eligibility) {
 
 export default function RealityModePreviewProvider({
   children,
+  path,
   onSignIn,
 }: {
   children: ReactNode
-  onSignIn: () => void
+  path: string
+  onSignIn: (returnTo: RealityPreviewReturnPath) => void
 }) {
   const dispatch = useAppDispatch()
   const { t, formatDate } = useI18n()
@@ -75,7 +82,7 @@ export default function RealityModePreviewProvider({
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [resumeAfterSignIn, setResumeAfterSignIn] = useState(false)
+  const [signInReturnTo, setSignInReturnTo] = useState(readRealityPreviewSignIn)
   const requestInFlight = useRef(false)
   const accountIdRef = useRef<string | undefined>(undefined)
   const previewWasActive = useRef(false)
@@ -184,7 +191,6 @@ export default function RealityModePreviewProvider({
   }, [availableClaim, dispatch, ownsRealityMode, supported])
 
   const showOffer = useCallback(() => {
-    setResumeAfterSignIn(false)
     setFailed(false)
     setOpen(true)
     if (eligibility === 'earned') {
@@ -193,14 +199,13 @@ export default function RealityModePreviewProvider({
     }
   }, [eligibility])
 
-  async function claim() {
-    if (!accountId) {
-      setResumeAfterSignIn(completedEviction)
-      setOpen(false)
-      onSignIn()
-      return
-    }
-    if (requestInFlight.current || !canClaim) return
+  const cancelSignIn = useCallback(() => {
+    saveRealityPreviewSignIn(null)
+    setSignInReturnTo(null)
+  }, [])
+
+  const claim = useCallback(async () => {
+    if (!accountId || requestInFlight.current || !canClaim) return
     requestInFlight.current = true
     setFailed(false)
     setBusy(true)
@@ -220,6 +225,39 @@ export default function RealityModePreviewProvider({
       requestInFlight.current = false
       setBusy(false)
     }
+  }, [accountId, canClaim, dispatch])
+
+  useEffect(() => {
+    if (!accountId || !signInReturnTo) return
+    if (path !== signInReturnTo && !(signInReturnTo === '/game' && path === '/')) return
+    if (canClaim) {
+      cancelSignIn()
+      setOpen(true)
+      void claim()
+    } else if (availableClaim || ownsRealityMode) {
+      cancelSignIn()
+    }
+  }, [
+    accountId,
+    availableClaim,
+    canClaim,
+    cancelSignIn,
+    claim,
+    ownsRealityMode,
+    path,
+    signInReturnTo,
+  ])
+
+  function acceptOffer() {
+    if (accountId) {
+      void claim()
+      return
+    }
+    const returnTo = path === '/game' || path === '/store' ? path : '/'
+    saveRealityPreviewSignIn(returnTo)
+    setSignInReturnTo(returnTo)
+    setOpen(false)
+    onSignIn(returnTo)
   }
 
   const expiresAt =
@@ -236,11 +274,17 @@ export default function RealityModePreviewProvider({
   })
   const offerDescription = account ? terms : `${terms} ${t('realityPreview.signInTerms')}`
   const isOpen = open && (canClaim || expiresAt !== null || busy)
-  const shouldOfferAfterEviction =
-    canClaim && completedEviction && (eligibility === 'earned' || (resumeAfterSignIn && !!account))
+  const shouldOfferAfterEviction = canClaim && completedEviction && eligibility === 'earned'
   return (
     <RealityModePreviewContext.Provider
-      value={{ canClaim, expiresAt, open: showOffer, isOpen, shouldOfferAfterEviction }}
+      value={{
+        canClaim,
+        expiresAt,
+        open: showOffer,
+        isOpen,
+        shouldOfferAfterEviction,
+        cancelSignIn,
+      }}
     >
       {children}
       <ConfirmExitModal
@@ -261,7 +305,7 @@ export default function RealityModePreviewProvider({
         cancelLabel={t('realityPreview.continue')}
         showCancel={expiresAt === null}
         busy={busy}
-        onConfirm={expiresAt === null ? () => void claim() : () => setOpen(false)}
+        onConfirm={expiresAt === null ? acceptOffer : () => setOpen(false)}
         onCancel={() => setOpen(false)}
       />
     </RealityModePreviewContext.Provider>

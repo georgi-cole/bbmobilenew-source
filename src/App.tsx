@@ -179,10 +179,10 @@ export default function App() {
         <CinematicPackController hash={hash} />
         <AudioGate />
         <RealityModePreviewProvider
-          onSignIn={() =>
+          path={router.state.location.pathname}
+          onSignIn={(entryFrom) =>
             void router.navigate(PLAYER_ACCOUNT_PATH, {
-              state:
-                router.state.location.pathname === '/game' ? { entryFrom: '/game' } : undefined,
+              state: { entryFrom, realityPreview: true },
             })
           }
         >

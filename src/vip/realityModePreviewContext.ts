@@ -6,4 +6,5 @@ export const RealityModePreviewContext = createContext<{
   isOpen: boolean
   expiresAt: number | null
   open: () => void
+  cancelSignIn: () => void
 } | null>(null)

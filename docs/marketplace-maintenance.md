@@ -818,3 +818,7 @@ store listings or change configured prices.
   back to Standard in the same save. The free iOS trial is a separate
   non-consumable and the Android claim has no checkout. Neither contributes to
   VIP upgrade credit. Classic’s Play button identifies it as a free full season.
+
+- 2026-12-07: Reviewed the shorter Reality Mode offer and its sign-in flow.
+  Signing in from the offer starts the preview and enables Reality Mode for
+  the player. The existing duration, availability and purchase terms apply.

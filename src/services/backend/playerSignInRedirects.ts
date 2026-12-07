@@ -1,10 +1,17 @@
 import { Capacitor } from '@capacitor/core'
 import { finishPlayerOAuth } from './playerSignIn'
+import {
+  readRealityPreviewSignIn,
+  type RealityPreviewReturnPath,
+} from '../../vip/realityPreviewSignIn'
 
-export async function registerPlayerSignInRedirects(onReturn: (error?: string) => void) {
+export async function registerPlayerSignInRedirects(
+  onReturn: (error?: string, previewReturnTo?: RealityPreviewReturnPath) => void
+) {
   const native = Capacitor.isNativePlatform()
 
   async function handleRedirect(url: string) {
+    const previewReturnTo = readRealityPreviewSignIn()
     let error: string | undefined
     try {
       if (!(await finishPlayerOAuth(url))) return
@@ -16,7 +23,8 @@ export async function registerPlayerSignInRedirects(onReturn: (error?: string) =
         .then(({ Browser }) => Browser.close())
         .catch(() => undefined)
     }
-    onReturn(error)
+    if (previewReturnTo) onReturn(error, previewReturnTo)
+    else onReturn(error)
   }
 
   if (!native) {

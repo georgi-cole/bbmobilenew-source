@@ -7,6 +7,13 @@ import settingsReducer from '../store/settingsSlice'
 import vipReducer, { loadVipState } from '../store/vipSlice'
 import RealityModePreviewProvider from './RealityModePreviewProvider'
 import { RealityModePreviewContext } from './realityModePreviewContext'
+import { saveRealityPreviewSignIn } from './realityPreviewSignIn'
+
+const auth = vi.hoisted(() => ({
+  account: { id: 'preview-claimant', email: 'player@example.test' },
+  guest: false,
+  listener: null as ((account: { id: string; email: string } | null) => void) | null,
+}))
 import { claimRealityPreview, readRealityPreviewClaim } from './realityModePreview'
 
 vi.mock('../safety/playerSafety', async (importOriginal) => ({
@@ -16,8 +23,9 @@ vi.mock('../safety/playerSafety', async (importOriginal) => ({
 }))
 
 vi.mock('../services/backend/playerSignIn', () => ({
-  observePlayerAccount: async (listener: (value: { id: string; email: string }) => void) => {
-    listener({ id: 'preview-claimant', email: 'player@example.test' })
+  observePlayerAccount: async (listener: typeof auth.listener) => {
+    auth.listener = listener
+    listener?.(auth.guest ? null : auth.account)
     return () => undefined
   },
 }))
@@ -33,6 +41,10 @@ vi.mock('./realityModePreview', async (importOriginal) => ({
 afterEach(() => {
   vi.useRealTimers()
   localStorage.clear()
+  saveRealityPreviewSignIn(null)
+  auth.guest = false
+  auth.listener = null
+  vi.clearAllMocks()
 })
 
 function PreviewLink({ ready = false }: { ready?: boolean }) {
@@ -72,14 +84,14 @@ function setupOffer(evictee: string, pending = false) {
     preloadedState: { vip: { ...loadVipState(), status: 'ready' as const } },
   })
   const onSignIn = vi.fn()
-  const element = (ready: boolean) => (
+  const element = (ready: boolean, path = '/game') => (
     <Provider store={store}>
-      <RealityModePreviewProvider onSignIn={onSignIn}>
+      <RealityModePreviewProvider path={path} onSignIn={onSignIn}>
         <PreviewLink ready={ready} />
       </RealityModePreviewProvider>
     </Provider>
   )
-  return { element, game, store }
+  return { element, game, store, onSignIn }
 }
 
 describe('Reality Mode preview offer', () => {
@@ -131,5 +143,31 @@ describe('Reality Mode preview offer', () => {
     expect(store.getState().vip.realityModePreviewActive).toBe(false)
     expect(store.getState().game).toBe(game)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('starts the preview automatically after a guest accepts and returns signed in', async () => {
+    auth.guest = true
+    const { element, store, onSignIn } = setupOffer('you')
+    const { rerender } = render(element(true))
+    await screen.findByText(
+      'Play your next season in Reality Mode, free for 3 days. Sign in to start.'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to claim' }))
+    expect(onSignIn).toHaveBeenCalledWith('/game')
+    rerender(element(false, '/profile/account'))
+
+    vi.mocked(claimRealityPreview).mockImplementationOnce(async () => {
+      const now = Date.now()
+      return readRealityPreviewClaim({
+        expiresAt: new Date(now + 4_000).toISOString(),
+        serverNow: now,
+      })
+    })
+    await act(async () => auth.listener?.(auth.account))
+    expect(claimRealityPreview).not.toHaveBeenCalled()
+    rerender(element(true))
+    await screen.findByText(/Your preview ends/)
+    expect(claimRealityPreview).toHaveBeenCalledExactlyOnceWith(auth.account.id)
+    expect(store.getState().settings.gameUX.dramaMode).toBe(true)
   })
 })
