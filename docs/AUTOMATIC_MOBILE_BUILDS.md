@@ -13,6 +13,10 @@ The existing Apple distribution certificate, provisioning profile and App Store
 Connect API key are used to sign and upload each selected iOS build. The build
 number includes the GitHub run ID and attempt, so retrying a run uses a new number.
 
+The iOS simulator launch check is off by default. Enable `verify_simulator` in
+**Run workflow** when a native startup diagnostic is needed. Source validation,
+the signed native archive and the upload/readiness checks run for every iOS build.
+
 Configure these repository secrets once under **Settings > Secrets and variables >
 Actions**:
 
@@ -41,6 +45,10 @@ automation for a fresh review. After a user approves a new encryption declaratio
 update the baseline build and reviewed input hashes in that policy. Keep the
 France exclusion for these test builds; production-country decisions remain
 separate. No encryption exemption is hardcoded in the app's Info.plist.
+
+The checked-in Swift package manifest follows Capacitor's generated ordering, so
+syncing the same dependencies keeps its reviewed fingerprint unchanged. This
+ordering-only alignment preserves the existing package versions and approval baseline.
 
 Run the workflow on `main` or a `release/testflight-*` candidate branch. Candidate
 branches support iOS. The workflow distributes to the internal test groups.
