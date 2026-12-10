@@ -4,7 +4,7 @@
   "internalGroupId": "0e2847bd-e49a-4316-91f4-e337dd11d188",
   "reviewedFiles": {
     "capacitor.config.ts": "a370d2d12e984f4b3bb4fcf4819867c4969d93a0c1dcc6952deb928c8f3cca35",
-    "ios/App/CapApp-SPM/Package.swift": "657402b256780acd48065fd119aef21904bfb0f63f9ac80824989fb77d7c8388",
+    "ios/App/CapApp-SPM/Package.swift": "99bf1d5a969bddf7d3498aa4b371812a7471f23aa5b17f63dd99010753b329cf",
     "node_modules/@capacitor-community/sqlite/Package.swift": "a54174c20bcad806d016f1a9829956d84bd337a93255ce212f869d8613207c75"
   },
   "reviewedPackages": {

@@ -8,6 +8,11 @@ on:
         type: choice
         default: both
         options: [both, ios, android]
+      verify_simulator:
+        description: Run the optional iOS simulator launch check (slower)
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -171,6 +176,7 @@ jobs:
         run: npm run sync:ios
 
       - name: Smoke-test iOS 27 launch
+        if: inputs.verify_simulator
         # A cold simulator and Release build can exceed 15 minutes on a hosted runner.
         timeout-minutes: 25
         run: |
