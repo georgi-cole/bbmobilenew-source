@@ -146,7 +146,7 @@ describe('the original first-season cinematic', () => {
 
   it('takes the visible skip button straight to the player wheel and saves that position', () => {
     showBeat('arrival')
-    fireEvent.click(screen.getByRole('button', { name: 'Skip to wheel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
     expectAdvance('arrival', 'wheel-ready')
     expect(harness.persist).toHaveBeenCalledOnce()
   })
@@ -163,7 +163,7 @@ describe('the original first-season cinematic', () => {
     'does not skip or rewind the player wheel at %s',
     (beat) => {
       const view = showBeat(beat)
-      expect(screen.queryByRole('button', { name: 'Skip to wheel' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
       fireEvent(view.container.querySelector('dialog')!, new Event('cancel', { cancelable: true }))
       expect(harness.dispatch).not.toHaveBeenCalled()
     }

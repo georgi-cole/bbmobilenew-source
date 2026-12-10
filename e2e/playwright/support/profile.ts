@@ -6,7 +6,7 @@ export async function skipHouseWelcome(page: Page): Promise<void> {
   const welcome = page.locator('dialog.house-welcome')
   if (await welcome.count()) {
     await welcome.waitFor({ state: 'visible' })
-    const skip = welcome.getByRole('button', { name: 'Skip to wheel', exact: true })
+    const skip = welcome.getByRole('button', { name: 'Skip', exact: true })
     if (await skip.isVisible()) await skip.click()
     const spin = welcome.getByRole('button', { name: 'Spin the wheel', exact: true })
     if (await spin.isVisible()) await spin.click()

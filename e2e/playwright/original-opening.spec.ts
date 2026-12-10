@@ -415,7 +415,7 @@ test.describe('Original Early Start opening and guided pact', () => {
   }) => {
     await createFirstSeason(page, 'Opening refusal')
     const cinematic = page.locator('dialog.house-welcome')
-    const skip = cinematic.getByRole('button', { name: 'Skip to wheel', exact: true })
+    const skip = cinematic.getByRole('button', { name: 'Skip', exact: true })
     await expect(skip).toBeInViewport()
     await skip.click()
     await expect(cinematic).toHaveAttribute('data-beat', 'wheel-ready')
