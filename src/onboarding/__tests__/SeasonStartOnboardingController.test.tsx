@@ -3,7 +3,7 @@ import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import gameReducer, { hydrateGame } from '../../store/gameSlice'
+import gameReducer, { createInitialGameState, hydrateGame } from '../../store/gameSlice'
 import settingsReducer from '../../store/settingsSlice'
 import profilesReducer from '../../store/profilesSlice'
 import socialReducer from '../../social/socialSlice'
@@ -92,4 +92,34 @@ it('uses a current-season Inbox explanation and waits for a tap without inventin
   expect(store.getState().social.incomingInboxOpen).toBe(false)
   expect(store.getState().game.phase).toBe('week_start')
   expect(Object.values(store.getState().social.reality.allianceManagement.requests)).toHaveLength(0)
+})
+
+it('treats a recovered opening under the same game ID as the first Day 1 handoff', () => {
+  const store = renderLaterSeason()
+  const { profiles, game } = store.getState()
+  const fresh = createInitialGameState({ houseWelcomeCast: true, seasonArchives: [] })
+  act(() => {
+    setTutorialReplayEnabled(profiles.activeProfileId, profiles.isGuest, true)
+    store.dispatch(
+      hydrateGame({
+        ...fresh,
+        gameId: game.gameId,
+        houseWelcome: {
+          version: 2,
+          beat: 'done',
+          guestIds: ['lia', 'finn', 'rae'],
+          guideStep: 'play',
+        },
+      })
+    )
+  })
+
+  fireEvent.click(screen.getByRole('button', { name: /^Play$/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Next$/ }))
+  expect(screen.getByRole('dialog', { name: 'Game Log' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /^Next$/ }))
+
+  expect(store.getState().game.gameId).toBe(game.gameId)
+  expect(store.getState().game.phase).toBe('week_start')
+  expect(store.getState().game.houseWelcome?.guideStep).toBe('day1')
 })

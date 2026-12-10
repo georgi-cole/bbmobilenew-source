@@ -47,7 +47,15 @@ test('back-to-back dispatches queue without replacing pending or active uploads'
 
 test('TestFlight validates the opening and guided pact before signing', () => {
   const command = scripts(workflow.jobs.quality)
-  for (const feature of ['src/onboarding', 'houseWelcomePact', 'FirstHouseWelcome']) {
+  for (const feature of [
+    'src/onboarding',
+    'houseWelcomePact',
+    'FirstHouseWelcome',
+    'profileStoryIsolation',
+    'gameSlice.twinShockArchive',
+    'openingRecovery',
+    'PlayerAccount',
+  ]) {
     assert.ok(command.includes(feature), `Missing pre-upload regression gate: ${feature}`)
   }
 })

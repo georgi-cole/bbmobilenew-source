@@ -42,6 +42,7 @@ jobs:
       - name: Verify the approved opening and guided pact flow
         run: >-
           npx vitest run src/onboarding houseWelcomePact FirstHouseWelcome classicWelcomeSeason
+          profileStoryIsolation gameSlice.twinShockArchive openingRecovery PlayerAccount
       - run: node --test scripts/mobile-store-workflow.test.mjs
       - run: node --test scripts/cinematic-pack-publishing.test.mjs
       - run: node --test scripts/google-play-internal.test.mjs

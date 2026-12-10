@@ -3,7 +3,11 @@ import {
   runtimeCompetitionProfile,
 } from '../ai/competition/seasonAiDifficulty'
 import { formatVotePercentage, getVotePercentagePrecision } from '../utils/votePercentages.mjs'
-import { getSeasonLaunchIntent, getWelcomeSeasonId } from '../modes/seasonLaunchIntent'
+import {
+  getSeasonLaunchGameId,
+  getSeasonLaunchIntent,
+  getWelcomeSeasonId,
+} from '../modes/seasonLaunchIntent'
 import {
   HOUSE_WELCOME_GUEST_IDS,
   HOUSE_WELCOME_SEQUENCE,
@@ -10372,8 +10376,12 @@ const gameSlice = createSlice({
       // Derive the next season number from the maximum archived seasonIndex so the
       // result is stable even after the 1000-entry archive cap or non-contiguous entries.
       const season = nextSeasonNumber(seasonArchives)
+      // An explicit history belongs to the selected profile. The in-memory game
+      // may still belong to a profile that was just deleted or switched away from.
+      // Only a normal same-profile reset may inherit its unresolved lifetime state.
+      const inheritCurrentStory = action.payload === undefined
       const twinShockConsumed =
-        state.twinShockConsumed === true ||
+        (inheritCurrentStory && state.twinShockConsumed === true) ||
         seasonArchives.some((archive) => archive.twinShockConsumed === true)
       const houseWelcomeCast =
         !isPracticeDayRuntime && season === 1 && getSeasonLaunchIntent() === 'classic'
@@ -10386,7 +10394,7 @@ const gameSlice = createSlice({
           seed,
           seasonArchives,
           houseWelcomeCast,
-          gameId: welcomeSeasonId,
+          gameId: welcomeSeasonId ?? getSeasonLaunchGameId(),
         }),
         seasonArchives,
         season,
@@ -10414,12 +10422,18 @@ const gameSlice = createSlice({
         : buildSeasonDirectorPlan(season, seed)
       fresh.seasonDirectorLastSpotlightDay = null
       fresh.seasonDirectorHumanReturnUsed = false
-      fresh.twinShockConsumed = twinShockConsumed
-      fresh.twinShockActivatedSeason = state.twinShockActivatedSeason ?? null
-      fresh.twinShockResolution = state.twinShockResolution ?? null
-      fresh.twinShockResolvedDay = state.twinShockResolvedDay ?? null
-      fresh.twinShockDiscoveredByUser = state.twinShockDiscoveredByUser ?? false
-      fresh.liaForcedUntilTwinShockResolved = !twinShockConsumed
+      // The factory also reads the selected profile's durable Bella history.
+      // Keep that authoritative consumed flag aligned with the roster it built.
+      fresh.twinShockActivatedSeason = getTwinShockActivationSeason(
+        seasonArchives,
+        inheritCurrentStory ? state.twinShockActivatedSeason : undefined
+      )
+      if (inheritCurrentStory) {
+        fresh.twinShockResolution = state.twinShockResolution ?? null
+        fresh.twinShockResolvedDay = state.twinShockResolvedDay ?? null
+        fresh.twinShockDiscoveredByUser = state.twinShockDiscoveredByUser ?? false
+      }
+      fresh.liaForcedUntilTwinShockResolved = !fresh.twinShockConsumed
       if (fresh.cupidArrow) {
         fresh.cupidArrow.status =
           fresh.cupidArrow.scheduledSeason === season ? 'scheduled' : 'inactive'

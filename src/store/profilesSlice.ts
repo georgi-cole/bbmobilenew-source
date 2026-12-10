@@ -820,6 +820,21 @@ const profilesSlice = createSlice({
       if (profile && defaults) profile.contestantDefaults = defaults
     },
 
+    /** Only the explicit, backed-up first-opening recovery changes these story flags. */
+    applyOpeningStoryRecovery(
+      state,
+      action: PayloadAction<{ profileId: string; bellaProgress?: BellaProgress }>
+    ) {
+      if (state.isGuest || state.activeProfileId !== action.payload.profileId) return
+      const profile = state.profiles.find((entry) => entry.id === action.payload.profileId)
+      if (!profile) return
+      if (action.payload.bellaProgress) {
+        profile.bellaProgress = coerceBellaProgress(action.payload.bellaProgress)
+      } else {
+        delete profile.bellaProgress
+      }
+    },
+
     /** Persist the fact that this profile has consumed the Lia/Ali Twin Shock. */
     recordBellaTwinShockConsumed(state) {
       const profile = state.profiles.find((p) => p.id === state.activeProfileId)
@@ -1220,6 +1235,7 @@ export const {
   unlinkProfileFromPlayerAccount,
   updateProfile,
   rememberContestant,
+  applyOpeningStoryRecovery,
   recordBellaTwinShockConsumed,
   recordBellaEncountered,
   recordBellaCompatibleClassicCompleted,

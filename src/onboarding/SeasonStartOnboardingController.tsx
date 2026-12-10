@@ -117,7 +117,7 @@ export default function SeasonStartOnboardingController() {
   }, [])
 
   useEffect(() => {
-    // External profile/season changes create a separate tutorial session.
+    // External profile/season changes and a recovered opening create a fresh guide session.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTutorialHandled(
       !isTutorialGuidePending(activeProfileId, isGuest, 'game') ||
@@ -127,7 +127,7 @@ export default function SeasonStartOnboardingController() {
     setReplayRequested(false)
     setHandoffToFirstCompetition(false)
     lastPending.current = isTutorialGuidePending(activeProfileId, isGuest, 'game')
-  }, [activeProfileId, gameId, isGuest])
+  }, [activeProfileId, gameId, isGuest, welcome?.version])
 
   useEffect(
     () =>

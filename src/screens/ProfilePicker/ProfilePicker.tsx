@@ -15,6 +15,7 @@ import {
   type ProfileBio,
 } from '../../store/profilesSlice'
 import { resetGame, hydrateGame } from '../../store/gameSlice'
+import { hasMeaningfulGameProgress } from '../../store/gameProgress'
 import { hydrateFinale } from '../../store/finaleSlice'
 import { hydrateSocial } from '../../social/socialSlice'
 import { hydratePublicOpinion } from '../../publicOpinion/publicOpinionSlice'
@@ -105,15 +106,7 @@ export default function ProfilePicker() {
       s.game.week > 1 ||
       (s.game.phase !== 'season_start' && s.game.phase !== 'week_start')
   )
-  const hasGuestRunProgress = useAppSelector(
-    (s) =>
-      s.game.mode === 'survival' ||
-      s.game.week > 1 ||
-      (s.game.phase !== 'season_start' && s.game.phase !== 'week_start') ||
-      Boolean(s.game.runId) ||
-      Boolean(s.game.pendingEviction) ||
-      Boolean(s.game.seasonFinale)
-  )
+  const hasGuestRunProgress = useAppSelector(({ game }) => hasMeaningfulGameProgress(game))
 
   const [photoCache, setPhotoCache] = useState<Record<string, string>>({})
 

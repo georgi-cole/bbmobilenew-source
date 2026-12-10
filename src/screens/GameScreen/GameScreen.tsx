@@ -24,6 +24,7 @@ import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import { RealityModePreviewContext } from '../../vip/realityModePreviewContext'
 import { gameScreenGameEquality } from './gameScreenGameEquality'
 import FirstHouseWelcome from './FirstHouseWelcome'
+import MissingOpeningRecovery from './MissingOpeningRecovery'
 import { hasHouseWelcomeSafety } from '../../features/houseWelcome'
 import { getPresentedRosterPlayers } from '../../features/reserveEntrants/wildcardReplacement'
 import {
@@ -3036,7 +3037,9 @@ function FullGameScreen() {
           <HouseguestInfoDialog player={previewPlayer} onClose={() => setPreviewPlayer(null)} />
         )}
       </div>
-      <FirstHouseWelcome />
+      <MissingOpeningRecovery key={presentationRunKey}>
+        <FirstHouseWelcome />
+      </MissingOpeningRecovery>
       {game.tribunalInvitationTransition && humanPlayer && (
         <Suspense fallback={<TribunalCinematicLoading />}>
           <TribunalDecisionCinematic

@@ -4,13 +4,24 @@ import {
   dismissPermissionPromptIfPresent,
   expect,
   readAppState,
+  readDurableItem,
   test,
+  writeDurableItem,
 } from './support/test'
 import { openProfileCreationForm } from './support/profile'
 
 const SCREEN_TIMEOUT = 30_000
 
-async function createFirstSeason(page: Page, name: string) {
+async function saveNewProfileDetails(page: Page, name: string) {
+  await page.getByLabel('Display Name').fill(name)
+  await page.getByLabel('Age').fill('28')
+  await page.getByLabel('Location', { exact: false }).first().fill('QA Test City')
+  await page.getByLabel('Sex (Reality storylines)').selectOption('Male')
+  await page.getByRole('button', { name: 'Save Profile', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'My profile', exact: true })).toBeVisible()
+}
+
+async function createLocalProfile(page: Page, name: string) {
   page.setDefaultTimeout(15_000)
   await page.goto('./')
   const mainMenu = page.getByRole('navigation', { name: 'Main menu' })
@@ -18,18 +29,92 @@ async function createFirstSeason(page: Page, name: string) {
   await closeDebugPanelIfOpen(page)
   await dismissPermissionPromptIfPresent(page)
   await openProfileCreationForm(page)
-  await page.getByLabel('Display Name').fill(name)
-  await page.getByLabel('Age').fill('28')
-  await page.getByLabel('Location', { exact: false }).first().fill('QA Test City')
-  await page.getByLabel('Sex (Reality storylines)').selectOption('Male')
-  await page.getByRole('button', { name: 'Save Profile', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'My profile', exact: true })).toBeVisible()
+  await saveNewProfileDetails(page, name)
   await page.getByRole('button', { name: 'Go back' }).click()
+}
+
+async function launchClassicFromHome(page: Page) {
+  const mainMenu = page.getByRole('navigation', { name: 'Main menu' })
+  await expect(mainMenu).toBeVisible({ timeout: SCREEN_TIMEOUT })
   await mainMenu.getByRole('button', { name: 'Play', exact: true }).click()
   const playMenu = page.getByRole('navigation', { name: 'Play menu' })
   await expect(playMenu).not.toContainText('Full season · Free')
   await playMenu.getByRole('button', { name: 'Classic', exact: true }).click()
   await expect(page.locator('dialog.house-welcome')).toBeVisible({ timeout: SCREEN_TIMEOUT })
+}
+
+async function createFirstSeason(page: Page, name: string) {
+  await createLocalProfile(page, name)
+  await launchClassicFromHome(page)
+}
+
+async function createAffectedSavedOpening(page: Page) {
+  await createLocalProfile(page, 'Opening recovery')
+  const profileId = (await readAppState(page)).profiles.activeProfileId!
+  await page.evaluate((id) => {
+    const key = 'bbmobilenew:profiles:v1'
+    const stored = JSON.parse(localStorage.getItem(key)!)
+    const profile = stored.profiles.find((entry: { id: string }) => entry.id === id)
+    profile.bellaProgress = { ...profile.bellaProgress, twinShockConsumedEver: true }
+    profile.eyeoleans = 1234
+    profile.eyeoleanInventory = { extra_vote: 2 }
+    profile.processedEyeoleanTransactionIds = ['opening-recovery-purchase-fixture']
+    localStorage.setItem(key, JSON.stringify(stored))
+  }, profileId)
+  await page.reload()
+  await expect(page.getByRole('navigation', { name: 'Main menu' })).toBeVisible({
+    timeout: SCREEN_TIMEOUT,
+  })
+  await closeDebugPanelIfOpen(page)
+  const state = await readAppState(page)
+  expect(state.game.twinShockConsumed).toBe(true)
+  expect(state.game.players.some((player) => player.id === 'lia')).toBe(false)
+  const savedAt = new Date().toISOString()
+  // Model the affected native save with its already-granted account season.
+  // No sign-in or entitlement request is made while constructing this fixture.
+  const snapshot = {
+    version: 1,
+    profileId,
+    savedAt,
+    game: { ...state.game, firstSeasonReality: true, dramaSocialMode: true },
+    social: state.social,
+    finale: state.finale,
+    publicOpinion: state.publicOpinion,
+    challenge: state.challenge,
+  }
+  const gameId = snapshot.game.gameId
+  const runId = snapshot.game.runId ?? gameId
+  // Write the upgrade fixture with the game unmounted so its autosave cannot
+  // replace the historical snapshot before the next application startup.
+  await page.goto('legal/privacy-policy.html')
+  await writeDurableItem(
+    page,
+    `bbmobilenew:savedRunSlot:${encodeURIComponent(profileId)}:classic`,
+    JSON.stringify(snapshot)
+  )
+  await writeDurableItem(
+    page,
+    `bbmobilenew:savedRuns:${encodeURIComponent(profileId)}`,
+    JSON.stringify({
+      version: 2,
+      profileId,
+      savedAt,
+      activeRunId: runId,
+      lastPlayedRunId: runId,
+      stats: { maxSurvivorDaysSurvived: 0, survivorAchievementsUnlocked: {} },
+    })
+  )
+  await page.goto('./')
+  const mainMenu = page.getByRole('navigation', { name: 'Main menu' })
+  await expect(mainMenu).toBeVisible({ timeout: SCREEN_TIMEOUT })
+  await closeDebugPanelIfOpen(page)
+  await mainMenu.getByRole('button', { name: 'Play', exact: true }).click()
+  await page
+    .getByRole('navigation', { name: 'Play menu' })
+    .getByRole('button', { name: 'Continue Last', exact: true })
+    .click()
+  await expect(page.locator('.game-screen-shell')).toBeVisible({ timeout: SCREEN_TIMEOUT })
+  return { profileId, gameId }
 }
 
 async function watchOpening(page: Page, testInfo: TestInfo) {
@@ -168,6 +253,148 @@ async function answerPactAndEnterSocial(page: Page, accept: boolean) {
 
 test.describe('Original Early Start opening and guided pact', () => {
   test.setTimeout(180_000)
+
+  test('restores an affected opening while preserving its profile and existing season grant @smoke @mobile', async ({
+    page,
+  }) => {
+    const fixture = await createAffectedSavedOpening(page)
+    const recovery = page.getByRole('dialog', { name: 'Restore the first-season opening' })
+    await expect(recovery).toBeVisible()
+    await expect(page.locator('dialog.house-welcome')).toHaveCount(0)
+    const before = await readAppState(page)
+    const originalProfile = before.profiles.profiles.find(
+      (profile) => profile.id === fixture.profileId
+    )!
+    expect(before.game.gameId).toBe(fixture.gameId)
+    expect(before.game.firstSeasonReality).toBe(true)
+    expect(before.game.dramaSocialMode).toBe(true)
+    expect(originalProfile.eyeoleans).toBe(1234)
+    expect(originalProfile.eyeoleanInventory?.extra_vote).toBe(2)
+    const backupKey = `bbmobilenew:openingRecovery:v1:${encodeURIComponent(fixture.profileId)}`
+    expect(await readDurableItem(page, backupKey)).toBeNull()
+
+    await recovery.getByRole('button', { name: 'Start the opening', exact: true }).click()
+    await expect(recovery).toBeHidden()
+    await expect(page.locator('dialog.house-welcome')).toBeVisible()
+    const backupRaw = await readDurableItem(page, backupKey)
+    expect(backupRaw).toBeTruthy()
+    const backup = JSON.parse(backupRaw!)
+    expect(backup).toMatchObject({
+      version: 1,
+      profileId: fixture.profileId,
+      gameId: fixture.gameId,
+      state: { game: { gameId: fixture.gameId, twinShockConsumed: true } },
+    })
+    expect(backup.profile).toEqual(originalProfile)
+    const recovered = await readAppState(page)
+    const recoveredProfile = recovered.profiles.profiles.find(
+      (profile) => profile.id === fixture.profileId
+    )!
+    expect(recovered.profiles.activeProfileId).toBe(fixture.profileId)
+    expect(recoveredProfile).toMatchObject({
+      id: originalProfile.id,
+      name: originalProfile.name,
+      appearanceSelection: originalProfile.appearanceSelection,
+      eyeoleans: originalProfile.eyeoleans,
+      eyeoleanInventory: originalProfile.eyeoleanInventory,
+      processedEyeoleanTransactionIds: originalProfile.processedEyeoleanTransactionIds,
+    })
+    expect(recovered.vip.entitlements).toEqual(before.vip.entitlements)
+    expect(recovered.vip.isActive).toBe(before.vip.isActive)
+    expect(recovered.game.gameId).toBe(fixture.gameId)
+    expect(recovered.game.firstSeasonReality).toBe(true)
+    expect(recovered.game.dramaSocialMode).toBe(true)
+    expect(recovered.game.seasonContestant).toEqual(before.game.seasonContestant)
+    expect(recovered.game.players.find((player) => player.isUser)?.appearance).toEqual(
+      before.game.players.find((player) => player.isUser)?.appearance
+    )
+    expect(recovered.game.houseWelcome?.guestIds).toEqual(['lia', 'finn', 'rae'])
+
+    await page.keyboard.press('Escape')
+    await expect(page.locator('dialog.house-welcome')).toBeHidden()
+    const requestId = await guideToIncoming(page)
+    await reloadAndResume(page)
+    await expect(recovery).toHaveCount(0)
+    const restored = await readAppState(page)
+    expect(restored.game.gameId).toBe(fixture.gameId)
+    expect(restored.game.firstSeasonReality).toBe(true)
+    expect(restored.game.houseWelcome?.pactRequestId).toBe(requestId)
+    expect(await readDurableItem(page, backupKey)).toBe(backupRaw)
+    await answerPactAndEnterSocial(page, true)
+  })
+
+  test('a new profile gets its cinematic after deleting a profile with consumed Twin Shock @smoke @mobile', async ({
+    page,
+  }) => {
+    await createLocalProfile(page, 'Opening old profile')
+    const oldProfileId = (await readAppState(page)).profiles.activeProfileId
+    expect(oldProfileId).toBeTruthy()
+
+    // Set up only the previous profile's lifetime history. Every subsequent
+    // deletion, profile creation and season launch uses the actual player UI.
+    await page.evaluate((profileId) => {
+      const key = 'bbmobilenew:profiles:v1'
+      const stored = JSON.parse(localStorage.getItem(key)!) as {
+        profiles: Array<{ id: string; bellaProgress?: { twinShockConsumedEver?: boolean } }>
+      }
+      const oldProfile = stored.profiles.find((profile) => profile.id === profileId)
+      if (!oldProfile) throw new Error('The previous profile fixture is missing')
+      oldProfile.bellaProgress = { ...oldProfile.bellaProgress, twinShockConsumedEver: true }
+      localStorage.setItem(key, JSON.stringify(stored))
+    }, oldProfileId)
+    await page.reload()
+    const mainMenu = page.getByRole('navigation', { name: 'Main menu' })
+    await expect(mainMenu).toBeVisible({ timeout: SCREEN_TIMEOUT })
+    await closeDebugPanelIfOpen(page)
+    const beforeDelete = await readAppState(page)
+    expect(beforeDelete.game.twinShockConsumed).toBe(true)
+    expect(
+      beforeDelete.profiles.profiles.find((profile) => profile.id === oldProfileId)?.bellaProgress
+        ?.twinShockConsumedEver
+    ).toBe(true)
+
+    await mainMenu.getByRole('button', { name: 'Profile', exact: true }).click()
+    await page.getByRole('button', { name: 'Play without signing in', exact: true }).click()
+    await page.getByRole('button', { name: 'Manage profiles', exact: true }).click()
+    await page
+      .getByRole('button', { name: 'Delete profile Opening old profile', exact: true })
+      .click()
+    await page
+      .getByRole('dialog', { name: 'Delete Profile?', exact: true })
+      .getByRole('button', { name: 'Delete', exact: true })
+      .click()
+    await expect.poll(async () => (await readAppState(page)).profiles.profiles.length).toBe(0)
+    expect((await readAppState(page)).game.twinShockConsumed).toBe(false)
+
+    await page.getByRole('button', { name: /Create New Profile/ }).click()
+    await page.getByRole('button', { name: 'Choose this look', exact: true }).click()
+    const reveal = page.getByRole('dialog', { name: /^Look \d+$/ })
+    await expect(reveal.getByRole('button', { name: 'Continue', exact: true })).toBeVisible({
+      timeout: 15_000,
+    })
+    await reveal.getByRole('button', { name: 'Continue', exact: true }).click()
+    await saveNewProfileDetails(page, 'Opening new profile')
+    const created = await readAppState(page)
+    const newProfile = created.profiles.profiles.find(
+      (profile) => profile.id === created.profiles.activeProfileId
+    )
+    expect(newProfile?.id).toBeTruthy()
+    expect(newProfile?.id).not.toBe(oldProfileId)
+    expect(newProfile?.bellaProgress?.twinShockConsumedEver ?? false).toBe(false)
+    expect(created.game.twinShockConsumed).toBe(false)
+    expect(created.game.seasonArchives).toHaveLength(0)
+    expect(created.profiles.profiles.some((profile) => profile.id === oldProfileId)).toBe(false)
+
+    await page.getByRole('button', { name: 'Go back' }).click()
+    await launchClassicFromHome(page)
+    const launched = await readAppState(page)
+    expect(launched.game.season).toBe(1)
+    expect(launched.game.twinShockConsumed).toBe(false)
+    expect(launched.game.houseWelcome?.version).toBe(2)
+    expect(launched.game.houseWelcome?.guestIds).toEqual(['lia', 'finn', 'rae'])
+    for (const id of ['lia', 'finn', 'rae'])
+      expect(launched.game.players.some((player) => player.id === id)).toBe(true)
+  })
 
   test('plays the cinematic and guides real Incoming and Social taps after reload @smoke @mobile', async ({
     page,

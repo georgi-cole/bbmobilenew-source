@@ -21,6 +21,7 @@ import {
   subscribeAccountProfileSync,
 } from '../../services/backend/playerAccountProfiles'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
+import { hasMeaningfulGameProgress } from '../../store/gameProgress'
 import { RealityModePreviewContext } from '../../vip/realityModePreviewContext'
 import type { RealityPreviewReturnPath } from '../../vip/realityPreviewSignIn'
 import {
@@ -56,12 +57,7 @@ export default function PlayerAccount() {
   const returnDirectly = Boolean(
     welcomeReturnTo || routeState?.entryFrom || (!hasSelectedProfile && !isGuest)
   )
-  const gameInProgress = useAppSelector(
-    ({ game }) =>
-      game.status === 'active' ||
-      game.week > 1 ||
-      (game.phase !== 'season_start' && game.phase !== 'week_start')
-  )
+  const gameInProgress = useAppSelector(({ game }) => hasMeaningfulGameProgress(game))
   const safety = usePlayerSafety()
   const configured = isPlayerSignInConfigured()
   const preview = isPlayerSignInPreview()
