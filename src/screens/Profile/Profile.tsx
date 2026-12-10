@@ -9,6 +9,7 @@ import {
 import { joinPublicAssetPath } from '../../utils/avatar'
 import { useAppSelector } from '../../store/hooks'
 import { isGuestSaveReminderEvent } from '../../store/guestSaveReminder'
+import { hasMeaningfulGameProgress } from '../../store/gameProgress'
 import { selectCurrentProfile, selectIsGuest } from '../../store/profilesSlice'
 import { imageIdToDataUrl } from '../../utils/imageDb'
 import { isPlayerSignInConfigured } from '../../services/backend/config'
@@ -39,6 +40,7 @@ export default function Profile() {
   const userPlayer = useAppSelector((s) => s.game.players.find((p) => p.isUser) ?? null)
   const gameInProgress =
     isGameActive || week > 1 || (phase !== 'season_start' && phase !== 'week_start')
+  const hasGuestRunProgress = useAppSelector(({ game }) => hasMeaningfulGameProgress(game))
   const returnTo = (location.state as { from?: string } | null)?.from === '/' ? '/' : '/game'
   const goBack = () => navigate(returnTo, { replace: true })
   const showAccount = isPlayerSignInConfigured()
@@ -96,7 +98,7 @@ export default function Profile() {
               className={`profile-screen__guest-link${guestSaveInviteActive ? ' profile-screen__guest-link--save-spotlight' : ''}`}
               onClick={() =>
                 navigate('/profile/dressing-room', {
-                  state: { from: '/', createProfile: true, adoptGuestRun: gameInProgress },
+                  state: { from: '/', createProfile: true, adoptGuestRun: hasGuestRunProgress },
                 })
               }
             >

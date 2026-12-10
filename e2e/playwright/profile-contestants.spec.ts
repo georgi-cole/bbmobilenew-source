@@ -1,3 +1,4 @@
+import { skipHouseWelcome } from './support/profile'
 import {
   closeDebugPanelIfOpen,
   dismissPermissionPromptIfPresent,
@@ -45,6 +46,7 @@ test('a season retains its chosen contestant after player edits and reload @core
     .getByRole('navigation', { name: 'Play menu' })
     .getByRole('button', { name: 'Classic', exact: true })
     .click()
+  await skipHouseWelcome(page)
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible({
     timeout: 30000,
   })

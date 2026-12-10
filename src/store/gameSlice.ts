@@ -4,6 +4,17 @@ import {
 } from '../ai/competition/seasonAiDifficulty'
 import { formatVotePercentage, getVotePercentagePrecision } from '../utils/votePercentages.mjs'
 import {
+  getSeasonLaunchGameId,
+  getSeasonLaunchIntent,
+  getWelcomeSeasonId,
+} from '../modes/seasonLaunchIntent'
+import {
+  HOUSE_WELCOME_GUEST_IDS,
+  HOUSE_WELCOME_SEQUENCE,
+  hasHouseWelcomeSafety,
+  type OpeningGuideStep,
+} from '../features/houseWelcome'
+import {
   answerMissionPowerDecision,
   selectMissionBackup,
   expireNewMissionReward,
@@ -706,7 +717,11 @@ function getE2ENewSeasonFixture(): Window['__bbE2ENewSeason'] {
  * rosterSize is read from persisted settings (gameUX.castSize) with a
  * fallback to the GAME_ROSTER_SIZE constant.
  */
-function pickHouseguests(rosterSize = GAME_ROSTER_SIZE, twinShockConsumed = false): Player[] {
+function pickHouseguests(
+  rosterSize = GAME_ROSTER_SIZE,
+  twinShockConsumed = false,
+  houseWelcomeCast = false
+): Player[] {
   const seed = getE2ENewSeasonFixture()?.rosterSeed ?? Math.floor(Math.random() * 0x100000000) >>> 0
   const rng = mulberry32(seed)
   const lia = {
@@ -720,8 +735,19 @@ function pickHouseguests(rosterSize = GAME_ROSTER_SIZE, twinShockConsumed = fals
       : houseguest.id !== TWIN_SHOCK_LIA_ID && houseguest.id !== TWIN_SHOCK_ALI_ID
   )
   const pickCount = twinShockConsumed ? rosterSize - 1 : Math.max(0, rosterSize - 2)
-  const picked = seededPickN(rng, eligiblePool, pickCount)
-  const roster = !twinShockConsumed && lia ? [lia, ...picked] : picked
+  const premiereGuests =
+    houseWelcomeCast && !twinShockConsumed
+      ? HOUSE_WELCOME_GUEST_IDS.slice(1).flatMap(
+          (id) => eligiblePool.find((guest) => guest.id === id) ?? []
+        )
+      : []
+  const premiereGuestIds = new Set(premiereGuests.map(({ id }) => id))
+  const picked = seededPickN(
+    rng,
+    eligiblePool.filter(({ id }) => !premiereGuestIds.has(id)),
+    Math.max(0, pickCount - premiereGuests.length)
+  )
+  const roster = !twinShockConsumed ? [lia, ...premiereGuests, ...picked] : picked
   return roster.map((hg) => ({
     ...hg,
     age: hg.age,
@@ -737,10 +763,11 @@ function buildInitialPlayers(options: {
   season: number
   seed: number
   allowBella: boolean
+  houseWelcomeCast?: boolean
   bellaProgress?: ReturnType<typeof loadProfilesState>['profiles'][number]['bellaProgress']
 }): Player[] {
   const rosterSize = getConfiguredCastSize()
-  const aiPlayers = pickHouseguests(rosterSize, options.twinShockConsumed)
+  const aiPlayers = pickHouseguests(rosterSize, options.twinShockConsumed, options.houseWelcomeCast)
   if (
     shouldCastBella({
       season: options.season,
@@ -752,7 +779,11 @@ function buildInitialPlayers(options: {
     options.allowBella &&
     aiPlayers.length > 0
   ) {
-    const replaceIndex = options.seed % aiPlayers.length
+    const replaceableStart =
+      options.houseWelcomeCast && !options.twinShockConsumed ? HOUSE_WELCOME_GUEST_IDS.length : 0
+    const replaceableCount = aiPlayers.length - replaceableStart
+    if (replaceableCount <= 0) return [buildUserPlayer(options.contestant), ...aiPlayers]
+    const replaceIndex = replaceableStart + (options.seed % replaceableCount)
     aiPlayers[replaceIndex] = buildBellaPoolEntry() as Player
   }
   return [buildUserPlayer(options.contestant), ...aiPlayers]
@@ -792,6 +823,8 @@ export function createInitialGameState(options?: {
   twinShockConsumed?: boolean
   seed?: number
   seasonArchives?: SeasonArchive[]
+  houseWelcomeCast?: boolean
+  gameId?: string
 }): GameState {
   const seed = options?.seed ?? 42
   const freshSettings = loadSettings()
@@ -864,6 +897,7 @@ export function createInitialGameState(options?: {
     season,
     seed,
     allowBella: !isPracticeDayRuntime && !cupidArrowIsScheduled && !voxPopuliIsScheduled,
+    houseWelcomeCast: options?.houseWelcomeCast,
     bellaProgress: activeBellaProgress,
   })
   const publicModeEnabled = resolvePublicModeRuntimeEnabled(freshSettings.sim.publicMode === true, {
@@ -997,7 +1031,7 @@ export function createInitialGameState(options?: {
       ? chooseWildcardOpportunity(seed)
       : { status: 'none' as const }
   return {
-    gameId: crypto.randomUUID(),
+    gameId: options?.gameId ?? crypto.randomUUID(),
     seasonContestant,
     expansionMode: null,
     season,
@@ -4595,6 +4629,7 @@ function canPlayerNominatePlayer(
     )
   return (
     !isProtected &&
+    !hasHouseWelcomeSafety(state, targetId) &&
     canPlayerTargetPlayer(state, actorId, targetId) &&
     !isBellaHeirImmune(state, targetId)
   )
@@ -4608,7 +4643,8 @@ export function canStoreNominationProtectionAffectPlayer(
   const target = state.players.find(
     (player) => player.id === targetId && player.status !== 'evicted' && player.status !== 'jury'
   )
-  if (!target || isBellaHeirImmune(state, targetId)) return false
+  if (!target || isBellaHeirImmune(state, targetId) || hasHouseWelcomeSafety(state, targetId))
+    return false
 
   const alive = getAlivePlayers(state)
   if (isVoxPopuliActive(state)) {
@@ -10340,30 +10376,64 @@ const gameSlice = createSlice({
       // Derive the next season number from the maximum archived seasonIndex so the
       // result is stable even after the 1000-entry archive cap or non-contiguous entries.
       const season = nextSeasonNumber(seasonArchives)
+      // An explicit history belongs to the selected profile. The in-memory game
+      // may still belong to a profile that was just deleted or switched away from.
+      // Only a normal same-profile reset may inherit its unresolved lifetime state.
+      const inheritCurrentStory = action.payload === undefined
       const twinShockConsumed =
-        state.twinShockConsumed === true ||
+        (inheritCurrentStory && state.twinShockConsumed === true) ||
         seasonArchives.some((archive) => archive.twinShockConsumed === true)
+      const houseWelcomeCast =
+        !isPracticeDayRuntime && season === 1 && getSeasonLaunchIntent() === 'classic'
       // Use the factory to build a fully fresh initial state from the latest
       // persisted settings/profile, then override seed, seasonArchives, and season.
-      const fresh = {
-        ...createInitialGameState({ twinShockConsumed, seed, seasonArchives }),
+      const welcomeSeasonId = houseWelcomeCast ? getWelcomeSeasonId() : undefined
+      const fresh: GameState = {
+        ...createInitialGameState({
+          twinShockConsumed,
+          seed,
+          seasonArchives,
+          houseWelcomeCast,
+          gameId: welcomeSeasonId ?? getSeasonLaunchGameId(),
+        }),
         seasonArchives,
         season,
         status: 'active' as const,
         broadcastOverrides: state.broadcastOverrides ?? {},
         customBroadcasts: state.customBroadcasts ?? [],
       }
+      if (
+        houseWelcomeCast &&
+        HOUSE_WELCOME_GUEST_IDS.every((id) => fresh.players.some((p) => p.id === id))
+      ) {
+        fresh.houseWelcome = {
+          version: 2,
+          beat: 'arrival',
+          guestIds: [...HOUSE_WELCOME_GUEST_IDS],
+          guideStep: 'play',
+        }
+      }
+      if (welcomeSeasonId) {
+        fresh.firstSeasonReality = true
+        fresh.dramaSocialMode = true
+      }
       fresh.seasonDirectorPlan = isPracticeDayRuntime
         ? undefined
         : buildSeasonDirectorPlan(season, seed)
       fresh.seasonDirectorLastSpotlightDay = null
       fresh.seasonDirectorHumanReturnUsed = false
-      fresh.twinShockConsumed = twinShockConsumed
-      fresh.twinShockActivatedSeason = state.twinShockActivatedSeason ?? null
-      fresh.twinShockResolution = state.twinShockResolution ?? null
-      fresh.twinShockResolvedDay = state.twinShockResolvedDay ?? null
-      fresh.twinShockDiscoveredByUser = state.twinShockDiscoveredByUser ?? false
-      fresh.liaForcedUntilTwinShockResolved = !twinShockConsumed
+      // The factory also reads the selected profile's durable Bella history.
+      // Keep that authoritative consumed flag aligned with the roster it built.
+      fresh.twinShockActivatedSeason = getTwinShockActivationSeason(
+        seasonArchives,
+        inheritCurrentStory ? state.twinShockActivatedSeason : undefined
+      )
+      if (inheritCurrentStory) {
+        fresh.twinShockResolution = state.twinShockResolution ?? null
+        fresh.twinShockResolvedDay = state.twinShockResolvedDay ?? null
+        fresh.twinShockDiscoveredByUser = state.twinShockDiscoveredByUser ?? false
+      }
+      fresh.liaForcedUntilTwinShockResolved = !fresh.twinShockConsumed
       if (fresh.cupidArrow) {
         fresh.cupidArrow.status =
           fresh.cupidArrow.scheduledSeason === season ? 'scheduled' : 'inactive'
@@ -10396,6 +10466,80 @@ const gameSlice = createSlice({
       fresh.tvFeed.forEach((event) => refreshManagedBroadcastDefinition(fresh, event))
       rebuildManagedBroadcastQueue(fresh, 'season_start')
       return fresh
+    },
+    advanceHouseWelcome(
+      state,
+      action: PayloadAction<{
+        gameId: string
+        expected: NonNullable<GameState['houseWelcome']>['beat']
+        next?: NonNullable<GameState['houseWelcome']>['beat']
+      }>
+    ) {
+      const { gameId, expected, next } = action.payload
+      if (
+        state.gameId !== gameId ||
+        state.phase !== 'season_start' ||
+        state.houseWelcome?.beat !== expected ||
+        expected === 'done'
+      )
+        return
+      const welcome = state.houseWelcome
+      if (welcome.version !== 2) {
+        welcome.beat = 'done'
+        return
+      }
+      // Resume unfinished v2 openings from builds predating the guided handoff.
+      welcome.guideStep ??= 'play'
+      if (!next || expected === 'pact') {
+        // Skipping the presentation retains its scripted Day 1 outcome.
+        if (state.week === 1) {
+          const winners = [
+            welcome.guestIds[2],
+            state.players.find((player) => player.isUser)?.id,
+          ].filter((id): id is string => Boolean(id))
+          welcome.wheelSafeIds = [...new Set([...(welcome.wheelSafeIds ?? []), ...winners])]
+        }
+        welcome.beat = 'done'
+        // A saved offer from the previous build now continues in Incoming.
+        if (expected === 'pact') welcome.guideStep = 'play'
+        return
+      }
+      const index = HOUSE_WELCOME_SEQUENCE.findIndex((beat) => beat === expected)
+      const skipToWheel =
+        next === 'wheel-ready' && index < HOUSE_WELCOME_SEQUENCE.indexOf('wheel-ready')
+      if (index < 0 || (!skipToWheel && HOUSE_WELCOME_SEQUENCE[index + 1] !== next)) return
+      const protectedId =
+        // A presentation skip retains Rae's scripted result. The player still
+        // spins and receives their own result through the durable checkpoint.
+        next === 'rae-result' || skipToWheel
+          ? welcome.guestIds[2]
+          : next === 'wheel-reveal'
+            ? state.players.find((player) => player.isUser)?.id
+            : undefined
+      if (protectedId && state.week === 1)
+        welcome.wheelSafeIds = [...new Set([...(welcome.wheelSafeIds ?? []), protectedId])]
+      welcome.beat = next
+    },
+    setOpeningGuideStep(state, action: PayloadAction<{ gameId: string; step: OpeningGuideStep }>) {
+      if (state.gameId !== action.payload.gameId || !state.houseWelcome) return
+      state.houseWelcome.guideStep = action.payload.step
+    },
+    recordHouseWelcomePact(
+      state,
+      action: PayloadAction<{
+        gameId: string
+        requestId: string
+        answer?: 'accepted' | 'declined'
+      }>
+    ) {
+      if (state.gameId !== action.payload.gameId || !state.houseWelcome) return
+      const welcome = state.houseWelcome
+      if (welcome.pactAnswer) return
+      welcome.pactRequestId = action.payload.requestId
+      if (action.payload.answer) {
+        welcome.pactAnswer = action.payload.answer
+        if (welcome.guideStep !== 'complete') welcome.guideStep = 'social'
+      }
     },
     /**
      * Restore a previously saved in-progress game state (manual save/resume).
@@ -11222,6 +11366,12 @@ const gameSlice = createSlice({
       { payload: campaignVoteTargets }: PayloadAction<CampaignVoteTargets | undefined>
     ) {
       if (isPracticeDayRuntime && state.week > 1) return
+      if (
+        state.houseWelcome &&
+        state.houseWelcome.beat !== 'done' &&
+        state.phase === 'season_start'
+      )
+        return
       // Timed, required narration has the same progression contract as a card.
       // This also covers callers outside the central Play button.
       if (state.tvFeed.some((event) => isPendingDetoxEvent(event, state))) return
@@ -12493,6 +12643,7 @@ const gameSlice = createSlice({
               state.publicModeEnabled &&
               state.lastHohCompFinisherId &&
               !coLohIds.includes(state.lastHohCompFinisherId) &&
+              !hasHouseWelcomeSafety(state, state.lastHohCompFinisherId) &&
               !isMissionOpeningProtected(state, state.lastHohCompFinisherId)
             )
               appendNominee(state, state.lastHohCompFinisherId)
@@ -14576,6 +14727,9 @@ export const {
   clearSurvivorReplacementTransition,
   refreshSeasonDirectorPlan,
   resetGame,
+  advanceHouseWelcome,
+  setOpeningGuideStep,
+  recordHouseWelcomePact,
   rerollSeed,
   hydrateGame,
   setHasSeenConfessionalSpotlight,

@@ -13,6 +13,7 @@ import gameReducer, {
 } from '../store/gameSlice'
 import profilesReducer, { saveProfilesState } from '../store/profilesSlice'
 import { launchSeasonWithContestant, type NewSeasonMode } from './launchSeason'
+import { getSeasonLaunchGameId, withSeasonLaunchIntent } from './seasonLaunchIntent'
 import {
   createSavedSeasonSnapshot,
   loadSavedRunProfile,
@@ -201,5 +202,37 @@ describe('season contestant ownership', () => {
       })
     ).toThrow('failed')
     expect(getLaunchContestant()).toBeUndefined()
+  })
+
+  it('preserves a recovery run ID without granting first-season Reality access', () => {
+    const store = makeStore()
+    withSeasonLaunchIntent(
+      'classic',
+      () => store.dispatch(resetGame([])),
+      undefined,
+      'existing-opening-run'
+    )
+
+    expect(store.getState().game.gameId).toBe('existing-opening-run')
+    expect(store.getState().game.houseWelcome?.beat).toBe('arrival')
+    expect(store.getState().game.firstSeasonReality).toBeUndefined()
+    expect(getSeasonLaunchGameId()).toBeUndefined()
+  })
+
+  it('restores a nested run identity and clears it after a failed recovery launch', () => {
+    expect(() =>
+      withSeasonLaunchIntent(
+        'classic',
+        () => {
+          expect(getSeasonLaunchGameId()).toBe('outer-run')
+          withSeasonLaunchIntent('classic', () => expect(getSeasonLaunchGameId()).toBeUndefined())
+          expect(getSeasonLaunchGameId()).toBe('outer-run')
+          throw new Error('failed recovery')
+        },
+        undefined,
+        'outer-run'
+      )
+    ).toThrow('failed recovery')
+    expect(getSeasonLaunchGameId()).toBeUndefined()
   })
 })

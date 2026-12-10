@@ -1,3 +1,4 @@
+import { skipHouseWelcome } from './support/profile'
 import {
   closeDebugPanelIfOpen,
   dismissPermissionPromptIfPresent,
@@ -240,6 +241,7 @@ test.describe('Finale / Jury flow @release', () => {
       .getByRole('navigation', { name: 'Play menu' })
       .getByRole('button', { name: 'Classic', exact: true })
       .click()
+    await skipHouseWelcome(page)
     await expect(page.getByRole('region', { name: 'Game action zone' })).toBeVisible({
       timeout: 60_000,
     })

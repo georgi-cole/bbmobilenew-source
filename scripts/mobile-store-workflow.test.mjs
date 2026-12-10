@@ -45,6 +45,21 @@ test('back-to-back dispatches queue without replacing pending or active uploads'
   assert.equal(workflow.concurrency.queue, 'max')
 })
 
+test('TestFlight validates the opening and guided pact before signing', () => {
+  const command = scripts(workflow.jobs.quality)
+  for (const feature of [
+    'src/onboarding',
+    'houseWelcomePact',
+    'FirstHouseWelcome',
+    'profileStoryIsolation',
+    'gameSlice.twinShockArchive',
+    'openingRecovery',
+    'PlayerAccount',
+  ]) {
+    assert.ok(command.includes(feature), `Missing pre-upload regression gate: ${feature}`)
+  }
+})
+
 test('every job builds the triggering commit rather than a moving main branch', () => {
   for (const job of Object.values(workflow.jobs)) {
     const checkout = job.steps.find((step) => step.uses?.startsWith('actions/checkout@'))

@@ -127,3 +127,37 @@ describe('season tutorial targeting', () => {
     expect(spotlight).toHaveStyle({ left: '175px' })
   })
 })
+
+it('waits for the actual highlighted action and does not advance through Next or ArrowRight', () => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    DOMRect.fromRect({ x: 100, y: 200, width: 52, height: 52 })
+  )
+  const complete = vi.fn()
+  render(
+    <>
+      <button data-testid="real-action">Incoming</button>
+      <SeasonTutorialTour
+        showPublicStep={false}
+        steps={[
+          {
+            id: 'real-incoming',
+            title: 'Read your offer',
+            body: 'Tap Incoming.',
+            selector: '[data-testid="real-action"]',
+            padding: 3,
+            shape: 'circle',
+            requiredActionLabel: 'Tap Incoming',
+            waitForTarget: true,
+          },
+        ]}
+        onComplete={complete}
+        onSkip={vi.fn()}
+      />
+    </>
+  )
+  expect(screen.queryByRole('button', { name: 'Start playing' })).not.toBeInTheDocument()
+  fireEvent.keyDown(window, { key: 'ArrowRight' })
+  expect(complete).not.toHaveBeenCalled()
+  expect(document.querySelector('.season-tutorial--interactive')).toBeInTheDocument()
+  vi.restoreAllMocks()
+})

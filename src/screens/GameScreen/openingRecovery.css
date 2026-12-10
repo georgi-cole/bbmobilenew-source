@@ -1,0 +1,53 @@
+.opening-recovery {
+  width: min(29rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 3rem);
+  margin: auto;
+  padding: 1.5rem;
+  border: 1px solid var(--color-border, #555);
+  border-radius: 1.25rem;
+  background: var(--color-surface, #171717);
+  color: var(--color-text, #fff);
+  font: inherit;
+  line-height: 1.5;
+}
+
+.opening-recovery::backdrop {
+  background: rgb(0 0 0 / 80%);
+}
+
+.opening-recovery h2 {
+  margin: 0 0 1rem;
+  font-size: 1.3rem;
+}
+
+.opening-recovery [role='alert'] {
+  color: var(--color-warning, #f4c27a);
+}
+
+.opening-recovery__actions {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.opening-recovery button {
+  min-height: 3rem;
+  padding: 0.65rem 1rem;
+  border: 1px solid currentColor;
+  border-radius: 0.75rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.opening-recovery .opening-recovery__start {
+  background: var(--color-accent, #dec59b);
+  color: #141414;
+  font-weight: 700;
+}
+
+.opening-recovery button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}

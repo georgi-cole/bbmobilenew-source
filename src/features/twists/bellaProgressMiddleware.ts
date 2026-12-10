@@ -6,6 +6,7 @@ import {
   type ProfilesState,
 } from '../../store/profilesSlice'
 import type { GameState } from '../../types'
+import { isRunAutosaveSuspended } from '../../store/runAutosaveGate'
 import { BELLA_ID } from './bellasWill'
 
 type BellaProgressState = {
@@ -23,14 +24,22 @@ export const bellaProgressMiddleware: Middleware = (api) => (next) => (action) =
   const result = next(action)
   const after = api.getState() as BellaProgressState
 
-  if (after.profiles.isGuest || !after.profiles.activeProfileId) return result
+  if (
+    after.profiles.isGuest ||
+    !after.profiles.activeProfileId ||
+    before.profiles.activeProfileId !== after.profiles.activeProfileId ||
+    before.profiles.isGuest !== after.profiles.isGuest ||
+    isRunAutosaveSuspended()
+  )
+    return result
 
   const actionType =
     typeof action === 'object' && action !== null && 'type' in action
       ? String((action as { type: unknown }).type)
       : ''
   // Profile selection temporarily keeps the previous profile's game in memory
-  // until reset/hydration completes. Never migrate Bella progress on that transient step.
+  // until reset/hydration completes. The atomic-handoff guard above also covers
+  // nested first-appearance actions before the new profile's reset is installed.
   const profileSelectionAction =
     actionType === 'profiles/selectActiveProfile' ||
     actionType === 'profiles/createProfile' ||

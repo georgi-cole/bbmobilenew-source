@@ -39,6 +39,7 @@ import type { Player } from '../../types'
 import PlayerAvatar from '../../components/PlayerAvatar/PlayerAvatar'
 import { expandCupidIds, isCupidArrowActive } from '../../features/twists/cupidArrow'
 import { isBellaHeirImmune } from '../../features/twists/bellasWill'
+import { hasHouseWelcomeSafety } from '../../features/houseWelcome'
 import { getConfessionalPowerName } from './confessionalDecisionPresentation'
 import { buildConfessionalDecisionUnits, type ConfessionalDecisionUnit } from './cupidDecisionUnits'
 import { buildVoxFirstImpressions, type VoxFirstImpression } from './voxFirstImpression'
@@ -186,6 +187,7 @@ function NominationsPanel({ onDecisionCommitted }: DecisionPanelProps) {
     (player) =>
       !lohIds.has(player.id) &&
       !isMissionOpeningProtected(game, player.id) &&
+      !hasHouseWelcomeSafety(game, player.id) &&
       !isBellaHeirImmune(game, player.id) &&
       !(
         game.storeNominationProtections?.some(
@@ -222,7 +224,8 @@ function NominationsPanel({ onDecisionCommitted }: DecisionPanelProps) {
   const autoNomineeId =
     canUsePublicNomineeRule &&
     game.lastHohCompFinisherId &&
-    !isBellaHeirImmune(game, game.lastHohCompFinisherId)
+    !isBellaHeirImmune(game, game.lastHohCompFinisherId) &&
+    !hasHouseWelcomeSafety(game, game.lastHohCompFinisherId)
       ? game.lastHohCompFinisherId
       : null
 

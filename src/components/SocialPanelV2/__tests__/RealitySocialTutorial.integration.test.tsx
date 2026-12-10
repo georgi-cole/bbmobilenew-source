@@ -3,7 +3,7 @@ import { configureStore } from '@reduxjs/toolkit'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { Provider } from 'react-redux'
-import gameReducer from '../../../store/gameSlice'
+import gameReducer, { hydrateGame } from '../../../store/gameSlice'
 import settingsReducer from '../../../store/settingsSlice'
 import profilesReducer from '../../../store/profilesSlice'
 import vipReducer from '../../../store/vipSlice'
@@ -177,3 +177,39 @@ describe('adaptive Social first-use tutorial', () => {
     )
   })
 })
+
+it.each(['accepted', 'declined'] as const)(
+  'merges the %s opening decision into the Social tour with the actual partner',
+  (answer) => {
+    localStorage.clear()
+    sessionStorage.clear()
+    const store = makeStore({ vipOwned: false })
+    const game = store.getState().game
+    const partner = game.players.find((player) => !player.isUser)!
+    store.dispatch(
+      hydrateGame({
+        ...game,
+        houseWelcome: {
+          version: 2,
+          beat: 'done',
+          guestIds: [partner.id, 'finn', 'rae'],
+          guideStep: 'social',
+          pactAnswer: answer,
+        },
+      })
+    )
+    renderPanel(store)
+    expect(screen.queryByTestId('reality-social-tutorial-prompt')).not.toBeInTheDocument()
+    expect(screen.getByTestId('reality-social-tutorial')).toHaveAttribute(
+      'data-step',
+      'opening-pact'
+    )
+    expect(
+      screen.getByRole('heading', { name: `Your decision with ${partner.name}` })
+    ).toBeInTheDocument()
+    if (answer === 'declined') expect(screen.getByText(/no pact was created/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByRole('heading', { name: 'Your social game' })).toBeInTheDocument()
+    cleanup()
+  }
+)

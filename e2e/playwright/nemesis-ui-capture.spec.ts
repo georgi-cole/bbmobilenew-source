@@ -8,7 +8,7 @@ import {
   type Page,
   type TestInfo,
 } from './support/test'
-import { openProfileCreationForm } from './support/profile'
+import { openProfileCreationForm, skipHouseWelcome } from './support/profile'
 
 /**
  * Authentic PR screenshots: React components, Redux reducers and the Faux TV
@@ -50,6 +50,13 @@ async function startCaptureGame(page: Page) {
       exact: true,
     })
     .click()
+  await skipHouseWelcome(page)
+  // The optional cinematic and game guide have separate visible controls.
+  // These later-season previews do not exercise the opening guide itself.
+  const openingGuide = page.locator('.season-tutorial[data-step="opening-play"]')
+  await expect(openingGuide).toBeVisible()
+  await openingGuide.getByRole('button', { name: 'Skip tour', exact: true }).click()
+  await expect(openingGuide).toBeHidden()
   await expect(page.getByRole('toolbar', { name: 'Game actions' })).toBeVisible()
 }
 

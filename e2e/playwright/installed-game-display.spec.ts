@@ -5,7 +5,7 @@ import {
   test,
   type Locator,
 } from './support/test'
-import { openProfileCreationForm } from './support/profile'
+import { openProfileCreationForm, skipHouseWelcome } from './support/profile'
 
 async function expectSafeControls(scope: Locator): Promise<void> {
   await expect
@@ -75,6 +75,7 @@ for (const platform of ['iphone', 'android'] as const) {
       .getByRole('navigation', { name: 'Play menu' })
       .getByRole('button', { name: 'Classic', exact: true })
       .click()
+    await skipHouseWelcome(page)
     await expect(page.getByRole('region', { name: 'Game action zone' })).toBeVisible({
       timeout: 60_000,
     })

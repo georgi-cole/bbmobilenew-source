@@ -1,3 +1,4 @@
+import { setOpeningGuideStep } from '../../store/gameSlice'
 import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe'
 import { usePresentationReducedMotion } from '../../services/presentation/usePresentationReducedMotion'
 import {
@@ -516,6 +517,13 @@ export default function SocialPanelV2() {
   }, [])
   const [executing, setExecuting] = useState(false)
   const [pregnancyRolePromptOpen, setPregnancyRolePromptOpen] = useState(false)
+  const openingPartner =
+    game.houseWelcome?.pactAnswer && game.houseWelcome.guideStep === 'social'
+      ? game.players.find((player) => player.id === game.houseWelcome?.guestIds[0])
+      : undefined
+  const guidedSocialHandoff =
+    Boolean(openingPartner) ||
+    (typeof document !== 'undefined' && document.body.dataset.seasonSocialGuide === 'true')
   const [socialTutorialVariant, setSocialTutorialVariant] = useState<SocialTutorialVariant | null>(
     () =>
       socialPanelOpen ? resolveSocialTutorialVariant(activeProfileId, isGuest, dramaMode) : null
@@ -532,9 +540,12 @@ export default function SocialPanelV2() {
       return
     }
     if (dramaMode) armRealityUpgradeTutorial(activeProfileId, isGuest)
-    setSocialTutorialVariant(resolveSocialTutorialVariant(activeProfileId, isGuest, dramaMode))
-    setSocialTutorialTourOpen(false)
-  }, [activeProfileId, dramaMode, isGuest, socialPanelOpen])
+    setSocialTutorialVariant(
+      resolveSocialTutorialVariant(activeProfileId, isGuest, dramaMode) ??
+        (guidedSocialHandoff ? (dramaMode ? 'reality' : 'normal') : null)
+    )
+    setSocialTutorialTourOpen(guidedSocialHandoff)
+  }, [activeProfileId, dramaMode, guidedSocialHandoff, isGuest, socialPanelOpen])
 
   useEffect(
     () =>
@@ -2217,6 +2228,15 @@ export default function SocialPanelV2() {
   }
 
   const ensureRealityTutorialTarget = () => {
+    if (openingPartner && !disabledPlayerIds.includes(openingPartner.id)) {
+      if (primaryTargetId === openingPartner.id && selectedTargets.has(openingPartner.id)) return
+      setPrimaryTargetId(openingPartner.id)
+      setSelectedTargets(new Set([openingPartner.id]))
+      setSelectedActionId(null)
+      setSelectedSubjectId(null)
+      clearCurrentOutcome()
+      return
+    }
     if (primaryTargetId || selectedTargets.size > 0) return
     const sample = orderedPlayers.find((player) => !disabledPlayerIds.includes(player.id))
     if (!sample) return
@@ -2232,6 +2252,11 @@ export default function SocialPanelV2() {
     markSocialTutorialHandled(activeProfileId, isGuest, socialTutorialVariant)
     setSocialTutorialVariant(null)
     setSocialTutorialTourOpen(false)
+    if (guidedSocialHandoff) {
+      if (game.houseWelcome?.guideStep === 'social')
+        dispatch(setOpeningGuideStep({ gameId: game.gameId, step: 'complete' }))
+      window.dispatchEvent(new Event('season-opening:social-complete'))
+    }
   }
 
   return (
@@ -3104,6 +3129,14 @@ export default function SocialPanelV2() {
       {showSocialTutorialTour && socialTutorialVariant && (
         <RealitySocialTutorialTour
           variant={socialTutorialVariant}
+          openingPact={
+            openingPartner
+              ? {
+                  name: openingPartner.name,
+                  accepted: game.houseWelcome?.pactAnswer === 'accepted',
+                }
+              : undefined
+          }
           onClearTarget={clearRealityTutorialTarget}
           onEnsureTarget={ensureRealityTutorialTarget}
           onComplete={completeSocialTutorial}

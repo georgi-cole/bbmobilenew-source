@@ -21,6 +21,7 @@ import {
   subscribeAccountProfileSync,
 } from '../../services/backend/playerAccountProfiles'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
+import { hasMeaningfulGameProgress } from '../../store/gameProgress'
 import { RealityModePreviewContext } from '../../vip/realityModePreviewContext'
 import type { RealityPreviewReturnPath } from '../../vip/realityPreviewSignIn'
 import {
@@ -43,21 +44,20 @@ export default function PlayerAccount() {
     pickerFrom?: string
     entryFrom?: RealityPreviewReturnPath
     realityPreview?: boolean
+    classicWelcome?: boolean
   } | null
   const dispatch = useAppDispatch()
   const profiles = useAppSelector(selectAllProfiles)
   const isGuest = useAppSelector(selectIsGuest)
   const hasSelectedProfile = Boolean(useAppSelector(selectCurrentProfile))
-  const entryReturnTo = routeState?.entryFrom ?? routeState?.profileFrom ?? '/'
+  const welcomeReturnTo = routeState?.classicWelcome ? '/?menu=play' : undefined
+  const entryReturnTo = welcomeReturnTo ?? routeState?.entryFrom ?? routeState?.profileFrom ?? '/'
   const previewReturnTo = routeState?.realityPreview ? routeState.entryFrom : undefined
   const realityPreview = useContext(RealityModePreviewContext)
-  const returnDirectly = Boolean(routeState?.entryFrom || (!hasSelectedProfile && !isGuest))
-  const gameInProgress = useAppSelector(
-    ({ game }) =>
-      game.status === 'active' ||
-      game.week > 1 ||
-      (game.phase !== 'season_start' && game.phase !== 'week_start')
+  const returnDirectly = Boolean(
+    welcomeReturnTo || routeState?.entryFrom || (!hasSelectedProfile && !isGuest)
   )
+  const gameInProgress = useAppSelector(({ game }) => hasMeaningfulGameProgress(game))
   const safety = usePlayerSafety()
   const configured = isPlayerSignInConfigured()
   const preview = isPlayerSignInPreview()
@@ -109,8 +109,10 @@ export default function PlayerAccount() {
   )
 
   useEffect(() => {
-    if (account && previewReturnTo) void navigate(previewReturnTo, { replace: true })
-  }, [account, navigate, previewReturnTo])
+    const signInReturnTo =
+      previewReturnTo ?? (hasSelectedProfile && !isGuest ? welcomeReturnTo : undefined)
+    if (account && signInReturnTo) void navigate(signInReturnTo, { replace: true })
+  }, [account, hasSelectedProfile, isGuest, navigate, previewReturnTo, welcomeReturnTo])
 
   function exitPreviewSignIn() {
     realityPreview?.cancelSignIn()

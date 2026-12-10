@@ -158,7 +158,7 @@ export const selectHasSurvivalModeAccess = (state: RootState) =>
 export const selectHasTribunalHouseAccess = (state: RootState) =>
   selectHasEntitlement(state, 'tribunalHouse')
 export const selectHasDramaModeAccess = (state: RootState) =>
-  hasEffectiveRealityModeAccess(state.vip)
+  state.game?.firstSeasonReality === true || hasEffectiveRealityModeAccess(state.vip)
 export const selectOwnsDramaMode = (state: RootState) => selectHasEntitlement(state, 'dramaMode')
 export const selectHasCupidArrowAccess = (state: RootState) =>
   selectHasEntitlement(state, 'cupidArrow')

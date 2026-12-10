@@ -35,6 +35,7 @@ export const gameScreenGameEquality = createGameFieldEquality([
   'mode',
   'modeSpecific',
   'nomineeIds',
+  'houseWelcome',
   'pendingEviction',
   'pendingMinigame',
   'phase',

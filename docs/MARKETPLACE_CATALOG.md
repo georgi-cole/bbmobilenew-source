@@ -210,12 +210,16 @@ Remove automatic advertising breaks while keeping optional rewarded opportunitie
 
 Optional rewarded opportunities remain available by choice. 75% of this purchase counts toward a future VIP upgrade. The final upgrade price is rounded to the nearest supported store tier.
 
+## First Classic season
+
+Reality Mode is included from the opening through the end of the first Classic season. Sign in to claim it once per account. The access stays with that saved season and requires no purchase or timed claim.
+
 ## Free Reality Mode preview
 
 - Duration: 3 days from claim, once per player account.
 - iOS: `com.georgicole.thebigeye.realitymode.3daytrial`, a zero-price, non-consumable 3-day Trial. Android: free in-game claim.
 - Availability: when enabled, after the player is eliminated from a regular season.
-- Includes Reality Mode for the trial period. When it ends, the current season continues in Standard unless the player owns Reality Mode.
+- Includes Reality Mode for the trial period. When it ends, Standard resumes unless the current season includes Reality Mode or the player owns it.
 
 ## Consumable products
 

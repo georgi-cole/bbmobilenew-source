@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import PlayerAccount from './PlayerAccount'
 import type { AccountProfileSyncStatus } from '../../services/backend/playerAccountProfiles'
+import type { GameState } from '../../types'
 
 const mocks = vi.hoisted(() => ({ navigate: vi.fn(), retry: vi.fn() }))
 let syncStatus: AccountProfileSyncStatus = 'synced'
@@ -14,6 +15,11 @@ const initialProfiles = ['Deni', 'Sara', 'Kiki'].map((name) => ({
 let profiles = initialProfiles
 let activeProfileId: string | null = null
 let isGuest = false
+let game: Pick<GameState, 'status' | 'week' | 'phase'> & Partial<GameState> = {
+  status: undefined,
+  week: 1,
+  phase: 'season_start',
+}
 
 vi.mock('react-router', () => ({
   useNavigate: () => mocks.navigate,
@@ -24,7 +30,7 @@ vi.mock('../../store/hooks', () => ({
   useAppSelector: (selector: (state: unknown) => unknown) =>
     selector({
       profiles: { profiles, activeProfileId, isGuest },
-      game: { status: 'idle', week: 1, phase: 'season_start' },
+      game,
     }),
 }))
 vi.mock('../../safety/usePlayerSafety', () => ({ usePlayerSafety: () => null }))
@@ -56,6 +62,7 @@ beforeEach(() => {
   profiles = initialProfiles
   activeProfileId = null
   isGuest = false
+  game = { status: undefined, week: 1, phase: 'season_start' }
   vi.clearAllMocks()
 })
 
@@ -142,3 +149,35 @@ it('automatically uses the only local profile instead of asking the player to ch
     state: { from: '/', autoSelectSingle: true },
   })
 })
+
+it.each([
+  [true, false],
+  [false, false],
+  [true, true],
+  [false, true],
+])(
+  'adopts actual guest opening progress, not an active placeholder (signed in: %s, opening: %s)',
+  async (accountPresent, openingPresent) => {
+    signedIn = accountPresent
+    profiles = []
+    isGuest = true
+    game = {
+      status: 'active',
+      week: 1,
+      phase: 'season_start',
+    }
+    if (openingPresent)
+      game.houseWelcome = { version: 2, beat: 'lia', guestIds: ['lia', 'finn', 'rae'] }
+    render(<PlayerAccount />)
+
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: accountPresent ? 'Create Profile' : 'Play without signing in',
+      })
+    )
+
+    expect(mocks.navigate).toHaveBeenCalledWith('/profile/dressing-room', {
+      state: expect.objectContaining({ createProfile: true, adoptGuestRun: openingPresent }),
+    })
+  }
+)

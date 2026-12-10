@@ -1,7 +1,17 @@
 import type { AppLanguage } from './languages'
 
 export const EN_US_MESSAGES = {
-  'classic.fullSeasonFree': 'Full season · Free',
+  'classicWelcome.title': 'Your first season in Reality Mode',
+  'classicWelcome.offer':
+    'Sign in to unlock Reality Mode for your entire first Classic season, free of charge.',
+  'classicWelcome.confirmTitle': 'Start without signing in?',
+  'classicWelcome.confirm':
+    'You are not signed in. Your free Reality Mode season and account-linked VIP features require sign-in. Continue with a standard season, or sign in to check your access.',
+  'classicWelcome.failed':
+    'Reality Mode could not be unlocked. Try again or start a standard season.',
+  'classicWelcome.standard': 'Start standard season',
+  'classicWelcome.retry': 'Try again',
+  'classicWelcome.cancel': 'Cancel',
   'realityPreview.button': 'Reality Mode preview',
   'realityPreview.title': 'Try Reality Mode',
   'realityPreview.terms': 'Play your next season in Reality Mode, free for {days} days.',
@@ -191,7 +201,17 @@ const EN_GB_MESSAGES = {
 } satisfies PartialMessageCatalog
 
 const FR_FR_MESSAGES = {
-  'classic.fullSeasonFree': 'Saison complète · Gratuite',
+  'classicWelcome.title': 'Votre première saison en mode Réalité',
+  'classicWelcome.offer':
+    'Connectez-vous pour débloquer gratuitement le mode Réalité pour toute votre première saison classique.',
+  'classicWelcome.confirmTitle': 'Commencer sans se connecter ?',
+  'classicWelcome.confirm':
+    'Vous n’êtes pas connecté. La saison gratuite en mode Réalité et les fonctionnalités VIP liées à votre compte nécessitent une connexion. Lancez une saison standard ou connectez-vous pour vérifier vos accès.',
+  'classicWelcome.failed':
+    'Impossible d’activer le mode Réalité. Réessayez ou lancez une saison standard.',
+  'classicWelcome.standard': 'Lancer une saison standard',
+  'classicWelcome.retry': 'Réessayer',
+  'classicWelcome.cancel': 'Annuler',
   'realityPreview.button': 'Essai du mode Réalité',
   'realityPreview.title': 'Essayer le mode Réalité',
   'realityPreview.terms':
@@ -375,7 +395,17 @@ const FR_FR_MESSAGES = {
 } satisfies MessageCatalog
 
 const IT_IT_MESSAGES = {
-  'classic.fullSeasonFree': 'Stagione completa · Gratis',
+  'classicWelcome.title': 'La tua prima stagione in modalità Reality',
+  'classicWelcome.offer':
+    'Accedi per sbloccare gratuitamente la modalità Reality per tutta la tua prima stagione Classica.',
+  'classicWelcome.confirmTitle': 'Iniziare senza accedere?',
+  'classicWelcome.confirm':
+    'Non hai effettuato l’accesso. La stagione gratuita in modalità Reality e le funzioni VIP collegate al tuo account richiedono l’accesso. Inizia una stagione standard oppure accedi per verificare i tuoi contenuti.',
+  'classicWelcome.failed':
+    'Impossibile sbloccare la modalità Reality. Riprova o inizia una stagione standard.',
+  'classicWelcome.standard': 'Inizia una stagione standard',
+  'classicWelcome.retry': 'Riprova',
+  'classicWelcome.cancel': 'Annulla',
   'realityPreview.button': 'Prova della modalità Reality',
   'realityPreview.title': 'Prova la modalità Reality',
   'realityPreview.terms':
@@ -559,7 +589,17 @@ const IT_IT_MESSAGES = {
 } satisfies MessageCatalog
 
 const ES_ES_MESSAGES = {
-  'classic.fullSeasonFree': 'Temporada completa · Gratis',
+  'classicWelcome.title': 'Tu primera temporada en el modo Reality',
+  'classicWelcome.offer':
+    'Inicia sesión para desbloquear gratis el modo Reality durante toda tu primera temporada Clásica.',
+  'classicWelcome.confirmTitle': '¿Empezar sin iniciar sesión?',
+  'classicWelcome.confirm':
+    'No has iniciado sesión. La temporada gratis en modo Reality y las funciones VIP vinculadas a tu cuenta requieren iniciar sesión. Empieza una temporada estándar o inicia sesión para comprobar tu acceso.',
+  'classicWelcome.failed':
+    'No se pudo desbloquear el modo Reality. Inténtalo de nuevo o empieza una temporada estándar.',
+  'classicWelcome.standard': 'Empezar una temporada estándar',
+  'classicWelcome.retry': 'Volver a intentar',
+  'classicWelcome.cancel': 'Cancelar',
   'realityPreview.button': 'Prueba del modo Reality',
   'realityPreview.title': 'Prueba el modo Reality',
   'realityPreview.terms': 'Juega tu próxima temporada en modo Reality, gratis durante {days} días.',
@@ -741,7 +781,17 @@ const ES_ES_MESSAGES = {
 } satisfies MessageCatalog
 
 const PT_PT_MESSAGES = {
-  'classic.fullSeasonFree': 'Temporada completa · Grátis',
+  'classicWelcome.title': 'A tua primeira temporada no modo Reality',
+  'classicWelcome.offer':
+    'Inicia sessão para desbloquear gratuitamente o modo Reality durante toda a tua primeira temporada Clássica.',
+  'classicWelcome.confirmTitle': 'Começar sem iniciar sessão?',
+  'classicWelcome.confirm':
+    'Não tens sessão iniciada. A temporada gratuita no modo Reality e as funcionalidades VIP associadas à tua conta exigem iniciar sessão. Começa uma temporada padrão ou inicia sessão para verificar o teu acesso.',
+  'classicWelcome.failed':
+    'Não foi possível desbloquear o modo Reality. Tenta novamente ou começa uma temporada padrão.',
+  'classicWelcome.standard': 'Começar uma temporada padrão',
+  'classicWelcome.retry': 'Tentar novamente',
+  'classicWelcome.cancel': 'Cancelar',
   'realityPreview.button': 'Teste do modo Reality',
   'realityPreview.title': 'Experimenta o modo Reality',
   'realityPreview.terms':
@@ -924,7 +974,17 @@ const PT_PT_MESSAGES = {
 } satisfies MessageCatalog
 
 const DE_DE_MESSAGES = {
-  'classic.fullSeasonFree': 'Ganze Staffel · Kostenlos',
+  'classicWelcome.title': 'Deine erste Saison im Reality-Modus',
+  'classicWelcome.offer':
+    'Melde dich an, um den Reality-Modus für deine gesamte erste Klassik-Saison kostenlos freizuschalten.',
+  'classicWelcome.confirmTitle': 'Ohne Anmeldung starten?',
+  'classicWelcome.confirm':
+    'Du bist nicht angemeldet. Für deine kostenlose Reality-Saison und die mit deinem Konto verknüpften VIP-Funktionen musst du dich anmelden. Starte eine Standardsaison oder melde dich an, um deinen Zugang zu prüfen.',
+  'classicWelcome.failed':
+    'Der Reality-Modus konnte nicht freigeschaltet werden. Versuche es erneut oder starte eine Standardsaison.',
+  'classicWelcome.standard': 'Standardsaison starten',
+  'classicWelcome.retry': 'Erneut versuchen',
+  'classicWelcome.cancel': 'Abbrechen',
   'realityPreview.button': 'Reality-Modus testen',
   'realityPreview.title': 'Teste den Reality-Modus',
   'realityPreview.terms':
@@ -1107,7 +1167,15 @@ const DE_DE_MESSAGES = {
 } satisfies MessageCatalog
 
 const ZH_CN_MESSAGES = {
-  'classic.fullSeasonFree': '完整赛季 · 免费',
+  'classicWelcome.title': '你的首个真人秀模式赛季',
+  'classicWelcome.offer': '登录即可免费解锁首个经典赛季全程的真人秀模式。',
+  'classicWelcome.confirmTitle': '不登录直接开始？',
+  'classicWelcome.confirm':
+    '你尚未登录。免费的真人秀模式赛季和账号关联的VIP功能需要登录才能使用。你可以开始标准赛季，或登录查看可用内容。',
+  'classicWelcome.failed': '无法解锁真人秀模式。请重试，或开始标准赛季。',
+  'classicWelcome.standard': '开始标准赛季',
+  'classicWelcome.retry': '重试',
+  'classicWelcome.cancel': '取消',
   'realityPreview.button': '真人秀模式试用',
   'realityPreview.title': '试用真人秀模式',
   'realityPreview.terms': '下一季可免费体验真人秀模式 {days} 天。',
@@ -1275,7 +1343,17 @@ const ZH_CN_MESSAGES = {
 } satisfies MessageCatalog
 
 const BG_BG_MESSAGES = {
-  'classic.fullSeasonFree': 'Пълен сезон · Безплатно',
+  'classicWelcome.title': 'Първият ти сезон в режим „Риалити“',
+  'classicWelcome.offer':
+    'Влез в акаунта си, за да отключиш безплатно режим „Риалити“ за целия си първи класически сезон.',
+  'classicWelcome.confirmTitle': 'Да започнеш ли без вход в акаунта?',
+  'classicWelcome.confirm':
+    'Не си влязъл в акаунта си. За безплатния сезон в режим „Риалити“ и VIP функциите, свързани с акаунта, е необходим вход. Започни стандартен сезон или влез, за да провериш достъпа си.',
+  'classicWelcome.failed':
+    'Режим „Риалити“ не можа да се отключи. Опитай пак или започни стандартен сезон.',
+  'classicWelcome.standard': 'Започни стандартен сезон',
+  'classicWelcome.retry': 'Опитай пак',
+  'classicWelcome.cancel': 'Отказ',
   'realityPreview.button': 'Пробен достъп до Риалити режим',
   'realityPreview.title': 'Пробвай Риалити режим',
   'realityPreview.terms': 'Играй следващия си сезон в Риалити режим, безплатно за {days} дни.',
@@ -1455,7 +1533,17 @@ const BG_BG_MESSAGES = {
 } satisfies MessageCatalog
 
 const RU_RU_MESSAGES = {
-  'classic.fullSeasonFree': 'Полный сезон · Бесплатно',
+  'classicWelcome.title': 'Ваш первый сезон в режиме «Реалити»',
+  'classicWelcome.offer':
+    'Войдите в аккаунт, чтобы бесплатно открыть режим «Реалити» на весь первый классический сезон.',
+  'classicWelcome.confirmTitle': 'Начать без входа в аккаунт?',
+  'classicWelcome.confirm':
+    'Вы не вошли в аккаунт. Бесплатный сезон в режиме «Реалити» и VIP-функции, связанные с аккаунтом, требуют входа. Начните стандартный сезон или войдите, чтобы проверить доступ.',
+  'classicWelcome.failed':
+    'Не удалось открыть режим «Реалити». Попробуйте снова или начните стандартный сезон.',
+  'classicWelcome.standard': 'Начать стандартный сезон',
+  'classicWelcome.retry': 'Повторить попытку',
+  'classicWelcome.cancel': 'Отмена',
   'realityPreview.button': 'Пробный доступ к режиму «Реалити»',
   'realityPreview.title': 'Попробуйте режим «Реалити»',
   'realityPreview.terms':
@@ -1637,7 +1725,17 @@ const RU_RU_MESSAGES = {
 } satisfies MessageCatalog
 
 const UK_UA_MESSAGES = {
-  'classic.fullSeasonFree': 'Повний сезон · Безкоштовно',
+  'classicWelcome.title': 'Ваш перший сезон у режимі «Реаліті»',
+  'classicWelcome.offer':
+    'Увійдіть в обліковий запис, щоб безкоштовно відкрити режим «Реаліті» на весь перший класичний сезон.',
+  'classicWelcome.confirmTitle': 'Почати без входу в акаунт?',
+  'classicWelcome.confirm':
+    'Ви не ввійшли в акаунт. Безкоштовний сезон у режимі «Реаліті» та VIP-функції, пов’язані з акаунтом, потребують входу. Почніть стандартний сезон або ввійдіть, щоб перевірити доступ.',
+  'classicWelcome.failed':
+    'Не вдалося відкрити режим «Реаліті». Спробуйте ще раз або почніть стандартний сезон.',
+  'classicWelcome.standard': 'Почати стандартний сезон',
+  'classicWelcome.retry': 'Спробувати ще раз',
+  'classicWelcome.cancel': 'Скасувати',
   'realityPreview.button': 'Пробний доступ до режиму «Реаліті»',
   'realityPreview.title': 'Спробуйте режим «Реаліті»',
   'realityPreview.terms':
@@ -1820,7 +1918,16 @@ const UK_UA_MESSAGES = {
 } satisfies MessageCatalog
 
 const TR_TR_MESSAGES = {
-  'classic.fullSeasonFree': 'Tam sezon · Ücretsiz',
+  'classicWelcome.title': 'Reality modundaki ilk sezonun',
+  'classicWelcome.offer':
+    'İlk Klasik sezonunun tamamında Reality modunu ücretsiz açmak için giriş yap.',
+  'classicWelcome.confirmTitle': 'Oturum açmadan başlamak ister misin?',
+  'classicWelcome.confirm':
+    'Oturum açmadın. Ücretsiz Reality sezonun ve hesabına bağlı VIP özellikleri için oturum açman gerekiyor. Standart bir sezon başlat veya erişimini kontrol etmek için oturum aç.',
+  'classicWelcome.failed': 'Reality modu açılamadı. Tekrar dene veya standart bir sezon başlat.',
+  'classicWelcome.standard': 'Standart sezonu başlat',
+  'classicWelcome.retry': 'Tekrar dene',
+  'classicWelcome.cancel': 'İptal',
   'realityPreview.button': 'Reality Modu denemesi',
   'realityPreview.title': 'Reality Modunu dene',
   'realityPreview.terms': 'Bir sonraki sezonunu {days} gün boyunca ücretsiz Reality Modunda oyna.',

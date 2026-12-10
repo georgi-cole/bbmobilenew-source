@@ -99,6 +99,7 @@ export default function Settings() {
   const weekendsLocked = weekendGame.firstRealWeekendStarted === true || weekendGame.week >= 6
   const isVipActive = useAppSelector(selectIsVipActive)
   const hasDramaMode = useAppSelector(selectHasDramaModeAccess)
+  const firstSeasonReality = useAppSelector((state) => state.game?.firstSeasonReality === true)
   const hasPublicMode = useAppSelector(selectHasPublicModeAccess)
   const pendingPublicModeEnabled = useAppSelector((state) => state.game.pendingPublicModeEnabled)
   const activePublicModeEnabled = useAppSelector((state) => state.game.publicModeEnabled === true)
@@ -114,7 +115,7 @@ export default function Settings() {
   )
   const { systemLanguage, t } = useI18n()
   const hasRealityAccess = hasDramaMode || settings.gameUX.dramaModeAdminOverride
-  const showRealitySettings = hasRealityAccess && settings.gameUX.dramaMode
+  const showRealitySettings = hasRealityAccess && (firstSeasonReality || settings.gameUX.dramaMode)
   const publicModeQueuedMessage =
     typeof pendingPublicModeEnabled === 'boolean'
       ? pendingPublicModeEnabled
@@ -346,23 +347,27 @@ export default function Settings() {
             : item.id === 'publicMode'
               ? hasPublicMode || settings.sim.publicModeAdminOverride
               : true
+        const includedWithSeason = item.id === 'dramaMode' && firstSeasonReality
         const checked =
-          item.id === 'weekends' && weekendsLocked
+          includedWithSeason ||
+          (item.id === 'weekends' && weekendsLocked
             ? weekendGame.weekendsEnabledForSeason !== false
             : item.gated && !hasAccess
               ? false
-              : item.get(settings)
+              : item.get(settings))
         const toggleControl = (
           <>
             <label className="settings-row__label">
               {item.label}
-              {item.badge && <span className="settings-row__badge">{item.badge}</span>}
+              {item.badge && !includedWithSeason && (
+                <span className="settings-row__badge">{item.badge}</span>
+              )}
             </label>
             <input
               type="checkbox"
               className="settings-toggle"
               checked={checked}
-              disabled={item.disabled}
+              disabled={item.disabled || includedWithSeason}
               onChange={(event) => {
                 if (item.gated && !hasAccess) {
                   event.preventDefault()

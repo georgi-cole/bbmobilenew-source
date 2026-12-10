@@ -61,6 +61,7 @@ import { createRunSnapshotAutosaveController } from './runSnapshotAutosave'
 import { prepareSnapshotJson } from './snapshotSerialization'
 import { batchNestedDispatchSubscriptions } from './nestedDispatchBatching'
 import { isRunAutosaveSuspended } from './runAutosaveGate'
+import { hasMeaningfulGameProgress } from './gameProgress'
 import cwgoReducer from '../features/cwgo/cwgoCompetitionSlice'
 import holdTheWallReducer from '../features/holdTheWall/holdTheWallSlice'
 import biographyBlitzReducer from '../features/biographyBlitz/biography_blitz_logic'
@@ -301,17 +302,6 @@ if (typeof window !== 'undefined' && !isPracticeDayRuntime) {
     if (event.key !== SETTINGS_STORAGE_KEY) return
     store.dispatch(importSettings(loadSettings()))
   })
-}
-
-function hasMeaningfulGameProgress(game: ReturnType<typeof store.getState>['game']): boolean {
-  return (
-    game.mode === 'survival' ||
-    game.week > 1 ||
-    (game.phase !== 'season_start' && game.phase !== 'week_start') ||
-    Boolean(game.runId) ||
-    Boolean(game.pendingEviction) ||
-    Boolean(game.seasonFinale)
-  )
 }
 
 // Autosaves are coalesced so a single Play transition can update several Redux

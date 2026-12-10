@@ -12,6 +12,7 @@
 //  - Legacy single-slot and embedded multi-run saves are migrated safely.
 
 import type { GameState } from '../types'
+import { openingRecoveryBackupKey, openingRecoveryDismissalKey } from './openingRecoveryStorage'
 import { takePreparedSnapshotJson } from './snapshotSerialization'
 import type { GameMode, SeasonExpansionMode } from '../modes/modeTypes'
 import { normalizeGameMode } from '../modes/gameModes'
@@ -890,6 +891,8 @@ export function clearSeasonSnapshot(key: string): void {
 /** Remove every persistence record owned by a profile. Safe to call during deletion. */
 export function clearProfileSaveStorage(profileId: string): void {
   try {
+    removeDurableItem(openingRecoveryBackupKey(profileId))
+    removeDurableItem(openingRecoveryDismissalKey(profileId))
     removeDurableItem(savedStateKeyForProfile(profileId))
     removeDurableItem(savedRunsKeyForProfile(profileId))
     for (const slot of ALL_RUN_SLOTS) {
