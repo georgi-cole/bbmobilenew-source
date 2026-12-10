@@ -144,13 +144,30 @@ describe('the original first-season cinematic', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('persists a cinematic skip so the guided handoff can resume from that decision', () => {
+  it('takes the visible skip button straight to the player wheel and saves that position', () => {
+    showBeat('arrival')
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to wheel' }))
+    expectAdvance('arrival', 'wheel-ready')
+    expect(harness.persist).toHaveBeenCalledOnce()
+  })
+
+  it('takes Escape to the same player wheel instead of bypassing the spin', () => {
     const view = showBeat('blackout')
     const dialog = view.container.querySelector('dialog')!
     fireEvent(dialog, new Event('cancel', { cancelable: true }))
-    expectAdvance('blackout')
+    expectAdvance('blackout', 'wheel-ready')
     expect(harness.persist).toHaveBeenCalledOnce()
   })
+
+  it.each(['wheel-ready', 'wheel-spinning', 'wheel-reveal', 'safe-reaction'] as const)(
+    'does not skip or rewind the player wheel at %s',
+    (beat) => {
+      const view = showBeat(beat)
+      expect(screen.queryByRole('button', { name: 'Skip to wheel' })).not.toBeInTheDocument()
+      fireEvent(view.container.querySelector('dialog')!, new Event('cancel', { cancelable: true }))
+      expect(harness.dispatch).not.toHaveBeenCalled()
+    }
+  )
 
   it('waits for the durable spin checkpoint before animating or revealing its outcome', async () => {
     let finishSave: (saved: boolean) => void = () => undefined

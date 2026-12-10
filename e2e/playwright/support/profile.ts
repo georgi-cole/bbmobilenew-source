@@ -1,13 +1,16 @@
 import { expect, type Page } from '@playwright/test'
 
-/** Leave the optional first-season welcome before testing the ordinary game controls. */
+/** Skip the presentation, finish the player spin, then test the ordinary game controls. */
 export async function skipHouseWelcome(page: Page): Promise<void> {
   await page.locator('.game-screen-shell').waitFor({ timeout: 30_000 })
   const welcome = page.locator('dialog.house-welcome')
   if (await welcome.count()) {
     await welcome.waitFor({ state: 'visible' })
-    await page.keyboard.press('Escape')
-    await welcome.waitFor({ state: 'hidden' })
+    const skip = welcome.getByRole('button', { name: 'Skip to wheel', exact: true })
+    if (await skip.isVisible()) await skip.click()
+    const spin = welcome.getByRole('button', { name: 'Spin the wheel', exact: true })
+    if (await spin.isVisible()) await spin.click()
+    await welcome.waitFor({ state: 'hidden', timeout: 15_000 })
   }
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import CinematicSkipButton from '../../components/CinematicSkipButton/CinematicSkipButton'
 import {
   FINN_WHEEL_RESULT,
   getHouseWheelRotation,
@@ -117,6 +118,9 @@ export default function FirstHouseWelcome() {
     welcome?.guestIds.map((id) => players.find((player) => player.id === id)) ?? []
   const human = players.find(({ isUser }) => isUser)
   const canPlay = Boolean(beat && shot && lia && finn && rae && human)
+  const canSkipToWheel = Boolean(
+    beat && HOUSE_WELCOME_SEQUENCE.indexOf(beat) < HOUSE_WELCOME_SEQUENCE.indexOf('wheel-ready')
+  )
 
   useEffect(() => {
     if (!canPlay || !dialog.current) return
@@ -151,8 +155,8 @@ export default function FirstHouseWelcome() {
   if (!beat || !shot || !lia || !finn || !rae || !human) return null
 
   function skip() {
-    if (!beat || activeBeat === 'wheel-spinning') return
-    dispatch(advanceHouseWelcome({ gameId, expected: beat }))
+    if (!beat || !canSkipToWheel) return
+    dispatch(advanceHouseWelcome({ gameId, expected: beat, next: 'wheel-ready' }))
     persistCurrentRunSnapshot()
   }
 
@@ -224,6 +228,14 @@ export default function FirstHouseWelcome() {
         ))}
       </div>
       <div className="house-welcome__lighting" aria-hidden="true" />
+      {canSkipToWheel && (
+        <CinematicSkipButton
+          ariaLabel={words.skipToWheel}
+          label={words.skipToWheel}
+          indicator="forward"
+          onClick={skip}
+        />
+      )}
       {beat === 'tv-awakening' && (
         <div className="house-welcome__tv-awakening" aria-hidden="true">
           <img src={artUrl('host')} alt="" />

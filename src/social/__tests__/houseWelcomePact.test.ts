@@ -81,6 +81,35 @@ it('lands on the named sector, persists the wheel result, and protects the actua
   }
 })
 
+it('skips the film to a resumable player spin without awarding the result early or replaying it', () => {
+  const game = startClassic()
+  const human = game.players.find(({ isUser }) => isUser)!
+  store.dispatch(
+    advanceHouseWelcome({ gameId: game.gameId, expected: 'arrival', next: 'wheel-ready' })
+  )
+  const saved = JSON.parse(JSON.stringify(store.getState().game))
+  store.dispatch(hydrateGame(saved))
+  expect(store.getState().game.houseWelcome).toMatchObject({
+    beat: 'wheel-ready',
+    guideStep: 'play',
+    wheelSafeIds: ['rae'],
+  })
+  expect(hasHouseWelcomeSafety(store.getState().game, human.id)).toBe(false)
+  store.dispatch(advance())
+  expect(store.getState().game.phase).toBe('season_start')
+  store.dispatch(
+    advanceHouseWelcome({ gameId: game.gameId, expected: 'wheel-ready', next: 'wheel-spinning' })
+  )
+  store.dispatch(
+    advanceHouseWelcome({ gameId: game.gameId, expected: 'wheel-spinning', next: 'wheel-ready' })
+  )
+  expect(store.getState().game.houseWelcome?.beat).toBe('wheel-spinning')
+  store.dispatch(
+    advanceHouseWelcome({ gameId: game.gameId, expected: 'wheel-spinning', next: 'wheel-reveal' })
+  )
+  expect(store.getState().game.houseWelcome?.wheelSafeIds).toEqual(['rae', human.id])
+})
+
 it.each([true, false])(
   'records Lia’s pact decision (%s) once after restoring the offer',
   (accept) => {

@@ -8,7 +8,7 @@ import {
   test,
   writeDurableItem,
 } from './support/test'
-import { openProfileCreationForm } from './support/profile'
+import { openProfileCreationForm, skipHouseWelcome } from './support/profile'
 
 const SCREEN_TIMEOUT = 30_000
 
@@ -310,8 +310,7 @@ test.describe('Original Early Start opening and guided pact', () => {
     )
     expect(recovered.game.houseWelcome?.guestIds).toEqual(['lia', 'finn', 'rae'])
 
-    await page.keyboard.press('Escape')
-    await expect(page.locator('dialog.house-welcome')).toBeHidden()
+    await skipHouseWelcome(page)
     const requestId = await guideToIncoming(page)
     await reloadAndResume(page)
     await expect(recovery).toHaveCount(0)
@@ -411,12 +410,29 @@ test.describe('Original Early Start opening and guided pact', () => {
     await answerPactAndEnterSocial(page, true)
   })
 
-  test('keeps the guide after skipping the film and respects a declined pact @smoke @mobile', async ({
+  test('skips to the player wheel, restores it, and keeps the guide with a declined pact @smoke @mobile', async ({
     page,
   }) => {
     await createFirstSeason(page, 'Opening refusal')
-    await page.keyboard.press('Escape')
-    await expect(page.locator('dialog.house-welcome')).toHaveCount(0)
+    const cinematic = page.locator('dialog.house-welcome')
+    const skip = cinematic.getByRole('button', { name: 'Skip to wheel', exact: true })
+    await expect(skip).toBeInViewport()
+    await skip.click()
+    await expect(cinematic).toHaveAttribute('data-beat', 'wheel-ready')
+    await expect(skip).toHaveCount(0)
+    const beforeSpin = (await readAppState(page)).game
+    const human = beforeSpin.players.find((player) => player.isUser)!
+    expect(beforeSpin.houseWelcome?.wheelSafeIds).toEqual(['rae'])
+    await reloadAndResume(page)
+    await expect(cinematic).toHaveAttribute('data-beat', 'wheel-ready')
+    await cinematic.getByRole('button', { name: 'Spin the wheel', exact: true }).click()
+    await expect(cinematic).toHaveAttribute('data-beat', 'wheel-spinning')
+    await expect(cinematic).toHaveAttribute('data-beat', 'wheel-reveal', { timeout: 10_000 })
+    await expect(cinematic.getByText('Safe for Day 1', { exact: true })).toBeVisible()
+    await expect(cinematic).toBeHidden({ timeout: 10_000 })
+    const afterSpin = (await readAppState(page)).game
+    expect(afterSpin.gameId).toBe(beforeSpin.gameId)
+    expect(afterSpin.houseWelcome?.wheelSafeIds).toEqual(['rae', human.id])
     await guideToIncoming(page)
     await answerPactAndEnterSocial(page, false)
   })

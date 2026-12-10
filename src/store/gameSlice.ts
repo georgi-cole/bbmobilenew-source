@@ -10505,9 +10505,13 @@ const gameSlice = createSlice({
         return
       }
       const index = HOUSE_WELCOME_SEQUENCE.findIndex((beat) => beat === expected)
-      if (index < 0 || HOUSE_WELCOME_SEQUENCE[index + 1] !== next) return
+      const skipToWheel =
+        next === 'wheel-ready' && index < HOUSE_WELCOME_SEQUENCE.indexOf('wheel-ready')
+      if (index < 0 || (!skipToWheel && HOUSE_WELCOME_SEQUENCE[index + 1] !== next)) return
       const protectedId =
-        next === 'rae-result'
+        // A presentation skip retains Rae's scripted result. The player still
+        // spins and receives their own result through the durable checkpoint.
+        next === 'rae-result' || skipToWheel
           ? welcome.guestIds[2]
           : next === 'wheel-reveal'
             ? state.players.find((player) => player.isUser)?.id

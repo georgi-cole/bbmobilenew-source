@@ -20,6 +20,11 @@
   background: #070910;
 }
 
+.house-welcome .cinematic-skip-button {
+  position: absolute;
+  min-height: 44px;
+}
+
 .house-welcome__scene,
 .house-welcome__plate,
 .house-welcome__lighting,
@@ -178,7 +183,14 @@
   grid-template-rows: auto minmax(0, 1fr);
   align-items: center;
   justify-items: center;
-  padding: max(2.85rem, calc(env(safe-area-inset-top) + 2.5rem)) 0.75rem 21%;
+  padding: max(
+      4.5rem,
+      calc(
+        max(var(--app-safe-area-top, 0px), var(--safe-top, 0px), env(safe-area-inset-top, 0px)) +
+          4rem
+      )
+    )
+    0.75rem 21%;
   animation: house-welcome-crossfade 400ms ease-out both;
 }
 
