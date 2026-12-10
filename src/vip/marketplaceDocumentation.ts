@@ -47,12 +47,16 @@ export function renderMarketplaceDocumentation(): string {
   }
 
   lines.push(
+    '## First Classic season',
+    '',
+    'Reality Mode is included from the opening through the end of the first Classic season. Sign in to claim it once per account. The access stays with that saved season and requires no purchase or timed claim.',
+    '',
     '## Free Reality Mode preview',
     '',
     `- Duration: ${REALITY_MODE_PREVIEW.days} days from claim, once per player account.`,
     `- iOS: \`${REALITY_MODE_PREVIEW.appleProductId}\`, a zero-price, non-consumable 3-day Trial. Android: free in-game claim.`,
     '- Availability: when enabled, after the player is eliminated from a regular season.',
-    '- Includes Reality Mode for the trial period. When it ends, the current season continues in Standard unless the player owns Reality Mode.',
+    '- Includes Reality Mode for the trial period. When it ends, Standard resumes unless the current season includes Reality Mode or the player owns it.',
     '',
     '## Consumable products',
     '',

@@ -11,7 +11,7 @@ import {
   type Page,
   writeDurableItem,
 } from './support/test'
-import { openProfileCreationForm } from './support/profile'
+import { openProfileCreationForm, skipHouseWelcome } from './support/profile'
 import { mkdir } from 'node:fs/promises'
 import {
   incomingDockButton,
@@ -101,6 +101,7 @@ async function startCampaignFromHome(page: Page, playerName: string): Promise<vo
   const playMenu = page.getByRole('navigation', { name: 'Play menu' })
   await expect(playMenu).toBeVisible()
   await playMenu.getByRole('button', { name: 'Classic', exact: true }).click()
+  await skipHouseWelcome(page)
   await assertCampaignReady(page, playerName)
 }
 

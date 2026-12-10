@@ -23,6 +23,8 @@ import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import { RealityModePreviewContext } from '../../vip/realityModePreviewContext'
 import { gameScreenGameEquality } from './gameScreenGameEquality'
+import FirstHouseWelcome from './FirstHouseWelcome'
+import { hasHouseWelcomeSafety } from '../../features/houseWelcome'
 import { getPresentedRosterPlayers } from '../../features/reserveEntrants/wildcardReplacement'
 import {
   addTvEvent,
@@ -784,6 +786,8 @@ function FullGameScreen() {
     }
     if (game.posWinnerId === p.id || p.status.includes('pos')) parts.push('pos')
     if (povProtectedIds.has(p.id)) parts.push('veto_safe')
+    if (!isEvicted && hasHouseWelcomeSafety(game, p.id) && !parts.includes('immune'))
+      parts.push('immune')
     // The last-place auto-nominee is already determined when competition
     // results are committed, even though the full nominee list is not finalized
     // until nominations. Reflect that rule immediately on the results screen.
@@ -3032,6 +3036,7 @@ function FullGameScreen() {
           <HouseguestInfoDialog player={previewPlayer} onClose={() => setPreviewPlayer(null)} />
         )}
       </div>
+      <FirstHouseWelcome />
       {game.tribunalInvitationTransition && humanPlayer && (
         <Suspense fallback={<TribunalCinematicLoading />}>
           <TribunalDecisionCinematic

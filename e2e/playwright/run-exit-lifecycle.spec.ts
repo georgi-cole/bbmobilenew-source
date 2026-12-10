@@ -1,3 +1,4 @@
+import { skipHouseWelcome } from './support/profile'
 import {
   closeDebugPanelIfOpen,
   dismissPermissionPromptIfPresent,
@@ -50,6 +51,7 @@ async function startClassicSeason(page: Page): Promise<void> {
   const playMenu = page.getByRole('navigation', { name: 'Play menu' })
   await expect(playMenu).toBeVisible()
   await playMenu.getByRole('button', { name: 'Classic', exact: true }).click()
+  await skipHouseWelcome(page)
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible({
     timeout: SCREEN_TIMEOUT_MS,
   })

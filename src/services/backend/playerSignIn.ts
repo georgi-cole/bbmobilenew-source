@@ -210,14 +210,34 @@ export async function finishPlayerOAuth(href: string): Promise<boolean> {
   })
 }
 
+export async function claimClassicWelcomeSeason(expectedAccountId: string, seasonId: string) {
+  return withBackendAuthLock(PURPOSE, async (client) => {
+    const {
+      data: { session },
+      error,
+    } = await client.auth.getSession()
+    if (error || !session || playerAccount(session.user)?.id !== expectedAccountId)
+      throw new Error('Sign in again to claim the welcome season.')
+    const { claimed } = await accountRequest<{ claimed: boolean }>(
+      client,
+      session.access_token,
+      { action: 'claim-classic-welcome-season', seasonId },
+      8000
+    )
+    return claimed === true
+  })
+}
+
 async function accountRequest<T>(
   client: SupabaseClient,
   token: string,
-  body: Record<string, string>
+  body: Record<string, string>,
+  timeout?: number
 ): Promise<T> {
   const { data, error } = await client.functions.invoke<T>('player-account', {
     headers: { Authorization: `Bearer ${token}` },
     body,
+    timeout,
   })
   if (error) throw error
   if (!data) throw new Error('The account service did not respond.')

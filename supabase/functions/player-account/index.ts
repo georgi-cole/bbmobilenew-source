@@ -58,7 +58,11 @@ Deno.serve(async (request) => {
   const accessToken = request.headers.get('Authorization')?.match(/^Bearer (\S+)$/i)?.[1]
   if (!accessToken) return respond({ error: 'Sign-in required.' }, 401)
   const body = await request.json().catch(() => null)
-  if (body?.action !== 'save-apple-token' && body?.action !== 'delete-account')
+  if (
+    body?.action !== 'save-apple-token' &&
+    body?.action !== 'delete-account' &&
+    body?.action !== 'claim-classic-welcome-season'
+  )
     return respond({ error: 'Invalid account request.' }, 400)
 
   try {
@@ -79,6 +83,27 @@ Deno.serve(async (request) => {
       user.app_metadata.player_analytics_admin === true
     )
       return respond({ error: 'This account is unavailable to the player account service.' }, 403)
+
+    if (body.action === 'claim-classic-welcome-season') {
+      const seasonId = body.seasonId
+      if (
+        typeof seasonId !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(seasonId)
+      )
+        return respond({ error: 'Invalid Classic season ID.' }, 400)
+      const grants = admin.from('classic_welcome_seasons')
+      const { error: claimError } = await grants.upsert(
+        { user_id: user.id, season_id: seasonId },
+        { onConflict: 'user_id', ignoreDuplicates: true }
+      )
+      if (claimError) throw claimError
+      const { data: grant, error: readError } = await grants
+        .select('season_id')
+        .eq('user_id', user.id)
+        .single()
+      if (readError) throw readError
+      return respond({ claimed: grant.season_id === seasonId })
+    }
 
     const apple = user.identities?.some((identity) => identity.provider === 'apple') ?? false
     const tokens = admin.from('player_apple_tokens')

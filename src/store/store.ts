@@ -308,6 +308,7 @@ function hasMeaningfulGameProgress(game: ReturnType<typeof store.getState>['game
     game.mode === 'survival' ||
     game.week > 1 ||
     (game.phase !== 'season_start' && game.phase !== 'week_start') ||
+    Boolean(game.houseWelcome) ||
     Boolean(game.runId) ||
     Boolean(game.pendingEviction) ||
     Boolean(game.seasonFinale)

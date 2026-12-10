@@ -8,6 +8,7 @@ import {
 interface SocialModeState {
   game?: {
     dramaSocialMode?: boolean
+    firstSeasonReality?: true
   }
   settings?: {
     gameUX?: {
@@ -29,6 +30,7 @@ export function getEffectiveSocialMode(state: SocialModeState): SocialMode {
   const adminOverride = state.settings?.gameUX?.dramaModeAdminOverride === true
   const settingEnabled = state.settings?.gameUX?.dramaMode === true
   if (adminOverride) return settingEnabled ? 'drama' : 'normal'
+  if (state.game?.firstSeasonReality) return 'drama'
 
   if (state.vip === undefined) {
     const selected =

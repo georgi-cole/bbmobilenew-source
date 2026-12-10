@@ -32,6 +32,7 @@ import type { Player } from '../../types'
 import type { RequiredConfessionalPresentation } from './requiredConfessionalPresentation'
 import { expandCupidIds, isCupidArrowActive } from '../../features/twists/cupidArrow'
 import { isBellaHeirImmune } from '../../features/twists/bellasWill'
+import { hasHouseWelcomeSafety } from '../../features/houseWelcome'
 import { buildConfessionalDecisionUnits, type ConfessionalDecisionUnit } from './cupidDecisionUnits'
 import { buildVoxFirstImpressions, type VoxFirstImpression } from './voxFirstImpression'
 import {
@@ -230,6 +231,7 @@ function NominationsDecision({ presentation, onDecisionCommitted }: Omit<Props, 
       (!isVoxPopuli || !voxImmunityWinnerId || player.id !== voxImmunityWinnerId) &&
       (isVoxPopuli || !lohIds.has(player.id)) &&
       !isMissionOpeningProtected(game, player.id) &&
+      !hasHouseWelcomeSafety(game, player.id) &&
       !isBellaHeirImmune(game, player.id) &&
       !(
         game.storeNominationProtections?.some(
@@ -265,7 +267,8 @@ function NominationsDecision({ presentation, onDecisionCommitted }: Omit<Props, 
     game.publicModeEnabled === true &&
     !isDoubleEviction &&
     game.lastHohCompFinisherId &&
-    !isBellaHeirImmune(game, game.lastHohCompFinisherId)
+    !isBellaHeirImmune(game, game.lastHohCompFinisherId) &&
+    !hasHouseWelcomeSafety(game, game.lastHohCompFinisherId)
       ? game.lastHohCompFinisherId
       : null
   const [selectedIds, setSelectedIds] = useState<string[]>([])

@@ -39,6 +39,7 @@ import {
 } from '../../services/backend/playerAccountProfiles'
 import {
   clearSavedRun,
+  flushSavePersistence,
   loadSavedRunProfile,
   type SavedSeasonSnapshot,
 } from '../../store/saveStatePersistence'
@@ -63,6 +64,13 @@ import AssetPreloaderOverlay from '../../components/AssetPreloaderOverlay/AssetP
 import ConfirmExitModal from '../../components/ConfirmExitModal/ConfirmExitModal'
 import { useTranslate } from '../../i18n'
 import { RealityModePreviewContext } from '../../vip/realityModePreviewContext'
+import { getCurrentPlayerAccount } from '../../services/backend/playerSignIn'
+import { isPlayerSignInConfigured, isPlayerSignInPreview } from '../../services/backend/config'
+import { canUseAdultServices } from '../../safety/playerSafety'
+import {
+  prepareClassicWelcomeSeason,
+  recordClassicWelcomeSeasonStarted,
+} from '../../vip/classicWelcomeSeason'
 import SurvivorRulesModal from '../../components/ConfirmExitModal/SurvivorRulesModal'
 import { SoundManager } from '../../services/sound/SoundManager'
 import { beginGameplayAudioExit } from '../../services/sound/audioRouteOwnership'
@@ -99,6 +107,7 @@ import { buildAchievementSummary } from '../../store/achievementSummary'
 import {
   selectHasCupidArrowAccess,
   selectHasSurvivalModeAccess,
+  selectOwnsDramaMode,
   selectHasVoxPopuliAccess,
 } from '../../store/vipSlice'
 import { selectDebugExpansionUnlocks } from '../../store/uiSlice'
@@ -299,6 +308,7 @@ export default function HomeHub() {
   )
   const seasonArchives = useAppSelector((state) => state.game.seasonArchives ?? [])
   const ownsCupidArrow = useAppSelector(selectHasCupidArrowAccess)
+  const ownsRealityMode = useAppSelector(selectOwnsDramaMode)
   const ownsSurvivalMode = useAppSelector(selectHasSurvivalModeAccess)
   const ownsVoxPopuli = useAppSelector(selectHasVoxPopuliAccess)
   const debugExpansionUnlocks = useAppSelector(selectDebugExpansionUnlocks)
@@ -419,6 +429,8 @@ export default function HomeHub() {
   const [weatherPermissionBusy, setWeatherPermissionBusy] = useState(false)
   const menuVisible = splashDone && !weatherPermissionOpen
   const [preloading, setPreloading] = useState(autoStartGame)
+  const [welcomeDialog, setWelcomeDialog] = useState<'offer' | 'confirm' | 'failed'>()
+  const welcomeChecking = useRef(false)
   const requestedMenu = new URLSearchParams(location.search).get('menu')
   const [playSelectionOpen, setPlaySelectionOpen] = useState(requestedMenu === 'play')
   const [housematesBioOpen, setHousematesBioOpen] = useState(false)
@@ -611,7 +623,7 @@ export default function HomeHub() {
     navigate(gameRoute)
   }
 
-  function startSeasonRun(ruleset: SeasonRuleset) {
+  async function startSeasonRun(ruleset: SeasonRuleset, standard = false) {
     SoundManager.unlockFromGesture()
 
     if (ruleset === 'cupidArrow' && !cupidArrowAvailable) {
@@ -627,33 +639,78 @@ export default function HomeHub() {
       return
     }
 
+    if (welcomeChecking.current) return
+    const archives =
+      !isGuest && activeProfileId
+        ? (loadSeasonArchives(archiveKeyForProfile(activeProfileId)) ?? [])
+        : seasonArchives
+    let welcomeAccountId: string | undefined
+    let welcomeSeasonId: string | undefined
+    if (
+      !standard &&
+      ruleset === 'classic' &&
+      archives.length === 0 &&
+      !ownsRealityMode &&
+      isPlayerSignInConfigured() &&
+      !isPlayerSignInPreview() &&
+      canUseAdultServices()
+    ) {
+      welcomeChecking.current = true
+      try {
+        const account = await getCurrentPlayerAccount()
+        if (!account) {
+          setWelcomeDialog('offer')
+          return
+        }
+        if (isGuest || !activeProfileId) {
+          navigate('/profile/account', { state: { classicWelcome: true } })
+          return
+        }
+        welcomeAccountId = account.id
+        welcomeSeasonId = await prepareClassicWelcomeSeason(account.id)
+      } catch {
+        setWelcomeDialog('failed')
+        return
+      } finally {
+        welcomeChecking.current = false
+      }
+    }
+
     beginGameplayAudioExit()
     // resetGame creates the new run ID. Keep reset + ruleset selection inside a
     // single autosave-suspended operation so an expansion never briefly saves a
     // second Classic slot before expansionMode is applied. The transient launch
     // intent also lets reset-time schedulers distinguish Classic from Vox/Cupid.
     withRunAutosaveSuspended(() => {
-      withSeasonLaunchIntent(ruleset, () => {
-        if (!isGuest && !activeProfileId) dispatch(enterGuestMode())
-        if (!isGuest && activeProfileId) {
-          const archives = loadSeasonArchives(archiveKeyForProfile(activeProfileId)) ?? []
-          dispatch(resetGame(archives))
-        } else {
-          dispatch(resetGame(undefined))
-        }
+      withSeasonLaunchIntent(
+        ruleset,
+        () => {
+          if (!isGuest && !activeProfileId) dispatch(enterGuestMode())
+          if (!isGuest && activeProfileId) {
+            dispatch(resetGame(archives))
+          } else {
+            dispatch(resetGame(undefined))
+          }
 
-        const expansion = rulesetExpansion(ruleset)
-        dispatch(setSeasonExpansion(expansion))
-        if (expansion === 'cupidArrow') {
-          dispatch(setVoxPopuliSchedule(null))
-          dispatch(activateCupidArrowNow())
-        } else if (expansion === 'voxPopuli') {
-          dispatch(setCupidArrowSchedule(null))
-          dispatch(activateVoxPopuliNow())
-        }
-      })
+          const expansion = rulesetExpansion(ruleset)
+          dispatch(setSeasonExpansion(expansion))
+          if (expansion === 'cupidArrow') {
+            dispatch(setVoxPopuliSchedule(null))
+            dispatch(activateCupidArrowNow())
+          } else if (expansion === 'voxPopuli') {
+            dispatch(setCupidArrowSchedule(null))
+            dispatch(activateVoxPopuliNow())
+          }
+        },
+        welcomeSeasonId
+      )
     })
+    if (welcomeAccountId && welcomeSeasonId) {
+      persistCurrentRunSnapshot()
+      if (await flushSavePersistence()) recordClassicWelcomeSeasonStarted(welcomeAccountId)
+    }
 
+    setWelcomeDialog(undefined)
     setPlaySelectionOpen(false)
     setPreloading(true)
   }
@@ -946,6 +1003,36 @@ export default function HomeHub() {
         busy={weatherPermissionBusy}
         onConfirm={() => void handleRequestWeatherPermission()}
         onCancel={handleDeferWeatherPermission}
+      />
+
+      <ConfirmExitModal
+        open={welcomeDialog !== undefined}
+        title={t(
+          welcomeDialog === 'confirm' ? 'classicWelcome.confirmTitle' : 'classicWelcome.title'
+        )}
+        description={t(
+          welcomeDialog === 'confirm'
+            ? 'classicWelcome.confirm'
+            : welcomeDialog === 'failed'
+              ? 'classicWelcome.failed'
+              : 'classicWelcome.offer'
+        )}
+        confirmLabel={t(
+          welcomeDialog === 'confirm'
+            ? 'classicWelcome.standard'
+            : welcomeDialog === 'failed'
+              ? 'classicWelcome.retry'
+              : 'realityPreview.signIn'
+        )}
+        secondaryLabel={welcomeDialog === 'failed' ? t('classicWelcome.standard') : undefined}
+        cancelLabel={t('classicWelcome.cancel')}
+        onConfirm={() => {
+          if (welcomeDialog === 'confirm') void startSeasonRun('classic', true)
+          else if (welcomeDialog === 'failed') void startSeasonRun('classic')
+          else navigate('/profile/account', { state: { classicWelcome: true } })
+        }}
+        onSecondary={() => void startSeasonRun('classic', true)}
+        onCancel={() => setWelcomeDialog(welcomeDialog === 'offer' ? 'confirm' : undefined)}
       />
 
       {housematesBioOpen && (

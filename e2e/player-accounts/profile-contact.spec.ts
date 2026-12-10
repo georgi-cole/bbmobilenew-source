@@ -5,7 +5,7 @@ import { test, type Page, type TestInfo } from '@playwright/test'
 import { getAppearanceAsset, SELECTABLE_LOOKS } from '../../src/appearance/catalog'
 import type { PlayerAudience } from '../../src/services/backend/audienceService'
 import type { ProfileContact } from '../../src/services/backend/profileContact'
-import { openProfileCreationForm } from '../playwright/support/profile'
+import { openProfileCreationForm, skipHouseWelcome } from '../playwright/support/profile'
 import {
   dismissPermissionPromptIfPresent,
   expect,
@@ -402,6 +402,7 @@ async function startSeason(page: Page) {
     .getByRole('navigation', { name: 'Play menu' })
     .getByRole('button', { name: 'Classic', exact: true })
     .click()
+  await skipHouseWelcome(page)
   await expect.poll(async () => (await readAppState(page)).game.status).toBe('active')
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible({
     timeout: 60000,

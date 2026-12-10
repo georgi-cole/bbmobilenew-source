@@ -8,7 +8,7 @@ import {
   type Page,
   type TestInfo,
 } from './support/test'
-import { openProfileCreationForm } from './support/profile'
+import { openProfileCreationForm, skipHouseWelcome } from './support/profile'
 
 /**
  * Authentic PR screenshots: React components, Redux reducers and the Faux TV
@@ -50,6 +50,7 @@ async function startCaptureGame(page: Page) {
       exact: true,
     })
     .click()
+  await skipHouseWelcome(page)
   await expect(page.getByRole('toolbar', { name: 'Game actions' })).toBeVisible()
 }
 

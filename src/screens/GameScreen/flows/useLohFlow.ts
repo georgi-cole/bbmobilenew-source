@@ -13,6 +13,7 @@ import {
   isCupidArrowActive,
 } from '../../../features/twists/cupidArrow'
 import { isBellaHeirImmune } from '../../../features/twists/bellasWill'
+import { hasHouseWelcomeSafety } from '../../../features/houseWelcome'
 
 interface UseLohFlowOptions {
   game: RootState['game']
@@ -126,6 +127,7 @@ export function useLohFlow({
   const publicAutoNomineeId =
     canUsePublicNomineeRule &&
     game.lastHohCompFinisherId &&
+    !hasHouseWelcomeSafety(game, game.lastHohCompFinisherId) &&
     !isBellaHeirImmune(game, game.lastHohCompFinisherId)
       ? game.lastHohCompFinisherId
       : null
@@ -186,6 +188,7 @@ export function useLohFlow({
     const candidates = alivePlayers.filter(
       (player) =>
         !lohIds.has(player.id) &&
+        !hasHouseWelcomeSafety(game, player.id) &&
         !isBellaHeirImmune(game, player.id) &&
         !(
           game.storeNominationProtections?.some(

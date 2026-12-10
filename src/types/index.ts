@@ -959,6 +959,10 @@ export interface GameState {
   tribunalSequesterGuideSeen?: boolean
   tribunalHighlightsShortcutSeen?: boolean
   tribunalHighlights?: TribunalHighlight[]
+  /** Saved for the first Classic season's playable welcome. */
+  houseWelcome?: import('../features/houseWelcome').HouseWelcome
+  /** Full-season Reality access attached to the eligible Classic run. */
+  firstSeasonReality?: true
   /** Contestant selected at launch. Profile edits never rewrite this run identity. */
   seasonContestant?: SeasonContestant
   /** Stable unique identifier for this game instance. */

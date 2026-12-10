@@ -44,6 +44,12 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-10: Reviewed the playable Classic welcome and Lia's personal pact.
+  The premiere wheel uses scripted turns with Day 1 nomination and replacement
+  protection for its winners. The event and Lia's pact are standard gameplay.
+  Responses are free. The Marketplace catalog continues to describe product
+  access, prices, and VIP benefits.
+
 - 2026-12-02: Reviewed the Ambush handoff after the Safety replacement reveal.
   Standard and VIP use the same queued card. VIP keeps its film, skip and
   fallback, with existing access and marketplace copy.
@@ -812,6 +818,8 @@ store listings or change configured prices.
   eligibility, rewards, native billing, product benefits, prices and entitlements
   remain unchanged. The existing marketplace offers and catalog apply.
 
+- 2026-12-10: Documented Reality Mode included with the first Classic season.
+  The grant is saved with the run, with no change to products or the account trial.
 - 2026-12-07: Reviewed the one-time Reality Mode preview. Its separate 72-hour
   access is available after the player is eliminated from a regular season.
   The offer follows the eviction recap. Access starts on claim and expires

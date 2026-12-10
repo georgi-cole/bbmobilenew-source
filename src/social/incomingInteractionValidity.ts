@@ -1,4 +1,5 @@
 import { isMissionBackupProtected, isMissionOpeningProtected } from '../bb/missionPowers'
+import { hasHouseWelcomeSafety } from '../features/houseWelcome'
 import { isBellaHeirImmune } from '../features/twists/bellasWill'
 import { isSameCupidPair } from '../features/twists/cupidArrow'
 import { canPlayerTargetPlayer, getCanonicalVoterId } from '../store/criticalGameRules'
@@ -38,6 +39,7 @@ export interface InteractionValidityGameState extends Partial<
     | 'bellaWill'
     | 'coLohNomineeByCoLohId'
     | 'coLohReplacementOwnerId'
+    | 'houseWelcome'
     | 'lastHohCompFinisherId'
     | 'missionPowers'
     | 'povSavedId'
@@ -466,6 +468,7 @@ function isDirectDecisionTargetEligible(
   }
   return (
     !blockedIds.some((id) => sharesOffice(game, id, subjectId)) &&
+    !hasHouseWelcomeSafety(protectionState, subjectId) &&
     !isBellaHeirImmune(protectionState, subjectId) &&
     !(decision === 'nomination'
       ? isMissionOpeningProtected(protectionState, subjectId)

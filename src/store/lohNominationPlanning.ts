@@ -1,5 +1,6 @@
 import { isMissionOpeningProtected, isMissionBackupProtected } from '../bb/missionPowers'
 import { createAction, type Reducer, type UnknownAction } from '@reduxjs/toolkit'
+import { hasHouseWelcomeSafety } from '../features/houseWelcome'
 import type { GameState, Player, TvEvent } from '../types'
 import { getCompetitionPerceptionRead } from '../ai/competition'
 import { TWIN_SHOCK_ALI_ID, TWIN_SHOCK_LIA_ID } from '../bb/twinShock'
@@ -163,6 +164,7 @@ function isStoreNominationProtected(state: GameState, playerId: string): boolean
 function canPlanAgainst(state: GameState, lohId: string, candidate: Player): boolean {
   return (
     candidate.id !== lohId &&
+    !hasHouseWelcomeSafety(state, candidate.id) &&
     !isMissionOpeningProtected(state, candidate.id) &&
     !isTwinPartnerPair(state, lohId, candidate.id) &&
     !isStoreNominationProtected(state, candidate.id)
@@ -620,7 +622,8 @@ function reconcileInitialAiNominations(previous: GameState, state: GameState): G
 }
 
 function isReplacementEligible(state: GameState, playerId: string): boolean {
-  if (isMissionBackupProtected(state, playerId)) return false
+  if (isMissionBackupProtected(state, playerId) || hasHouseWelcomeSafety(state, playerId))
+    return false
   const player = state.players.find((candidate) => candidate.id === playerId)
   if (!player || player.status === 'evicted' || player.status === 'jury') return false
   if (playerId === state.lohId || playerId === state.posWinnerId) return false

@@ -1,5 +1,16 @@
 import { expect, type Page } from '@playwright/test'
 
+/** Leave the optional first-season welcome before testing the ordinary game controls. */
+export async function skipHouseWelcome(page: Page): Promise<void> {
+  await page.locator('.game-screen-shell').waitFor({ timeout: 30_000 })
+  const welcome = page.locator('dialog.house-welcome')
+  if (await welcome.count()) {
+    await welcome.waitFor({ state: 'visible' })
+    await page.keyboard.press('Escape')
+    await welcome.waitFor({ state: 'hidden' })
+  }
+}
+
 /** Open the current Changing Room flow through the controls a player sees. */
 export async function openProfileCreationForm(page: Page): Promise<void> {
   await page
