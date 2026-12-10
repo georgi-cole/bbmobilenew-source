@@ -51,6 +51,12 @@ async function startCaptureGame(page: Page) {
     })
     .click()
   await skipHouseWelcome(page)
+  // The optional cinematic and game guide have separate visible controls.
+  // These later-season previews do not exercise the opening guide itself.
+  const openingGuide = page.locator('.season-tutorial[data-step="opening-play"]')
+  await expect(openingGuide).toBeVisible()
+  await openingGuide.getByRole('button', { name: 'Skip tour', exact: true }).click()
+  await expect(openingGuide).toBeHidden()
   await expect(page.getByRole('toolbar', { name: 'Game actions' })).toBeVisible()
 }
 

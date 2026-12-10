@@ -29,6 +29,15 @@ const SAVED_RUN_SLOT_KEY_PREFIX = 'bbmobilenew:savedRunSlot:'
 const SAVED_STATE_KEY_PREFIX = 'bbmobilenew:savedSeason:'
 const CORRUPT_SAVE_RECOVERY_KEY = 'bbmobilenew:recovery:lastCorruptSave'
 
+function playerRosterButton(page: Page, playerName: string): Locator {
+  const escapedName = playerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // Roster labels include current status badges, including the opening's
+  // Day 1 immunity. Keep the exact player identity while allowing those badges.
+  return page
+    .getByRole('region', { name: /^HUBMATES/ })
+    .getByRole('button', { name: new RegExp(`^${escapedName}(?: – .+)?$`) })
+}
+
 async function waitForHome(page: Page): Promise<void> {
   const mainMenu = page.getByRole('navigation', { name: 'Main menu' })
   await expect(mainMenu).toBeVisible({ timeout: SCREEN_TIMEOUT_MS * 2 })
@@ -89,7 +98,9 @@ async function assertCampaignReady(page: Page, playerName: string): Promise<void
   await expect(page.getByRole('toolbar', { name: 'Game actions' })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
   await expect(page.getByRole('heading', { name: /HUBMATES/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: playerName, exact: true })).toBeVisible()
+  const playerButton = playerRosterButton(page, playerName)
+  await expect(playerButton).toBeVisible()
+  await expect(playerButton).toHaveAccessibleName(`${playerName} – Immune Today`)
 }
 
 async function startCampaignFromHome(page: Page, playerName: string): Promise<void> {
@@ -709,7 +720,7 @@ test.describe('Real player core journeys', () => {
     await waitForHome(page)
     await resumeLastRun(page, 'LOH competition')
 
-    await expect(page.getByRole('button', { name: playerName, exact: true })).toBeVisible()
+    await expect(playerRosterButton(page, playerName)).toBeVisible()
     await expect(actionZone.getByLabel('Season 1, day 1', { exact: true })).toBeVisible()
   })
 
@@ -737,7 +748,7 @@ test.describe('Real player core journeys', () => {
     await waitForHome(page)
     await resumeLastRun(page, 'LOH results')
 
-    await expect(page.getByRole('button', { name: playerName, exact: true })).toBeVisible()
+    await expect(playerRosterButton(page, playerName)).toBeVisible()
   })
 
   test('production navigation returns to the active game and an unknown deep link recovers home @smoke @core-journey @mobile @release', async ({
@@ -998,7 +1009,7 @@ test.describe('Real player core journeys', () => {
     await page.reload()
     await waitForHome(page)
     await resumeLastRun(page, 'LOH competition')
-    await expect(page.getByRole('button', { name: playerName, exact: true })).toBeVisible()
+    await expect(playerRosterButton(page, playerName)).toBeVisible()
 
     await expect
       .poll(
@@ -1063,7 +1074,7 @@ test.describe('Real player core journeys', () => {
     })
 
     await resumeLastRun(page, 'LOH competition')
-    await expect(page.getByRole('button', { name: playerName, exact: true })).toBeVisible()
+    await expect(playerRosterButton(page, playerName)).toBeVisible()
     await expect(actionZone.getByLabel('LOH competition', { exact: true })).toBeVisible()
   })
 })
