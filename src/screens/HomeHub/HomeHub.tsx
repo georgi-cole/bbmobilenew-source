@@ -430,6 +430,7 @@ export default function HomeHub() {
   const menuVisible = splashDone && !weatherPermissionOpen
   const [preloading, setPreloading] = useState(autoStartGame)
   const [welcomeDialog, setWelcomeDialog] = useState<'offer' | 'confirm' | 'failed'>()
+  const [welcomeRuleset, setWelcomeRuleset] = useState<SeasonRuleset>('classic')
   const welcomeChecking = useRef(false)
   const requestedMenu = new URLSearchParams(location.search).get('menu')
   const [playSelectionOpen, setPlaySelectionOpen] = useState(requestedMenu === 'play')
@@ -648,26 +649,27 @@ export default function HomeHub() {
     let welcomeSeasonId: string | undefined
     if (
       !standard &&
-      ruleset === 'classic' &&
-      archives.length === 0 &&
       !ownsRealityMode &&
       isPlayerSignInConfigured() &&
       !isPlayerSignInPreview() &&
       canUseAdultServices()
     ) {
+      setWelcomeRuleset(ruleset)
       welcomeChecking.current = true
       try {
         const account = await getCurrentPlayerAccount()
         if (!account) {
-          setWelcomeDialog('offer')
+          setWelcomeDialog(ruleset === 'classic' && archives.length === 0 ? 'offer' : 'confirm')
           return
         }
-        if (isGuest || !activeProfileId) {
-          navigate('/profile/account', { state: { classicWelcome: true } })
-          return
+        if (ruleset === 'classic' && archives.length === 0) {
+          if (isGuest || !activeProfileId) {
+            navigate('/profile/account', { state: { classicWelcome: true } })
+            return
+          }
+          welcomeAccountId = account.id
+          welcomeSeasonId = await prepareClassicWelcomeSeason(account.id)
         }
-        welcomeAccountId = account.id
-        welcomeSeasonId = await prepareClassicWelcomeSeason(account.id)
       } catch {
         setWelcomeDialog('failed')
         return
@@ -713,6 +715,12 @@ export default function HomeHub() {
     setWelcomeDialog(undefined)
     setPlaySelectionOpen(false)
     setPreloading(true)
+  }
+
+  function signInForSeason() {
+    navigate('/profile/account', {
+      state: { classicWelcome: welcomeRuleset === 'classic', entryFrom: '/?menu=play' },
+    })
   }
 
   function openExpansion(expansion: ExpansionSelection, unlocked: boolean) {
@@ -867,7 +875,6 @@ export default function HomeHub() {
       {
         key: 'classic',
         label: 'Classic',
-        description: t('classic.fullSeasonFree'),
         icon: <HomeHubButtonIcon name="campaign" />,
         variant: 'secondary_wide',
         onClick: () => startSeasonRun('classic'),
@@ -1024,15 +1031,21 @@ export default function HomeHub() {
               ? 'classicWelcome.retry'
               : 'realityPreview.signIn'
         )}
-        secondaryLabel={welcomeDialog === 'failed' ? t('classicWelcome.standard') : undefined}
+        secondaryLabel={t(
+          welcomeDialog === 'confirm' ? 'realityPreview.signIn' : 'classicWelcome.standard'
+        )}
         cancelLabel={t('classicWelcome.cancel')}
         onConfirm={() => {
-          if (welcomeDialog === 'confirm') void startSeasonRun('classic', true)
-          else if (welcomeDialog === 'failed') void startSeasonRun('classic')
-          else navigate('/profile/account', { state: { classicWelcome: true } })
+          if (welcomeDialog === 'confirm') void startSeasonRun(welcomeRuleset, true)
+          else if (welcomeDialog === 'failed') void startSeasonRun(welcomeRuleset)
+          else signInForSeason()
         }}
-        onSecondary={() => void startSeasonRun('classic', true)}
-        onCancel={() => setWelcomeDialog(welcomeDialog === 'offer' ? 'confirm' : undefined)}
+        onSecondary={() => {
+          if (welcomeDialog === 'confirm') signInForSeason()
+          else if (welcomeDialog === 'offer') setWelcomeDialog('confirm')
+          else void startSeasonRun(welcomeRuleset, true)
+        }}
+        onCancel={() => setWelcomeDialog(undefined)}
       />
 
       {housematesBioOpen && (

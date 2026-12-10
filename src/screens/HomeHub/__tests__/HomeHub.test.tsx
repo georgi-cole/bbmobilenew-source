@@ -10,6 +10,8 @@ const mockNavigate = vi.fn()
 const mockDispatch = vi.fn()
 const mockRequestWeatherLocation = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 let mockAccountProfileSync: 'disabled' | 'syncing' = 'disabled'
+let mockSignInConfigured = false
+const mockCurrentPlayerAccount = vi.hoisted(() => vi.fn(async () => null))
 const restoredProfiles = [{ id: 'restored-first' }, { id: 'restored-second' }]
 let mockBackgroundUrl = '/assets/background.jpg'
 const mockState: {
@@ -66,6 +68,17 @@ vi.mock('../../../store/hooks', () => ({
 vi.mock('../../../services/backend/playerAccountProfiles', () => ({
   getAccountProfileSyncStatus: () => mockAccountProfileSync,
   subscribeAccountProfileSync: () => () => undefined,
+}))
+
+vi.mock('../../../services/backend/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../services/backend/config')>()),
+  isPlayerSignInConfigured: () => mockSignInConfigured,
+  isPlayerSignInPreview: () => false,
+}))
+
+vi.mock('../../../services/backend/playerSignIn', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../services/backend/playerSignIn')>()),
+  getCurrentPlayerAccount: mockCurrentPlayerAccount,
 }))
 
 vi.mock('../../../hooks/useBackgroundTheme', () => ({
@@ -195,6 +208,19 @@ async function waitForMenuReady() {
   })
 }
 
+function enableAccountWarnings() {
+  mockSignInConfigured = true
+  localStorage.setItem(
+    'bbmobilenew:player-safety:v1',
+    JSON.stringify({
+      version: 1,
+      ageBand: 'adult',
+      guardianPlayPermission: false,
+      optionalFeatures: { location: false, analytics: false, onlineServices: true, ads: false },
+    })
+  )
+}
+
 describe('HomeHub', () => {
   beforeEach(() => {
     sessionStorage.clear()
@@ -209,6 +235,8 @@ describe('HomeHub', () => {
     mockState.remoteConfig.config = null
     mockState.profiles = { activeProfileId: null, isGuest: true, profiles: [] }
     mockAccountProfileSync = 'disabled'
+    mockSignInConfigured = false
+    mockCurrentPlayerAccount.mockReset().mockResolvedValue(null)
     mockBackgroundUrl = '/assets/background.jpg'
     mockState.vip.isActive = false
     mockState.vip.entitlements.survivalMode = false
@@ -623,7 +651,7 @@ describe('HomeHub', () => {
     await waitForMenuReady()
     fireEvent.click(screen.getByRole('button', { name: 'Play' }))
     const classic = screen.getByRole('button', { name: 'Classic' })
-    expect(classic).toHaveTextContent('Full season · Free')
+    expect(classic).not.toHaveTextContent('Full season · Free')
     fireEvent.click(classic)
     expect(mockDispatch).toHaveBeenCalledWith({
       type: 'profiles/enterGuestMode',
@@ -633,6 +661,62 @@ describe('HomeHub', () => {
     expect(screen.getByTestId('asset-preloader-overlay')).toBeInTheDocument()
     expect(mockNavigate).not.toHaveBeenCalledWith('/new-season?mode=classic')
     expect(screen.queryByRole('heading', { name: 'Choose your contestant' })).toBeNull()
+  })
+
+  it('warns signed-out players before starting without account-linked VIP access', async () => {
+    enableAccountWarnings()
+    renderHomeHub()
+    fireEvent.click(screen.getByTestId('kolequant-splash'))
+    await waitForMenuReady()
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Classic' }))
+
+    await screen.findByRole('dialog', { name: 'Your first season in Reality Mode' })
+    expect(mockDispatch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Start standard season' }))
+    expect(screen.getByRole('dialog', { name: 'Start without signing in?' })).toHaveTextContent(
+      'account-linked VIP features require sign-in'
+    )
+    expect(mockDispatch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Start standard season' }))
+
+    expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'game/resetGame' }))
+    expect(screen.getByTestId('asset-preloader-overlay')).toBeInTheDocument()
+  })
+
+  it('lets the final warning return to sign-in without starting a standard season', async () => {
+    enableAccountWarnings()
+    renderHomeHub()
+    fireEvent.click(screen.getByTestId('kolequant-splash'))
+    await waitForMenuReady()
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Classic' }))
+    await screen.findByRole('dialog', { name: 'Your first season in Reality Mode' })
+    fireEvent.click(screen.getByRole('button', { name: 'Start standard season' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to claim' }))
+
+    expect(mockNavigate).toHaveBeenCalledWith('/profile/account', {
+      state: { classicWelcome: true, entryFrom: '/?menu=play' },
+    })
+    expect(mockDispatch).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('asset-preloader-overlay')).toBeNull()
+  })
+
+  it('also warns signed-out returning players and respects cancelling the season start', async () => {
+    enableAccountWarnings()
+    mockState.game.seasonArchives = [{ seasonId: 'earlier-season' }]
+    renderHomeHub()
+    fireEvent.click(screen.getByTestId('kolequant-splash'))
+    await waitForMenuReady()
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Classic' }))
+    await screen.findByRole('dialog', { name: 'Start without signing in?' })
+    expect(screen.queryByRole('dialog', { name: 'Your first season in Reality Mode' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(mockDispatch).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog', { name: 'Start without signing in?' })).toBeNull()
+    expect(screen.queryByTestId('asset-preloader-overlay')).toBeNull()
   })
 
   it('opens restored profiles from Play instead of starting a guest season', async () => {

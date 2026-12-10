@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import PlayerAvatar from '../../components/PlayerAvatar/PlayerAvatar'
 import {
   FINN_WHEEL_RESULT,
   getHouseWheelRotation,
@@ -13,24 +12,25 @@ import {
 } from '../../features/houseWelcome'
 import { useI18n } from '../../i18n/I18nContext'
 import { SoundManager } from '../../services/sound/SoundManager'
-import { answerHouseWelcomePact } from '../../social/houseWelcomePact'
 import { advanceHouseWelcome } from '../../store/gameSlice'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import { retrySavePersistenceWrites } from '../../store/saveStatePersistence'
 import { persistCompetitionCheckpoint, persistCurrentRunSnapshot } from '../../store/store'
 import type { Player } from '../../types'
 import { houseWelcomeCopy, houseWelcomeShots, houseWheelCopy } from './houseWelcomeScript'
-import '../../components/IncomingInteractionsInbox/IncomingInteractionsInbox.css'
 import './firstHouseWelcome.css'
 
-type CinematicBeat = Exclude<HouseWelcomeBeat, 'done'>
+type CinematicBeat = Exclude<HouseWelcomeBeat, 'done' | 'pact'>
 
 const artUrl = (art: string) =>
   `${import.meta.env.BASE_URL}assets/house_welcome/first-wheel-${art}.webp`
 
+const sceneArt = [...new Set(Object.values(houseWelcomeShots).map(({ art }) => art))]
+
 const cues: Partial<Record<CinematicBeat, [string, number]>> = {
   arrival: ['tv:ceremony_door', 0.32],
   blackout: ['tv:ceremony_impact', 0.38],
+  'tv-awakening': ['tv:ceremony_transition', 0.34],
   host: ['tv:ceremony_suspense', 0.36],
   'lia-spin': ['minigame:risk_wheel_spin', 0.34],
   'lia-result': ['ui:risk_wheel_stop_and_bank', 0.34],
@@ -92,7 +92,6 @@ function PremiereWheel({
 
 export default function FirstHouseWelcome() {
   const dialog = useRef<HTMLDialogElement>(null)
-  const [unavailableGameId, setUnavailableGameId] = useState('')
   const [spinSave, setSpinSave] = useState<'idle' | 'saving' | 'retry'>('idle')
   const dispatch = useAppDispatch()
   const welcome = useAppSelector((state) => state.game.houseWelcome)
@@ -109,7 +108,10 @@ export default function FirstHouseWelcome() {
     phase === 'season_start' && welcome?.beat !== 'done' ? welcome?.beat : undefined
   const shownBeat =
     activeBeat === 'wheel-spinning' && spinSave !== 'idle' ? 'wheel-ready' : activeBeat
-  const beat = welcome?.version === 2 ? (shownBeat as CinematicBeat | undefined) : undefined
+  const beat =
+    welcome?.version === 2 && shownBeat !== 'pact'
+      ? (shownBeat as CinematicBeat | undefined)
+      : undefined
   const shot = beat ? houseWelcomeShots[beat] : undefined
   const [lia, finn, rae] =
     welcome?.guestIds.map((id) => players.find((player) => player.id === id)) ?? []
@@ -121,20 +123,6 @@ export default function FirstHouseWelcome() {
     const element = dialog.current
     element.showModal()
     return () => element.close()
-  }, [canPlay])
-
-  useEffect(() => {
-    if (!canPlay) return
-    const preload = [...new Set(Object.values(houseWelcomeShots).map(({ art }) => art))].map(
-      (art) => {
-        const picture = new Image()
-        picture.src = artUrl(art)
-        return picture
-      }
-    )
-    return () => {
-      preload.length = 0
-    }
   }, [canPlay])
 
   useEffect(() => {
@@ -162,12 +150,6 @@ export default function FirstHouseWelcome() {
 
   if (!beat || !shot || !lia || !finn || !rae || !human) return null
 
-  const precedingBeat = HOUSE_WELCOME_SEQUENCE[HOUSE_WELCOME_SEQUENCE.indexOf(beat) - 1]
-  const precedingArt =
-    precedingBeat && precedingBeat !== 'done' && precedingBeat !== 'blackout'
-      ? houseWelcomeShots[precedingBeat].art
-      : undefined
-
   function skip() {
     if (!beat || activeBeat === 'wheel-spinning') return
     dispatch(advanceHouseWelcome({ gameId, expected: beat }))
@@ -184,10 +166,6 @@ export default function FirstHouseWelcome() {
     setSpinSave((await persistCompetitionCheckpoint()) ? 'idle' : 'retry')
   }
 
-  function answer(accept: boolean) {
-    if (dispatch(answerHouseWelcomePact(gameId, accept)) === false) setUnavailableGameId(gameId)
-  }
-
   const dialogue: Partial<Record<CinematicBeat, { name?: string; text: string }>> = {
     lia: { name: lia.name, text: words.lia },
     finn: {
@@ -196,6 +174,7 @@ export default function FirstHouseWelcome() {
     },
     rae: { name: rae.name, text: words.rae },
     blackout: { text: words.blackout },
+    'tv-awakening': { text: words.tvAwakening },
     host: { name: words.host, text: words.announcement },
     'lia-result': { name: lia.name, text: words.liaResult },
     'finn-result': { name: finn.name, text: words.finnResult },
@@ -232,17 +211,24 @@ export default function FirstHouseWelcome() {
         skip()
       }}
     >
-      <div className="house-welcome__scene" key={shot.art} aria-hidden="true">
-        {precedingArt && precedingArt !== shot.art && (
+      <div className="house-welcome__scene" aria-hidden="true">
+        {sceneArt.map((art) => (
           <img
-            className="house-welcome__plate house-welcome__plate--outgoing"
-            src={artUrl(precedingArt)}
+            key={art}
+            className="house-welcome__plate"
+            data-active={art === shot.art || undefined}
+            data-art={art}
+            src={artUrl(art)}
             alt=""
           />
-        )}
-        <img className="house-welcome__plate" src={artUrl(shot.art)} alt="" />
+        ))}
       </div>
       <div className="house-welcome__lighting" aria-hidden="true" />
+      {beat === 'tv-awakening' && (
+        <div className="house-welcome__tv-awakening" aria-hidden="true">
+          <img src={artUrl('host')} alt="" />
+        </div>
+      )}
       {shot.art === 'wheel' && (
         <div className="house-welcome__wheel-stage">
           <div className="house-welcome__wheel-heading">
@@ -260,7 +246,7 @@ export default function FirstHouseWelcome() {
       )}
       {beat === 'arrival' && <h1 className="house-welcome__title">{words.title}</h1>}
       {line && (
-        <div className="house-welcome__caption" key={beat} aria-live="polite">
+        <div className="house-welcome__caption" key={`caption:${beat}`} aria-live="polite">
           {rivalResult && (
             <span className="house-welcome__outcome" data-safe={rivalResult === RAE_WHEEL_RESULT}>
               {houseWheelCopy[locale][rivalResult]}
@@ -292,34 +278,6 @@ export default function FirstHouseWelcome() {
           <strong>{words.safe}</strong>
           <p>{words.safeExplanation}</p>
         </div>
-      )}
-      {beat === 'pact' && (
-        <section className="inbox-item house-welcome__offer" aria-label={words.pactTitle}>
-          <div className="inbox-item__header">
-            <PlayerAvatar player={lia} size="sm" showRelationshipOutline={false} />
-            <div className="inbox-item__title">
-              <span className="inbox-item__from">{lia.name}</span>
-              <span className="inbox-item__type">{words.pactTitle}</span>
-            </div>
-          </div>
-          <p className="inbox-item__text">{words.pact}</p>
-          <div className="inbox-item__actions inbox-item__actions--stacked">
-            {unavailableGameId === gameId ? (
-              <button type="button" className="inbox-action" onClick={skip}>
-                {words.continue}
-              </button>
-            ) : (
-              <>
-                <button type="button" className="inbox-action" onClick={() => answer(true)}>
-                  {words.accept}
-                </button>
-                <button type="button" className="inbox-action" onClick={() => answer(false)}>
-                  {words.decline}
-                </button>
-              </>
-            )}
-          </div>
-        </section>
       )}
     </dialog>
   )

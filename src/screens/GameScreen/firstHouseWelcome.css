@@ -11,8 +11,9 @@
   border: 0;
   overflow: hidden;
   isolation: isolate;
-  color: #eef4ff;
-  background: #070a16;
+  color: var(--color-text, #f8fafc);
+  background: var(--color-bg, #0d111a);
+  font: inherit;
 }
 
 .house-welcome::backdrop {
@@ -37,14 +38,21 @@
   height: 100%;
   object-fit: cover;
   object-position: center center;
-  animation:
-    house-welcome-camera 7s ease-out both,
-    house-welcome-crossfade 380ms ease-out both;
+  opacity: 0;
+  transform: scale(1.005);
+  transition:
+    opacity 480ms ease-out,
+    transform 7s ease-out;
 }
 
-.house-welcome__plate--outgoing {
-  animation: none;
-  transform: scale(1.045) translateX(-0.4%);
+.house-welcome__plate[data-active='true'] {
+  opacity: 1;
+  transform: scale(1.07) translateX(-0.75%);
+}
+
+.house-welcome__plate[data-art='host'] {
+  object-position: center top;
+  transform: none;
 }
 
 .house-welcome__scene::after {
@@ -60,9 +68,29 @@
 }
 
 .house-welcome[data-beat='host'] .house-welcome__lighting {
-  background: radial-gradient(ellipse at 50% 34%, #6fcaff91, #101c5425 48%, #04081100 65%);
+  background: radial-gradient(ellipse at 50% 20%, #b4a1f56b, #554a9025 48%, transparent 65%);
   mix-blend-mode: screen;
   animation: house-welcome-host 1.65s ease-out both;
+}
+
+.house-welcome[data-beat='tv-awakening'] .house-welcome__lighting {
+  background: #000;
+  animation: house-welcome-room-wake 2600ms ease-out both;
+}
+
+.house-welcome__tv-awakening {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  clip-path: polygon(20% 3%, 88% 3%, 88% 24%, 20% 24%);
+  animation: house-welcome-tv-wake 2600ms ease-out both;
+}
+
+.house-welcome__tv-awakening img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
 }
 
 .house-welcome[data-beat='wheel-reveal'] .house-welcome__lighting {
@@ -73,7 +101,6 @@
 
 .house-welcome__title,
 .house-welcome__caption,
-.house-welcome__offer,
 .house-welcome__choice,
 .house-welcome__decision {
   position: absolute;
@@ -103,7 +130,8 @@
   gap: 0.3rem;
   padding: 0.65rem 0.65rem 0.75rem;
   border-radius: 0.55rem;
-  background: #071022ce;
+  background: color-mix(in srgb, var(--color-bg, #0d111a) 88%, transparent);
+  border: 1px solid var(--color-line, #ffffff14);
   font-size: clamp(0.86rem, 3.65vw, 1.02rem);
   line-height: 1.4;
   animation: house-welcome-caption 220ms ease-out both;
@@ -117,13 +145,13 @@
 }
 
 .house-welcome__caption strong {
-  color: #b7d2ef;
+  color: var(--color-gold-primary, #fbbf24);
   font-size: 0.8rem;
 }
 
 .house-welcome[data-beat='blackout'] .house-welcome__caption {
   background: transparent;
-  color: #a8b8cf;
+  color: var(--color-text-muted, #ffffff7a);
   font-style: italic;
 }
 
@@ -315,10 +343,14 @@
   width: min(100%, 20rem);
   min-height: 48px;
   padding: 0.5rem 1.2rem;
-  border: 1px solid #a9c5e0bb;
+  border: 1px solid color-mix(in srgb, var(--color-accent, #6366f1) 60%, white);
   border-radius: 0.7rem;
-  background: linear-gradient(160deg, #334a77, #172c4e 70%);
-  color: #f6f7ff;
+  background: linear-gradient(
+    160deg,
+    var(--color-accent-2, #8b5cf6),
+    var(--color-accent, #6366f1) 70%
+  );
+  color: var(--color-text, #f8fafc);
   box-shadow:
     inset 0 1px #dae4ff45,
     0 0.5rem 1.7rem #040b1ddb;
@@ -345,20 +377,6 @@
   font-size: 0.9rem;
 }
 
-.house-welcome__offer.inbox-item {
-  background: #101c32f7;
-  border-color: #90acd065;
-}
-
-@keyframes house-welcome-camera {
-  from {
-    transform: scale(1.005) translateX(0);
-  }
-  to {
-    transform: scale(1.07) translateX(-0.75%);
-  }
-}
-
 @keyframes house-welcome-crossfade {
   from {
     opacity: 0;
@@ -374,6 +392,32 @@
   }
   100% {
     opacity: 1;
+  }
+}
+
+@keyframes house-welcome-tv-wake {
+  0%,
+  12% {
+    opacity: 0;
+    filter: brightness(0.25);
+  }
+  42% {
+    opacity: 1;
+    filter: brightness(1.3);
+  }
+  100% {
+    opacity: 0;
+    filter: brightness(1);
+  }
+}
+
+@keyframes house-welcome-room-wake {
+  0%,
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
   }
 }
 
@@ -424,6 +468,7 @@
 .house-welcome[data-motion='off']
   :is(
     .house-welcome__plate,
+    .house-welcome__tv-awakening,
     .house-welcome__lighting,
     .house-welcome__caption,
     .house-welcome__decision,
@@ -431,12 +476,26 @@
     .house-wheel__disc
   ) {
   animation: none;
+  transition: none;
+}
+
+.house-welcome[data-motion='off'][data-beat='tv-awakening'] .house-welcome__lighting {
+  opacity: 0;
+}
+
+.house-welcome[data-motion='off'] .house-welcome__plate {
+  transform: none;
+}
+
+.house-welcome[data-motion='off'] .house-welcome__tv-awakening {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .house-welcome[data-motion]
     :is(
       .house-welcome__plate,
+      .house-welcome__tv-awakening,
       .house-welcome__lighting,
       .house-welcome__caption,
       .house-welcome__decision,
@@ -444,5 +503,18 @@
       .house-wheel__disc
     ) {
     animation: none;
+    transition: none;
+  }
+
+  .house-welcome[data-beat='tv-awakening'] .house-welcome__lighting {
+    opacity: 0;
+  }
+
+  .house-welcome__plate {
+    transform: none;
+  }
+
+  .house-welcome__tv-awakening {
+    display: none;
   }
 }

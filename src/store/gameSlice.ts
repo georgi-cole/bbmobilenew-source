@@ -8,6 +8,7 @@ import {
   HOUSE_WELCOME_GUEST_IDS,
   HOUSE_WELCOME_SEQUENCE,
   hasHouseWelcomeSafety,
+  type OpeningGuideStep,
 } from '../features/houseWelcome'
 import {
   answerMissionPowerDecision,
@@ -10397,7 +10398,12 @@ const gameSlice = createSlice({
         houseWelcomeCast &&
         HOUSE_WELCOME_GUEST_IDS.every((id) => fresh.players.some((p) => p.id === id))
       ) {
-        fresh.houseWelcome = { version: 2, beat: 'arrival', guestIds: [...HOUSE_WELCOME_GUEST_IDS] }
+        fresh.houseWelcome = {
+          version: 2,
+          beat: 'arrival',
+          guestIds: [...HOUSE_WELCOME_GUEST_IDS],
+          guideStep: 'play',
+        }
       }
       if (welcomeSeasonId) {
         fresh.firstSeasonReality = true
@@ -10459,7 +10465,8 @@ const gameSlice = createSlice({
       if (
         state.gameId !== gameId ||
         state.phase !== 'season_start' ||
-        state.houseWelcome?.beat !== expected
+        state.houseWelcome?.beat !== expected ||
+        expected === 'done'
       )
         return
       const welcome = state.houseWelcome
@@ -10467,8 +10474,20 @@ const gameSlice = createSlice({
         welcome.beat = 'done'
         return
       }
-      if (!next) {
+      // Resume unfinished v2 openings from builds predating the guided handoff.
+      welcome.guideStep ??= 'play'
+      if (!next || expected === 'pact') {
+        // Skipping the presentation retains its scripted Day 1 outcome.
+        if (state.week === 1) {
+          const winners = [
+            welcome.guestIds[2],
+            state.players.find((player) => player.isUser)?.id,
+          ].filter((id): id is string => Boolean(id))
+          welcome.wheelSafeIds = [...new Set([...(welcome.wheelSafeIds ?? []), ...winners])]
+        }
         welcome.beat = 'done'
+        // A saved offer from the previous build now continues in Incoming.
+        if (expected === 'pact') welcome.guideStep = 'play'
         return
       }
       const index = HOUSE_WELCOME_SEQUENCE.findIndex((beat) => beat === expected)
@@ -10482,6 +10501,27 @@ const gameSlice = createSlice({
       if (protectedId && state.week === 1)
         welcome.wheelSafeIds = [...new Set([...(welcome.wheelSafeIds ?? []), protectedId])]
       welcome.beat = next
+    },
+    setOpeningGuideStep(state, action: PayloadAction<{ gameId: string; step: OpeningGuideStep }>) {
+      if (state.gameId !== action.payload.gameId || !state.houseWelcome) return
+      state.houseWelcome.guideStep = action.payload.step
+    },
+    recordHouseWelcomePact(
+      state,
+      action: PayloadAction<{
+        gameId: string
+        requestId: string
+        answer?: 'accepted' | 'declined'
+      }>
+    ) {
+      if (state.gameId !== action.payload.gameId || !state.houseWelcome) return
+      const welcome = state.houseWelcome
+      if (welcome.pactAnswer) return
+      welcome.pactRequestId = action.payload.requestId
+      if (action.payload.answer) {
+        welcome.pactAnswer = action.payload.answer
+        if (welcome.guideStep !== 'complete') welcome.guideStep = 'social'
+      }
     },
     /**
      * Restore a previously saved in-progress game state (manual save/resume).
@@ -14670,6 +14710,8 @@ export const {
   refreshSeasonDirectorPlan,
   resetGame,
   advanceHouseWelcome,
+  setOpeningGuideStep,
+  recordHouseWelcomePact,
   rerollSeed,
   hydrateGame,
   setHasSeenConfessionalSpotlight,

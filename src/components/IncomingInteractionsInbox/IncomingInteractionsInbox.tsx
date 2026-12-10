@@ -14,6 +14,9 @@ import {
   getIncomingInteractionTypeLabel,
   respondToIncomingInteraction,
 } from '../../social/incomingInteractions'
+import { useI18n } from '../../i18n/I18nContext'
+import { houseWelcomeCopy } from '../../screens/GameScreen/houseWelcomeScript'
+import { answerHouseWelcomePact } from '../../social/houseWelcomePact'
 import { executeAllianceManagementCommand } from '../../social/allianceManagementActions'
 import {
   allianceRequestDecisionActors,
@@ -578,6 +581,9 @@ function InteractionItem({
 
 export default function IncomingInteractionsInbox() {
   const dispatch = useAppDispatch()
+  const { language } = useI18n()
+  const openingCopy =
+    houseWelcomeCopy[language === 'bg-BG' ? 'bg' : language === 'fr-FR' ? 'fr' : 'en']
   const open = useAppSelector(selectIncomingInboxOpen)
   const focusId = useAppSelector((state) => state.social.incomingInboxFocusId)
   const required = useAppSelector((state) => (open ? selectRequiredIncomingDecision(state) : null))
@@ -726,7 +732,11 @@ export default function IncomingInteractionsInbox() {
   const hasMeaningfulIncoming =
     globalDramaMode && openInteractions.some(({ policy }) => policy === 'required')
   const hasHumanPromise = pendingCommitments.length > 0
-  const showIncomingContextGuide = open && hasMeaningfulIncoming && !hasSeenIncomingGuide
+  const showIncomingContextGuide =
+    open &&
+    hasMeaningfulIncoming &&
+    !hasSeenIncomingGuide &&
+    game.houseWelcome?.guideStep !== 'incoming'
   const showPromiseContextGuide =
     open && hasHumanPromise && !showIncomingContextGuide && !hasSeenPromiseGuide
 
@@ -883,6 +893,10 @@ export default function IncomingInteractionsInbox() {
                   </h3>
                   <div className="inbox-section__list" role="list">
                     {actionableAllianceRequests.map((request) => {
+                      const openingOffer = request.id === game.houseWelcome?.pactRequestId
+                      const openingPartner = openingOffer
+                        ? playerById.get(request.proposerId)
+                        : undefined
                       const proposerName =
                         playerById.get(request.proposerId)?.name ?? request.proposerId
                       const candidateName = request.candidateId
@@ -924,9 +938,17 @@ export default function IncomingInteractionsInbox() {
                         <article
                           className="inbox-item inbox-item--alliance inbox-item--unread"
                           key={request.id}
+                          data-house-welcome-pact={openingOffer || undefined}
                           role="listitem"
                         >
                           <div className="inbox-item__header">
+                            {openingPartner && (
+                              <PlayerAvatar
+                                player={openingPartner}
+                                size="sm"
+                                showRelationshipOutline={false}
+                              />
+                            )}
                             <div className="inbox-item__title">
                               <div className="inbox-item__from-row">
                                 <span className="inbox-item__from">
@@ -949,7 +971,9 @@ export default function IncomingInteractionsInbox() {
                             </div>
                           </div>
                           <p className="inbox-item__text">
-                            {allianceDecisionCopy(request, allianceName, roster, candidateName)}
+                            {openingOffer
+                              ? openingCopy.pact
+                              : allianceDecisionCopy(request, allianceName, roster, candidateName)}
                           </p>
                           {inviteeAtGroupLimit && (
                             <label className="inbox-alliance-switch">
@@ -979,10 +1003,14 @@ export default function IncomingInteractionsInbox() {
                           <div className="inbox-item__actions">
                             <button
                               type="button"
-                              aria-label={acceptLabel}
+                              aria-label={openingOffer ? openingCopy.accept : acceptLabel}
                               className="inbox-action inbox-action--positive"
                               disabled={inviteeAtGroupLimit && !departureChoice}
                               onClick={() => {
+                                if (openingOffer) {
+                                  dispatch(answerHouseWelcomePact(game.gameId, true))
+                                  return
+                                }
                                 const result = dispatch(
                                   executeAllianceManagementCommand({
                                     type: 'RESPOND',
@@ -997,13 +1025,17 @@ export default function IncomingInteractionsInbox() {
                                 setAllianceDecisionFeedback(result.reason)
                               }}
                             >
-                              {acceptLabel}
+                              {openingOffer ? openingCopy.accept : acceptLabel}
                             </button>
                             <button
                               type="button"
-                              aria-label={declineLabel}
+                              aria-label={openingOffer ? openingCopy.decline : declineLabel}
                               className="inbox-action inbox-action--negative"
                               onClick={() => {
+                                if (openingOffer) {
+                                  dispatch(answerHouseWelcomePact(game.gameId, false))
+                                  return
+                                }
                                 const result = dispatch(
                                   executeAllianceManagementCommand({
                                     type: 'RESPOND',
@@ -1020,7 +1052,7 @@ export default function IncomingInteractionsInbox() {
                                 })
                               }}
                             >
-                              {declineLabel}
+                              {openingOffer ? openingCopy.decline : declineLabel}
                             </button>
                           </div>
                         </article>

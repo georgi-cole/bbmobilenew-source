@@ -23,6 +23,9 @@ export type TutorialStep = {
   selector: string
   padding: number
   shape: TutorialSpotlightShape
+  /** Wait for an actual game control, instead of advancing with Next. */
+  requiredActionLabel?: string
+  waitForTarget?: boolean
 }
 
 const TUTORIAL_STEPS: readonly TutorialStep[] = [
@@ -190,7 +193,7 @@ export default function SeasonTutorialTour({
   }, [currentStep.id])
 
   useLayoutEffect(() => {
-    if (findSpotlightTarget(currentStep.selector)) return
+    if (currentStep.waitForTarget || findSpotlightTarget(currentStep.selector)) return
     const missingTargetTimer = window.setTimeout(() => {
       if (findSpotlightTarget(currentStep.selector)) return
       if (stepIndex < tutorialSteps.length - 1) {
@@ -226,7 +229,7 @@ export default function SeasonTutorialTour({
       } else if (event.key === 'Escape') {
         event.preventDefault()
         onSkip()
-      } else if (event.key === 'ArrowRight') {
+      } else if (event.key === 'ArrowRight' && !currentStep.requiredActionLabel) {
         event.preventDefault()
         if (stepIndex === tutorialSteps.length - 1) completeWithHandoff()
         else moveToStep(stepIndex + 1)
@@ -239,6 +242,7 @@ export default function SeasonTutorialTour({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [
     completeWithHandoff,
+    currentStep.requiredActionLabel,
     finishing,
     moveToStep,
     onSkip,
@@ -306,10 +310,47 @@ export default function SeasonTutorialTour({
 
   return createPortal(
     <div
-      className={`season-tutorial${finishing ? ' season-tutorial--finishing' : ''}`}
+      className={`season-tutorial${finishing ? ' season-tutorial--finishing' : ''}${currentStep.requiredActionLabel ? ' season-tutorial--interactive' : ''}`}
+      data-step={currentStep.id}
       role="presentation"
     >
-      <div className="season-tutorial__input-shield" aria-hidden="true" />
+      {currentStep.requiredActionLabel && targetRect ? (
+        <>
+          <div
+            className="season-tutorial__input-shield"
+            style={{ bottom: 'auto', height: Math.max(0, targetRect.top) }}
+            aria-hidden="true"
+          />
+          <div
+            className="season-tutorial__input-shield"
+            style={{ top: targetRect.bottom }}
+            aria-hidden="true"
+          />
+          <div
+            className="season-tutorial__input-shield"
+            style={{
+              top: targetRect.top,
+              bottom: 'auto',
+              right: 'auto',
+              width: Math.max(0, targetRect.left),
+              height: targetRect.height,
+            }}
+            aria-hidden="true"
+          />
+          <div
+            className="season-tutorial__input-shield"
+            style={{
+              top: targetRect.top,
+              bottom: 'auto',
+              left: targetRect.right,
+              height: targetRect.height,
+            }}
+            aria-hidden="true"
+          />
+        </>
+      ) : (
+        <div className="season-tutorial__input-shield" aria-hidden="true" />
+      )}
       {targetRect && (
         <div
           key={`spotlight-${currentStep.id}`}
@@ -342,7 +383,7 @@ export default function SeasonTutorialTour({
         className="season-tutorial__tooltip"
         style={tooltipStyle}
         role="dialog"
-        aria-modal="true"
+        aria-modal={!currentStep.requiredActionLabel}
         aria-labelledby="season-tutorial-title"
         aria-describedby="season-tutorial-copy"
         tabIndex={-1}
@@ -377,14 +418,20 @@ export default function SeasonTutorialTour({
                 Back
               </button>
             )}
-            <button
-              type="button"
-              className="season-tutorial__primary"
-              onClick={() => (isLastStep ? completeWithHandoff() : moveToStep(stepIndex + 1))}
-              disabled={finishing}
-            >
-              {isLastStep ? completeLabel : 'Next'}
-            </button>
+            {currentStep.requiredActionLabel ? (
+              <span className="season-tutorial__required-action">
+                {currentStep.requiredActionLabel}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="season-tutorial__primary"
+                onClick={() => (isLastStep ? completeWithHandoff() : moveToStep(stepIndex + 1))}
+                disabled={finishing}
+              >
+                {isLastStep ? completeLabel : 'Next'}
+              </button>
+            )}
           </div>
         </div>
       </section>

@@ -479,3 +479,19 @@ body.body--season-tv-wake .tv-zone__viewport {
     transition: none;
   }
 }
+
+.season-tutorial--interactive {
+  pointer-events: none;
+}
+
+.season-tutorial--interactive .season-tutorial__input-shield,
+.season-tutorial--interactive .season-tutorial__tooltip {
+  pointer-events: auto;
+}
+
+.season-tutorial__required-action {
+  color: #e8dcff;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: right;
+}

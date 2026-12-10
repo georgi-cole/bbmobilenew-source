@@ -2,11 +2,14 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { useI18n } from '../i18n/I18nContext'
+import { seasonOpeningGuideCopy } from './seasonOpeningGuideCopy'
 import type { SocialTutorialVariant } from './tutorialGuidePreference'
 import './SeasonStartOnboardingController.css'
 
@@ -356,20 +359,49 @@ export function RealitySocialTutorialPrompt({
 
 export default function RealitySocialTutorialTour({
   variant,
+  openingPact,
   onClearTarget,
   onEnsureTarget,
   onComplete,
 }: {
   variant: SocialTutorialVariant
+  openingPact?: { name: string; accepted: boolean }
   onClearTarget: () => void
   onEnsureTarget: () => void
   onComplete: () => void
 }) {
-  const tutorialSteps = tutorialStepsFor(variant)
+  const { language } = useI18n()
+  const openingCopy =
+    seasonOpeningGuideCopy[language === 'bg-BG' ? 'bg' : language === 'fr-FR' ? 'fr' : 'en']
+  const tutorialSteps = useMemo<readonly TutorialStep[]>(
+    () =>
+      openingPact
+        ? [
+            {
+              id: 'opening-pact',
+              title: openingCopy.pactTitle.replace('{name}', openingPact.name),
+              body: (openingPact.accepted
+                ? openingCopy.pactAccepted
+                : openingCopy.pactDeclined
+              ).replace('{name}', openingPact.name),
+              selector: '[data-reality-tutorial="relationship-read"]',
+              padding: 5,
+              shape: 'panel',
+              mode: 'target',
+            },
+            ...tutorialStepsFor(variant),
+          ]
+        : tutorialStepsFor(variant),
+    [openingCopy, openingPact, variant]
+  )
   const [stepIndex, setStepIndex] = useState(0)
   const [targetRect, setTargetRect] = useState<TargetRect | null>(null)
   const tooltipRef = useRef<HTMLElement | null>(null)
   const currentStep = tutorialSteps[stepIndex]
+
+  useEffect(() => {
+    if (currentStep.id === 'opening-pact') onEnsureTarget()
+  }, [currentStep.id, onEnsureTarget])
 
   const applyStepMode = useCallback(
     (mode: TutorialMode) => {
@@ -562,6 +594,7 @@ export default function RealitySocialTutorialTour({
       role="presentation"
       data-testid="reality-social-tutorial"
       data-variant={variant}
+      data-step={currentStep.id}
     >
       <div className="season-tutorial__input-shield" aria-hidden="true" />
       {targetRect && (

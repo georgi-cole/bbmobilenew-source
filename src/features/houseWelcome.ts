@@ -8,6 +8,7 @@ export const HOUSE_WELCOME_SEQUENCE = [
   'finn',
   'rae',
   'blackout',
+  'tv-awakening',
   'host',
   'lia-spin',
   'lia-result',
@@ -19,11 +20,12 @@ export const HOUSE_WELCOME_SEQUENCE = [
   'wheel-spinning',
   'wheel-reveal',
   'safe-reaction',
-  'pact',
   'done',
 ] as const
 
-export type HouseWelcomeBeat = (typeof HOUSE_WELCOME_SEQUENCE)[number]
+export type HouseWelcomeBeat = (typeof HOUSE_WELCOME_SEQUENCE)[number] | 'pact'
+
+export type OpeningGuideStep = 'play' | 'tv' | 'log' | 'day1' | 'incoming' | 'social' | 'complete'
 
 export interface HouseWelcome {
   /** Older saves from the original welcome can finish without a new wheel result. */
@@ -31,6 +33,10 @@ export interface HouseWelcome {
   beat: HouseWelcomeBeat | 'guest-one' | 'guest-two'
   guestIds: [string, string, string]
   wheelSafeIds?: string[]
+  /** Persisted handoff between the cinematic, real Incoming decision and Social guide. */
+  guideStep?: OpeningGuideStep
+  pactRequestId?: string
+  pactAnswer?: 'accepted' | 'declined'
 }
 
 export const HOUSE_WHEEL_SECTORS = [

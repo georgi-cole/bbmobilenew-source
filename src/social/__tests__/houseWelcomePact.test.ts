@@ -13,9 +13,11 @@ import {
   getEligibleReplacementNominees,
   hydrateGame,
   resetGame,
+  setOpeningGuideStep,
 } from '../../store/gameSlice'
 import { store } from '../../store/store'
-import { answerHouseWelcomePact } from '../houseWelcomePact'
+import { answerHouseWelcomePact, queueHouseWelcomePact } from '../houseWelcomePact'
+import { hydrateSocial, openIncomingInbox } from '../socialSlice'
 import { getCurrentPact } from '../reality/allianceIdentity'
 import { getEffectiveSocialMode } from '../socialMode'
 import { selectHasDramaModeAccess } from '../../store/vipSlice'
@@ -37,6 +39,10 @@ it('gives a fresh Classic roster a welcome and holds the first competition until
   expect(store.getState().game.phase).toBe('season_start')
   store.dispatch(advanceHouseWelcome({ gameId: game.gameId, expected: 'arrival' }))
   expect(store.getState().game.houseWelcome?.beat).toBe('done')
+  expect(store.getState().game.houseWelcome?.wheelSafeIds).toEqual([
+    'rae',
+    game.players.find((player) => player.isUser)!.id,
+  ])
   withSeasonLaunchIntent('voxPopuli', () => store.dispatch(resetGame([])))
   expect(store.getState().game.houseWelcome).toBeUndefined()
 })
@@ -83,14 +89,34 @@ it.each([true, false])(
     const human = game.players.find((player) => player.isUser)!
     store.dispatch(
       hydrateGame(
-        JSON.parse(JSON.stringify({ ...game, houseWelcome: { ...welcome, beat: 'pact' } }))
+        JSON.parse(
+          JSON.stringify({
+            ...game,
+            phase: 'week_start',
+            houseWelcome: { ...welcome, beat: 'done', guideStep: 'incoming' },
+          })
+        )
       )
     )
+    expect(store.dispatch(queueHouseWelcomePact(game.gameId))).toBe(true)
+    const requestId = store.getState().game.houseWelcome?.pactRequestId
+    expect(requestId).toBeTruthy()
+    const saved = JSON.parse(JSON.stringify(store.getState()))
+    store.dispatch(hydrateSocial(saved.social))
+    store.dispatch(hydrateGame(saved.game))
+    expect(store.dispatch(queueHouseWelcomePact(game.gameId))).toBeUndefined()
+    store.dispatch(openIncomingInbox())
     const energy = store.getState().social.energyBank[human.id]
     expect(store.dispatch(answerHouseWelcomePact(game.gameId, accept))).toBe(true)
     expect(store.dispatch(answerHouseWelcomePact(game.gameId, true))).toBeUndefined()
     const { social, game: finished } = store.getState()
-    expect(finished.houseWelcome?.beat).toBe('done')
+    expect(finished.houseWelcome).toMatchObject({
+      beat: 'done',
+      guideStep: 'social',
+      pactRequestId: requestId,
+      pactAnswer: accept ? 'accepted' : 'declined',
+    })
+    expect(social.incomingInboxOpen).toBe(false)
     expect(social.energyBank[human.id]).toBe(energy)
     expect(Boolean(getCurrentPact(social.reality, 'lia', human.id))).toBe(accept)
     const requests = Object.values(social.reality.allianceManagement.requests).filter(
@@ -116,4 +142,76 @@ it('keeps Reality Mode on the claimed Classic run across reloads without unlocki
   expect(standard.gameId).not.toBe(claimId)
   expect(standard.firstSeasonReality).toBeUndefined()
   expect(selectHasDramaModeAccess(store.getState())).toBe(false)
+})
+
+it('defers the pact until Day 1 and preserves every handoff across a save reload', () => {
+  const game = startClassic()
+  expect(store.dispatch(queueHouseWelcomePact(game.gameId))).toBeUndefined()
+  store.dispatch(advanceHouseWelcome({ gameId: game.gameId, expected: 'arrival' }))
+  expect(store.dispatch(queueHouseWelcomePact(game.gameId))).toBeUndefined()
+  for (const step of ['play', 'tv', 'log', 'day1', 'incoming', 'social', 'complete'] as const) {
+    store.dispatch(setOpeningGuideStep({ gameId: game.gameId, step }))
+    const saved = JSON.parse(JSON.stringify(store.getState().game))
+    store.dispatch(hydrateGame(saved))
+    expect(store.getState().game.houseWelcome?.guideStep).toBe(step)
+  }
+  store.dispatch(setOpeningGuideStep({ gameId: 'stale-run', step: 'play' }))
+  expect(store.getState().game.houseWelcome?.guideStep).toBe('complete')
+})
+
+it('moves a legacy saved cinematic pact to the new handoff without creating a pact', () => {
+  const game = startClassic()
+  store.dispatch(
+    hydrateGame({
+      ...game,
+      houseWelcome: { ...game.houseWelcome!, beat: 'pact', guideStep: undefined },
+    })
+  )
+  store.dispatch(advanceHouseWelcome({ gameId: game.gameId, expected: 'pact' }))
+  expect(store.getState().game.houseWelcome).toMatchObject({ beat: 'done', guideStep: 'play' })
+  expect(store.getState().game.houseWelcome?.pactRequestId).toBeUndefined()
+})
+
+it('repairs a partial save missing the Inbox request without creating duplicate offers', () => {
+  const game = startClassic()
+  store.dispatch(advanceHouseWelcome({ gameId: game.gameId, expected: 'arrival' }))
+  store.dispatch(hydrateGame({ ...store.getState().game, phase: 'week_start' }))
+  expect(store.dispatch(queueHouseWelcomePact(game.gameId))).toBe(true)
+  const requestId = store.getState().game.houseWelcome!.pactRequestId!
+  const social = JSON.parse(JSON.stringify(store.getState().social))
+  delete social.reality.allianceManagement.requests[requestId]
+  store.dispatch(hydrateSocial(social))
+  expect(store.dispatch(queueHouseWelcomePact(game.gameId))).toBe(true)
+  expect(store.dispatch(queueHouseWelcomePact(game.gameId))).toBeUndefined()
+  expect(
+    Object.values(store.getState().social.reality.allianceManagement.requests).filter(
+      (request) => request.proposerId === 'lia' && request.kind === 'PACT'
+    )
+  ).toHaveLength(1)
+})
+
+it.each(['arrival', 'rae-result', 'wheel-ready', 'safe-reaction'] as const)(
+  'restores the guided pact handoff when an older save resumes at %s',
+  (beat) => {
+    const game = startClassic()
+    store.dispatch(
+      hydrateGame({ ...game, houseWelcome: { ...game.houseWelcome!, beat, guideStep: undefined } })
+    )
+    store.dispatch(advanceHouseWelcome({ gameId: game.gameId, expected: beat }))
+    expect(store.getState().game.houseWelcome).toMatchObject({ beat: 'done', guideStep: 'play' })
+    store.dispatch(hydrateGame({ ...store.getState().game, phase: 'week_start' }))
+    expect(store.dispatch(queueHouseWelcomePact(game.gameId))).toBe(true)
+  }
+)
+
+it('does not rearm a completed legacy opening', () => {
+  const game = startClassic()
+  store.dispatch(
+    hydrateGame({
+      ...game,
+      houseWelcome: { ...game.houseWelcome!, beat: 'done', guideStep: undefined },
+    })
+  )
+  store.dispatch(advanceHouseWelcome({ gameId: game.gameId, expected: 'done' }))
+  expect(store.getState().game.houseWelcome?.guideStep).toBeUndefined()
 })

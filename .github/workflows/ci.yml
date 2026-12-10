@@ -86,6 +86,9 @@ jobs:
             command: >-
               npm run test:pr-core &&
               npx vitest run
+              src/onboarding
+              src/social/__tests__/houseWelcomePact.test.ts
+              src/screens/GameScreen/FirstHouseWelcome.test.tsx
               src/social/__tests__/allianceCampaign.test.ts
               src/social/__tests__/dramaSocialIntelligence.test.ts
               src/publicOpinion/__tests__/voxEvictionAttribution.test.ts

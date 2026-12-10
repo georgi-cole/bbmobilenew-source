@@ -45,6 +45,13 @@ test('back-to-back dispatches queue without replacing pending or active uploads'
   assert.equal(workflow.concurrency.queue, 'max')
 })
 
+test('TestFlight validates the opening and guided pact before signing', () => {
+  const command = scripts(workflow.jobs.quality)
+  for (const feature of ['src/onboarding', 'houseWelcomePact', 'FirstHouseWelcome']) {
+    assert.ok(command.includes(feature), `Missing pre-upload regression gate: ${feature}`)
+  }
+})
+
 test('every job builds the triggering commit rather than a moving main branch', () => {
   for (const job of Object.values(workflow.jobs)) {
     const checkout = job.steps.find((step) => step.uses?.startsWith('actions/checkout@'))
@@ -62,7 +69,11 @@ test('iOS retries receive a distinct build number used by the native archive', (
   assert.ok(scripts(job).includes('altool --upload-app'))
 })
 
-test('iOS 27 launches the scene-based app on a simulator before archiving and uploading', () => {
+test('iOS simulator launch verification is opt-in before archiving and uploading', () => {
+  const simulator = workflow.on.workflow_dispatch.inputs.verify_simulator
+  assert.equal(simulator.type, 'boolean')
+  assert.equal(simulator.required, false)
+  assert.equal(simulator.default, false)
   const info = plist.parse(
     readFileSync(new URL('../ios/App/App/Info.plist', import.meta.url), 'utf8')
   )
@@ -75,11 +86,18 @@ test('iOS 27 launches the scene-based app on a simulator before archiving and up
       UISceneStoryboardFile: 'Main',
     },
   ])
-  const steps = workflow.jobs.upload.steps.map(({ name }) => name)
-  const smoke = steps.indexOf('Smoke-test iOS 27 launch')
-  const web = steps.indexOf('Build the production iOS web bundle')
-  const archive = steps.indexOf('Archive and export the signed app')
+  const steps = workflow.jobs.upload.steps
+  const smoke = steps.findIndex(({ name }) => name === 'Smoke-test iOS 27 launch')
+  const web = steps.findIndex(({ name }) => name === 'Build the production iOS web bundle')
+  const archive = steps.findIndex(({ name }) => name === 'Archive and export the signed app')
   assert.ok(web >= 0 && smoke > web && archive > smoke)
+  assert.equal(steps[smoke].if, 'inputs.verify_simulator')
+  assert.equal(steps[web].if, undefined)
+  assert.equal(steps[archive].if, undefined)
+  assert.deepEqual(
+    steps.filter(({ run }) => run?.includes('xcrun simctl')),
+    [steps[smoke]]
+  )
 })
 
 test('iOS keeps both app configurations and the signed store package iPhone-only', () => {

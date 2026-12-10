@@ -6,6 +6,7 @@ export const houseWelcomeShots = {
   finn: { art: 'finn', ms: 5650 },
   rae: { art: 'rae', ms: 4500 },
   blackout: { art: 'rae', ms: 1950 },
+  'tv-awakening': { art: 'host', ms: 2600 },
   host: { art: 'host', ms: 6600 },
   'lia-spin': { art: 'wheel', ms: 3000 },
   'lia-result': { art: 'lia-reacts', ms: 3200 },
@@ -17,8 +18,7 @@ export const houseWelcomeShots = {
   'wheel-spinning': { art: 'wheel', ms: 4700 },
   'wheel-reveal': { art: 'wheel', ms: 2600 },
   'safe-reaction': { art: 'safe-reacts', ms: 3000 },
-  pact: { art: 'pact', ms: 0 },
-} satisfies Record<Exclude<HouseWelcomeBeat, 'done'>, { art: string; ms: number }>
+} satisfies Record<Exclude<HouseWelcomeBeat, 'done' | 'pact'>, { art: string; ms: number }>
 
 export const houseWelcomeCopy = {
   en: {
@@ -28,6 +28,7 @@ export const houseWelcomeCopy = {
     finn: 'Four of us, {remaining} to go. They said the season wouldn’t open until everyone got here.',
     rae: 'Then why is the Eye waking up? It’s been dark since I walked in.',
     blackout: 'The shutters close. Footsteps in the hall fall silent.',
+    tvAwakening: 'A screen comes to life in the darkness. The Eye is watching.',
     announcement:
       'The others can wait. For you four, the game starts now. One spin each. Whatever the wheel says goes.',
     yourTurn: 'Your turn.',
@@ -54,6 +55,7 @@ export const houseWelcomeCopy = {
     finn: 'Четирима сме, чакат се още {remaining}. Казаха, че сезонът започва, когато се съберем всички.',
     rae: 'Тогава защо Окото се включва? Откакто съм тук, екранът е тъмен.',
     blackout: 'Щорите се спускат. Стъпките в коридора притихват.',
+    tvAwakening: 'В тъмнината светва екран. Окото наблюдава.',
     announcement:
       'Другите могат да почакат. За вас четиримата играта започва сега. По едно завъртане. Каквото покаже колелото, това става.',
     yourTurn: 'Твой ред е.',
@@ -80,6 +82,7 @@ export const houseWelcomeCopy = {
     finn: 'Nous voilà quatre. Il en manque encore {remaining}. Ils nous ont dit que la saison commencerait quand tout le monde serait là.',
     rae: 'Alors pourquoi l’Œil s’allume ? L’écran est éteint depuis mon arrivée.',
     blackout: 'Les volets se ferment. Les pas dans le couloir se taisent.',
+    tvAwakening: 'Un écran s’allume dans le noir. L’Œil vous observe.',
     announcement:
       'Les autres peuvent attendre. Pour vous quatre, le jeu commence maintenant. Un tour chacun. Le résultat fera loi.',
     yourTurn: 'À toi de jouer.',
