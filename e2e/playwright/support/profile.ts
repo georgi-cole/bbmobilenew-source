@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 
-/** Skip the presentation, finish the player spin, then test the ordinary game controls. */
+/** Skip the presentation and finish the player spin, leaving its guide available. */
 export async function skipHouseWelcome(page: Page): Promise<void> {
   await page.locator('.game-screen-shell').waitFor({ timeout: 30_000 })
   const welcome = page.locator('dialog.house-welcome')
@@ -12,6 +12,14 @@ export async function skipHouseWelcome(page: Page): Promise<void> {
     if (await spin.isVisible()) await spin.click()
     await welcome.waitFor({ state: 'hidden', timeout: 15_000 })
   }
+}
+
+/** Choose the visible guide dismissal before testing ordinary gameplay controls. */
+export async function skipOpeningTour(page: Page): Promise<void> {
+  const tour = page.locator('.season-tutorial')
+  await expect(tour).toBeVisible({ timeout: 15_000 })
+  await tour.getByRole('button', { name: 'Skip tour', exact: true }).click()
+  await expect(tour).toBeHidden()
 }
 
 /** Open the current Changing Room flow through the controls a player sees. */

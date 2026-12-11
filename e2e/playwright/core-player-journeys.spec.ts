@@ -11,7 +11,7 @@ import {
   type Page,
   writeDurableItem,
 } from './support/test'
-import { openProfileCreationForm, skipHouseWelcome } from './support/profile'
+import { openProfileCreationForm, skipHouseWelcome, skipOpeningTour } from './support/profile'
 import { mkdir } from 'node:fs/promises'
 import {
   incomingDockButton,
@@ -82,10 +82,6 @@ async function createProfileFromHome(page: Page, playerName: string): Promise<vo
       return { activeName: activeProfile?.name ?? null, isGuest: profiles.isGuest }
     })
     .toEqual({ activeName: playerName, isGuest: false })
-  const activeProfileId = (await readAppState(page)).profiles.activeProfileId
-  await page.evaluate((profileId) => {
-    localStorage.setItem(`bbmobilenew_season_tutorial_v1:${profileId}`, 'done')
-  }, activeProfileId)
   await page.getByRole('button', { name: 'Go back' }).click()
   await waitForHome(page)
 }
@@ -622,6 +618,7 @@ test.describe('Real player core journeys', () => {
       .filter((player) => player.status === 'active')
       .map((player) => player.id)
 
+    await skipOpeningTour(page)
     const { endState, evidence, phaseHistory } = await playOneCompleteWeek(page)
     const requiredPhases = [
       'loh_comp',
@@ -704,6 +701,7 @@ test.describe('Real player core journeys', () => {
   }) => {
     const playerName = 'Resume Journey Player'
     await startFreshCampaign(page, playerName)
+    await skipOpeningTour(page)
 
     const actionZone = page.getByRole('region', { name: 'Game action zone' })
     await advanceToLohAnnouncement(page)
@@ -729,6 +727,7 @@ test.describe('Real player core journeys', () => {
   }) => {
     const playerName = 'LOH Resume Player'
     await startFreshCampaign(page, playerName)
+    await skipOpeningTour(page)
 
     await advanceToLohAnnouncement(page)
     await closePhaseInformationIfPresent(page)
@@ -755,6 +754,7 @@ test.describe('Real player core journeys', () => {
     page,
   }) => {
     await startFreshCampaign(page, 'Navigation Player')
+    await skipOpeningTour(page)
 
     await openRulesFromGame(page)
     await expect(page.getByRole('heading', { name: 'How to Play' })).toBeVisible()
@@ -772,6 +772,7 @@ test.describe('Real player core journeys', () => {
     page,
   }) => {
     await startFreshCampaign(page, 'Economy Journey Player')
+    await skipOpeningTour(page)
     await advanceToFirstSocialPhase(page)
 
     const gameActions = page.getByRole('toolbar', { name: 'Game actions' })
@@ -896,6 +897,7 @@ test.describe('Real player core journeys', () => {
     page,
   }) => {
     await startFreshCampaign(page, 'Incoming Journey Player')
+    await skipOpeningTour(page)
     await advanceToFirstSocialPhase(page)
     const before = await readAppState(page)
     const result = await replyToOptionalIncoming(page, before)
@@ -963,6 +965,7 @@ test.describe('Real player core journeys', () => {
   }) => {
     const playerName = 'Persistence Player'
     await startFreshCampaign(page, playerName)
+    await skipOpeningTour(page)
 
     const actionZone = page.getByRole('region', { name: 'Game action zone' })
     await advanceToLohAnnouncement(page)

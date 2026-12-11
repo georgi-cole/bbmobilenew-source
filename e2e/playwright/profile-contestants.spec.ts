@@ -1,4 +1,4 @@
-import { skipHouseWelcome } from './support/profile'
+import { skipHouseWelcome, skipOpeningTour } from './support/profile'
 import {
   closeDebugPanelIfOpen,
   dismissPermissionPromptIfPresent,
@@ -62,6 +62,7 @@ test('a season retains its chosen contestant after player edits and reload @core
     eyeoleans: 900,
     bio: { age: '41', sex: 'Female', location: 'Sofia' },
   })
+  await skipOpeningTour(page)
   await page
     .getByRole('navigation', { name: 'Main navigation' })
     .getByRole('button', { name: /^home$/i })

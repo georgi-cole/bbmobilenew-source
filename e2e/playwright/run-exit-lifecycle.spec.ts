@@ -1,4 +1,4 @@
-import { skipHouseWelcome } from './support/profile'
+import { skipHouseWelcome, skipOpeningTour } from './support/profile'
 import {
   closeDebugPanelIfOpen,
   dismissPermissionPromptIfPresent,
@@ -55,6 +55,7 @@ async function startClassicSeason(page: Page): Promise<void> {
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible({
     timeout: SCREEN_TIMEOUT_MS,
   })
+  await skipOpeningTour(page)
 }
 
 async function advanceToAutosavableProgress(page: Page): Promise<void> {
