@@ -242,13 +242,12 @@ test.describe('Finale / Jury flow @release', () => {
       .getByRole('button', { name: 'Classic', exact: true })
       .click()
     await skipHouseWelcome(page)
-    await skipOpeningTour(page)
     await expect(page.getByRole('region', { name: 'Game action zone' })).toBeVisible({
       timeout: 60_000,
     })
     await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
-    await openDebugPanel(page)
 
+    // Check the launch state before Skip tour advances the season and its RNG.
     const initialState = await readAppState(page)
     expect(initialState.game.seed).toBe(E2E_NEW_SEASON_FIXTURE.seasonSeed)
     expect(initialState.profiles).toMatchObject({ activeProfileId: PROFILE_ID, isGuest: false })
@@ -256,6 +255,8 @@ test.describe('Finale / Jury flow @release', () => {
       expect.objectContaining({ id: PROFILE_ID, name: PROFILE_NAME })
     )
 
+    await skipOpeningTour(page)
+    await openDebugPanel(page)
     const roster = await configureValidFinaleRoster(page)
     const fixtureState = await readAppState(page)
     expect(
