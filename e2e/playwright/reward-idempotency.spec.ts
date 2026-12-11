@@ -1,4 +1,4 @@
-import { skipHouseWelcome } from './support/profile'
+import { skipHouseWelcome, skipOpeningTour } from './support/profile'
 import {
   closeDebugPanelIfOpen,
   expect,
@@ -125,6 +125,7 @@ async function startCampaign(page: Page): Promise<void> {
   await expect(actionZone).toBeVisible({ timeout: SCREEN_TIMEOUT_MS })
   await expect(actionZone.getByLabel('Season start', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: PROFILE_NAME, exact: true })).toBeVisible()
+  await skipOpeningTour(page)
 }
 
 async function saveAndReturnHome(page: Page): Promise<void> {

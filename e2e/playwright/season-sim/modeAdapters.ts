@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 
 import { readAppState } from '../support/test'
-import { skipHouseWelcome } from '../support/profile'
+import { skipHouseWelcome, skipOpeningTour } from '../support/profile'
 import type { SeasonSimulationMode } from './types'
 import type { RootState } from '../../../src/store/store'
 
@@ -57,10 +57,11 @@ function finiteAdapter(
         await expect(page.getByRole('region', { name: 'Game action zone' })).toBeVisible({
           timeout: MODE_LAUNCH_TIMEOUT,
         })
-        // The game controls mount behind the optional cinematic. Leave it via
-        // its visible dismissal before the ordinary Day 1 simulation starts;
+        // The game controls mount behind the cinematic and opening guide. Use
+        // both visible dismissals before the ordinary Day 1 simulation starts;
         // the complete opening and guide have their own browser journey.
         await skipHouseWelcome(page)
+        await skipOpeningTour(page)
         return
       }
       const contestantHeading = page.getByRole('heading', { name: 'Choose your contestant' })

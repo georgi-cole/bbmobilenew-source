@@ -1,4 +1,4 @@
-import { skipHouseWelcome } from './support/profile'
+import { skipHouseWelcome, skipOpeningTour } from './support/profile'
 import {
   closeDebugPanelIfOpen,
   dismissPermissionPromptIfPresent,
@@ -246,8 +246,8 @@ test.describe('Finale / Jury flow @release', () => {
       timeout: 60_000,
     })
     await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible()
-    await openDebugPanel(page)
 
+    // Check the launch state before Skip tour advances the season and its RNG.
     const initialState = await readAppState(page)
     expect(initialState.game.seed).toBe(E2E_NEW_SEASON_FIXTURE.seasonSeed)
     expect(initialState.profiles).toMatchObject({ activeProfileId: PROFILE_ID, isGuest: false })
@@ -255,6 +255,8 @@ test.describe('Finale / Jury flow @release', () => {
       expect.objectContaining({ id: PROFILE_ID, name: PROFILE_NAME })
     )
 
+    await skipOpeningTour(page)
+    await openDebugPanel(page)
     const roster = await configureValidFinaleRoster(page)
     const fixtureState = await readAppState(page)
     expect(
@@ -306,15 +308,15 @@ test.describe('Finale / Jury flow @release', () => {
 
     const recap = page.getByRole('dialog', { name: 'Season recap archive' })
     await expect(recap).toBeVisible({ timeout: 10_000 })
+    // The opening advances automatically; it may already be showing its slides
+    // or the chapter hub after the tribunal assertions above.
     await recap
-      .getByRole('button', { name: 'Skip opening' })
-      .evaluate((button) => (button as HTMLButtonElement).click())
+      .getByRole('button', { name: 'Skip opening', exact: true })
+      .evaluateAll((buttons) => (buttons[0] as HTMLButtonElement | undefined)?.click())
     await expect(recap.getByRole('heading', { name: 'Choose the next chapter.' })).toBeVisible({
       timeout: 10_000,
     })
-    await recap
-      .getByRole('button', { name: 'Exit season recap' })
-      .evaluate((button) => (button as HTMLButtonElement).click())
+    await recap.getByRole('button', { name: 'Exit season recap', exact: true }).click()
     await expect(recap).toBeHidden()
 
     await expect(tribunal).toBeVisible({ timeout: 10_000 })

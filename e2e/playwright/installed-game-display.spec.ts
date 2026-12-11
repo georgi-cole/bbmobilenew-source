@@ -1,11 +1,5 @@
-import {
-  dismissPermissionPromptIfPresent,
-  expect,
-  readAppState,
-  test,
-  type Locator,
-} from './support/test'
-import { openProfileCreationForm, skipHouseWelcome } from './support/profile'
+import { dismissPermissionPromptIfPresent, expect, test, type Locator } from './support/test'
+import { openProfileCreationForm, skipHouseWelcome, skipOpeningTour } from './support/profile'
 
 async function expectSafeControls(scope: Locator): Promise<void> {
   await expect
@@ -64,10 +58,6 @@ for (const platform of ['iphone', 'android'] as const) {
     await expectSafeControls(page.locator('.edit-profile__actions'))
     await page.getByRole('button', { name: 'Save Profile', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'My profile', exact: true })).toBeVisible()
-    const profileId = (await readAppState(page)).profiles.activeProfileId
-    await page.evaluate((id) => {
-      localStorage.setItem(`bbmobilenew_season_tutorial_v1:${id}`, 'done')
-    }, profileId)
     await page.setViewportSize({ width: 393, height: 852 })
     await page.getByRole('button', { name: 'Go back', exact: true }).click()
     await home.getByRole('button', { name: 'Play', exact: true }).click()
@@ -76,6 +66,7 @@ for (const platform of ['iphone', 'android'] as const) {
       .getByRole('button', { name: 'Classic', exact: true })
       .click()
     await skipHouseWelcome(page)
+    await skipOpeningTour(page)
     await expect(page.getByRole('region', { name: 'Game action zone' })).toBeVisible({
       timeout: 60_000,
     })
