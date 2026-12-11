@@ -18,6 +18,9 @@ test('store uploads require an explicit run with a selectable platform', () => {
   const platform = workflow.on.workflow_dispatch.inputs.platform
   assert.deepEqual(platform.options, ['both', 'ios', 'android'])
   assert.equal(platform.default, 'both')
+  const distribution = workflow.on.workflow_dispatch.inputs.android_distribution
+  assert.deepEqual(distribution.options, ['internal', 'production'])
+  assert.equal(distribution.default, 'internal')
   assert.match(workflow.jobs.quality.if, /refs\/heads\/release\/testflight-/)
   assert.match(workflow.jobs.upload.if, /inputs\.platform != 'android'/)
   assert.equal(
@@ -240,6 +243,55 @@ test('both platforms validate production account and entitlement settings before
   }
 })
 
+test('Android production builds use production services and a separate traceable artifact', () => {
+  const job = workflow.jobs.android
+  assert.equal(job.env.ANDROID_DISTRIBUTION, "${{ inputs.android_distribution || 'internal' }}")
+  const configuration = job.steps.find(
+    (step) => step.name === 'Configure Android distribution services'
+  )
+  assert.equal(
+    configuration.env.ANDROID_APP_ENVIRONMENT,
+    "${{ inputs.android_distribution == 'production' && 'production' || 'qa' }}"
+  )
+  assert.equal(
+    configuration.env.ANDROID_ADMOB_MODE,
+    "${{ inputs.android_distribution == 'production' && 'live' || 'off' }}"
+  )
+  assert.ok(configuration.run.includes('VITE_APP_ENVIRONMENT=$ANDROID_APP_ENVIRONMENT'))
+  assert.ok(configuration.run.includes('VITE_BUILD_TARGET=release'))
+  assert.ok(configuration.run.includes('VITE_VIP_DEV_ENTITLEMENT=false'))
+  for (const setting of [
+    'ANDROID_ADMOB_APP_ID',
+    'ANDROID_ADMOB_INTERSTITIAL_ID',
+    'ANDROID_ADMOB_REWARDED_ID',
+    'VITE_SUPABASE_ENABLED',
+    'VITE_SUPABASE_URL',
+    'VITE_SUPABASE_PUBLISHABLE_KEY',
+    'VITE_PLAYER_ACCOUNTS_ENABLED',
+    'VITE_PLAYER_SIGN_IN_ENABLED',
+  ]) {
+    assert.equal(configuration.env[setting], '${{ vars.' + setting + ' }}')
+  }
+  const artifact = job.steps.find((step) => step.id === 'android_bundle')
+  assert.equal(
+    artifact.with.name,
+    "google-play-${{ inputs.android_distribution == 'production' && 'production' || 'signed' }}-${{ github.run_id }}-${{ github.run_attempt }}"
+  )
+  assert.match(artifact.with.path, /bundle\/release\/build-info\.txt/)
+  const verification = job.steps.find((step) => step.id === 'verify_bundle').run
+  assert.ok(
+    verification.includes('sha256sum android/app/build/outputs/bundle/release/app-release.aab')
+  )
+  for (const value of [
+    '$GITHUB_SHA',
+    '$ANDROID_VERSION_CODE',
+    '$ANDROID_DISTRIBUTION',
+    '$ANDROID_BUNDLE_SHA256',
+  ]) {
+    assert.ok(verification.includes(value), `Missing bundle metadata: ${value}`)
+  }
+})
+
 test('Google Play uploads use a scoped short-lived token after saving the signed artifact', () => {
   const steps = workflow.jobs.android.steps
   const artifact = steps.findIndex((step) => step.id === 'android_bundle')
@@ -251,7 +303,11 @@ test('Google Play uploads use a scoped short-lived token after saving the signed
     steps[connection].env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON,
     '${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}'
   )
-  assert.equal(steps[auth].if, "steps.play_connection.outputs.configured == 'true'")
+  assert.equal(steps[connection].if, "inputs.android_distribution != 'production'")
+  assert.equal(
+    steps[auth].if,
+    "inputs.android_distribution != 'production' && steps.play_connection.outputs.configured == 'true'"
+  )
   assert.match(steps[auth].uses, /^google-github-actions\/auth@[a-f0-9]{40}$/)
   assert.equal(steps[auth].with.token_format, 'access_token')
   assert.equal(

@@ -1,6 +1,6 @@
-# TestFlight and Google Play test builds
+# TestFlight and Google Play builds
 
-Open **Build TestFlight and Google Play test apps** in GitHub Actions and select
+Open **Build TestFlight and Google Play apps** in GitHub Actions and select
 **Run workflow** when a binary is ready for testers. On `main`, select both
 platforms, iOS, or Android. Each run validates and builds the selected commit.
 Successive runs queue and keep active signing and upload jobs running.
@@ -108,8 +108,8 @@ artifact. The workflow explicitly reports **built only, not uploaded**. Adding
    Do not commit the JSON or paste it into chat. The action uses it only after
    signing and artifact retention, does not write a credentials file, and passes
    a short-lived Android Publisher token to the uploader.
-6. Run **Build TestFlight and Google Play test apps** on **main**, or let the next
-   merge trigger it. Confirm the summary says **Verified Google Play internal
+6. Run **Build TestFlight and Google Play apps** on **main** with
+   `android_distribution=internal`. Confirm the summary says **Verified Google Play internal
    release**, rather than only **Signed Google Play bundle**. Existing internal
    testers use their normal opt-in link; tester membership is not changed.
 
@@ -125,7 +125,7 @@ References: [Google API setup](https://developers.google.com/android-publisher/g
 
 ### Existing Android build configuration
 
-The Google Play Internal Testing job embeds `VITE_APP_ENVIRONMENT=qa`. Its
+The default `android_distribution=internal` build embeds `VITE_APP_ENVIRONMENT=qa`. Its
 gameplay analytics are labeled as test activity regardless of the Play installer.
 Build a fresh production bundle for the production track instead of promoting
 this internal artifact. On iOS, the app reads Apple's verified StoreKit
@@ -134,8 +134,33 @@ For a device check, enable Optional usage measurement in Settings → Advertisin
 privacy, start or resume a game, then check the release channel report in
 `supabase/analytics.sql`.
 
-The Android internal testing job builds with ads off. The store validator checks
+The Android internal testing build uses ads off. The store validator checks
 that a production build configured with live ads uses the game's own AdMob units.
+
+### Google Play production bundles
+
+Run the same workflow on **main** with `platform=android` and
+`android_distribution=production`. Keep `verify_simulator` off. This selection
+builds the exact triggering commit with `VITE_APP_ENVIRONMENT=production`,
+`VITE_BUILD_TARGET=release`, live Android AdMob units from the existing repository
+variables, production Supabase/account settings, and no developer VIP entitlement.
+The normal source, cinematic media, store environment, signing certificate and
+bundle verification gates still run. Missing live ad units or disabled account
+settings fail validation before the bundle is built.
+
+The signed bundle is saved as `google-play-production-<run>-<attempt>` with its
+diagnostics and `build-info.txt`. The metadata records the original app package,
+source commit, Android version code, distribution, and bundle SHA-256; the run
+summary also records the source, version and checksum.
+
+Production selection skips the Google Play connection, authentication and
+internal-track publishing steps entirely. It does **not** publish or change a
+Play track. Upload the resulting `app-release.aab` through the existing
+**The Big Eye** production release in Play Console, verify the version and release
+details, then submit it for review. The internal testing service account does not
+need production permissions for this path.
+
+### Android signing configuration
 
 Configure these repository secrets once:
 
