@@ -308,15 +308,15 @@ test.describe('Finale / Jury flow @release', () => {
 
     const recap = page.getByRole('dialog', { name: 'Season recap archive' })
     await expect(recap).toBeVisible({ timeout: 10_000 })
+    // The opening advances automatically; it may already be showing its slides
+    // or the chapter hub after the tribunal assertions above.
     await recap
-      .getByRole('button', { name: 'Skip opening' })
-      .evaluate((button) => (button as HTMLButtonElement).click())
+      .getByRole('button', { name: 'Skip opening', exact: true })
+      .evaluateAll((buttons) => (buttons[0] as HTMLButtonElement | undefined)?.click())
     await expect(recap.getByRole('heading', { name: 'Choose the next chapter.' })).toBeVisible({
       timeout: 10_000,
     })
-    await recap
-      .getByRole('button', { name: 'Exit season recap' })
-      .evaluate((button) => (button as HTMLButtonElement).click())
+    await recap.getByRole('button', { name: 'Exit season recap', exact: true }).click()
     await expect(recap).toBeHidden()
 
     await expect(tribunal).toBeVisible({ timeout: 10_000 })
