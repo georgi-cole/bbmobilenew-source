@@ -63,6 +63,13 @@ export default function SeasonStartOnboardingController() {
   const [handoffToFirstCompetition, setHandoffToFirstCompetition] = useState(false)
   const lastPending = useRef(isTutorialGuidePending(activeProfileId, isGuest, 'game'))
   const guideStep = welcome?.guideStep ?? localStep
+  // The saved opening handoff belongs to this run. An older profile preference
+  // or session receipt cannot consume its still-unfinished steps.
+  const guidePending =
+    (welcome?.version === 2 &&
+      welcome.guideStep !== undefined &&
+      welcome.guideStep !== 'complete') ||
+    !tutorialHandled
   const cinematicActive = Boolean(welcome && welcome.beat !== 'done' && phase === 'season_start')
   const eligibleSeasonStart =
     gameScreenMounted &&
@@ -74,7 +81,7 @@ export default function SeasonStartOnboardingController() {
     gameScreenMounted &&
     mode !== 'survival' &&
     !cinematicActive &&
-    !tutorialHandled &&
+    guidePending &&
     guideStep !== 'complete' &&
     (eligibleSeasonStart || (week === 1 && phase === 'week_start') || replayRequested)
   const queuedEvent = useMemo(
@@ -265,7 +272,7 @@ export default function SeasonStartOnboardingController() {
 
   useEffect(() => {
     if (week !== 1 || phase !== 'week_start' || !dayOneStartBroadcastSeen || queuedEvent) return
-    if (guideStep === 'day1' && !tutorialHandled) {
+    if (guideStep === 'day1' && guidePending) {
       dispatch(queueHouseWelcomePact(gameId))
       // The persisted Day 1 acknowledgement owns this local guide handoff.
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -279,13 +286,13 @@ export default function SeasonStartOnboardingController() {
     dayOneStartBroadcastSeen,
     dispatch,
     gameId,
+    guidePending,
     guideStep,
     handoffToFirstCompetition,
     phase,
     queuedEvent,
     setStep,
     socialOpen,
-    tutorialHandled,
     week,
   ])
 

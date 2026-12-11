@@ -410,6 +410,105 @@ test.describe('Original Early Start opening and guided pact', () => {
     await answerPactAndEnterSocial(page, true)
   })
 
+  test('automatically opens the guide after an uninterrupted Skip and wheel spin @smoke @mobile', async ({
+    page,
+    hasTouch,
+  }) => {
+    await createFirstSeason(page, 'Opening touch handoff')
+    const cinematic = page.locator('dialog.house-welcome')
+    await expect(cinematic).toHaveAttribute('data-beat', 'lia')
+    const skip = cinematic.getByRole('button', { name: 'Skip', exact: true })
+    if (hasTouch) await skip.tap()
+    else await skip.click()
+    await expect(cinematic).toHaveAttribute('data-beat', 'wheel-ready')
+    const beforeSpin = (await readAppState(page)).game
+    expect(beforeSpin.houseWelcome?.guideStep).toBe('play')
+
+    // Keep the same mounted controller and untouched tutorial preferences. A
+    // reload here can hide a missing automatic cinematic-to-guide handoff.
+    const spin = cinematic.getByRole('button', { name: 'Spin the wheel', exact: true })
+    if (hasTouch) await spin.tap()
+    else await spin.click()
+    await expect(cinematic).toHaveAttribute('data-beat', 'wheel-spinning')
+    await expect(cinematic).toHaveAttribute('data-beat', 'wheel-reveal', { timeout: 10_000 })
+    await expect(cinematic).toBeHidden({ timeout: 10_000 })
+    await expect(page.locator('.season-tutorial[data-step="opening-play"]')).toBeVisible()
+    const afterSpin = (await readAppState(page)).game
+    expect(afterSpin.gameId).toBe(beforeSpin.gameId)
+    expect(afterSpin.houseWelcome?.guideStep).toBe('play')
+    expect(afterSpin.phase).toBe('season_start')
+    await guideToIncoming(page)
+    await answerPactAndEnterSocial(page, false)
+  })
+
+  for (const history of ['completed profile preferences', 'same-run completion receipt'] as const) {
+    test(`keeps the first-opening guide after Skip and spin with ${history} @smoke @mobile`, async ({
+      page,
+      hasTouch,
+    }) => {
+      await createLocalProfile(page, `Opening retained ${history}`)
+      const profileId = (await readAppState(page)).profiles.activeProfileId!
+      if (history === 'completed profile preferences') {
+        // Model preferences retained from an older tutorial. Never re-enable
+        // them in the fixture: the unfinished opening itself owns this guide.
+        await page.evaluate((id) => {
+          localStorage.setItem(
+            `bbmobilenew_tutorial_replay_v1:${id}`,
+            JSON.stringify({
+              gamePending: false,
+              socialPending: false,
+              lohRulesPending: false,
+              posRulesPending: false,
+            })
+          )
+        }, profileId)
+      }
+      await launchClassicFromHome(page)
+      const gameId = (await readAppState(page)).game.gameId
+      if (history === 'same-run completion receipt') {
+        // Wait for a real saved checkpoint before resuming historical state;
+        // seeing the initial dialog does not confirm the launch save is durable.
+        await expect(page.locator('dialog.house-welcome')).toHaveAttribute('data-beat', 'lia')
+        await expect
+          .poll(async () => {
+            const raw = await readDurableItem(
+              page,
+              `bbmobilenew:savedRunSlot:${encodeURIComponent(profileId)}:classic`
+            )
+            return raw ? JSON.parse(raw).game.gameId : null
+          })
+          .toBe(gameId)
+        await page.evaluate(
+          ({ id, run }) => {
+            sessionStorage.setItem(`bbmobilenew_season_tutorial_completion_v2:${id}:${run}`, 'done')
+          },
+          { id: profileId, run: gameId }
+        )
+        // Resume historical state before any Skip or Spin input. The entire
+        // reported Skip -> Spin -> guide transition below stays uninterrupted.
+        await reloadAndResume(page)
+      }
+
+      const cinematic = page.locator('dialog.house-welcome')
+      await expect(cinematic).toBeVisible()
+      const skip = cinematic.getByRole('button', { name: 'Skip', exact: true })
+      if (hasTouch) await skip.tap()
+      else await skip.click()
+      await expect(cinematic).toHaveAttribute('data-beat', 'wheel-ready')
+      const spin = cinematic.getByRole('button', { name: 'Spin the wheel', exact: true })
+      if (hasTouch) await spin.tap()
+      else await spin.click()
+      await expect(cinematic).toHaveAttribute('data-beat', 'wheel-spinning')
+      await expect(cinematic).toHaveAttribute('data-beat', 'wheel-reveal', { timeout: 10_000 })
+      await expect(cinematic).toBeHidden({ timeout: 10_000 })
+      const afterSpin = (await readAppState(page)).game
+      expect(afterSpin.gameId).toBe(gameId)
+      expect(afterSpin.houseWelcome?.guideStep).toBe('play')
+      await guideToIncoming(page)
+      await answerPactAndEnterSocial(page, false)
+    })
+  }
+
   test('skips to the player wheel, restores it, and keeps the guide with a declined pact @smoke @mobile', async ({
     page,
   }) => {
