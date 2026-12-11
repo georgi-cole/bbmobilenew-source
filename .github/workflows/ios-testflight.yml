@@ -1,13 +1,18 @@
-name: Build TestFlight and Google Play test apps
+name: Build TestFlight and Google Play apps
 
 on:
   workflow_dispatch:
     inputs:
       platform:
-        description: Test distribution to build and upload
+        description: Platform to build
         type: choice
         default: both
         options: [both, ios, android]
+      android_distribution:
+        description: Android internal testing or production bundle for Play Console
+        type: choice
+        default: internal
+        options: [internal, production]
       verify_simulator:
         description: Run the optional iOS simulator launch check (slower)
         type: boolean
@@ -368,12 +373,13 @@ jobs:
           rm -f "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_API_KEY_ID:-unused}.p8"
 
   android:
-    name: Build and publish Google Play Internal Testing
+    name: Build signed Google Play bundle
     if: github.ref == 'refs/heads/main' && inputs.platform != 'ios'
     needs: [quality, cinematic-media]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      ANDROID_DISTRIBUTION: ${{ inputs.android_distribution || 'internal' }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -420,9 +426,10 @@ jobs:
           packages: platform-tools
       - run: npm ci
 
-      - name: Configure production Android services
+      - name: Configure Android distribution services
         env:
-          ANDROID_ADMOB_MODE: 'off'
+          ANDROID_APP_ENVIRONMENT: ${{ inputs.android_distribution == 'production' && 'production' || 'qa' }}
+          ANDROID_ADMOB_MODE: ${{ inputs.android_distribution == 'production' && 'live' || 'off' }}
           ANDROID_ADMOB_APP_ID: ${{ vars.ANDROID_ADMOB_APP_ID }}
           ANDROID_ADMOB_INTERSTITIAL_ID: ${{ vars.ANDROID_ADMOB_INTERSTITIAL_ID }}
           ANDROID_ADMOB_REWARDED_ID: ${{ vars.ANDROID_ADMOB_REWARDED_ID }}
@@ -436,7 +443,7 @@ jobs:
           cp .env.android.example .env.android
           cat >> .env.android <<EOF
 
-          VITE_APP_ENVIRONMENT=qa
+          VITE_APP_ENVIRONMENT=$ANDROID_APP_ENVIRONMENT
           VITE_BUILD_TARGET=release
           VITE_BUILD_ID=$GITHUB_SHA
           VITE_VIP_DEV_ENTITLEMENT=false
@@ -453,7 +460,7 @@ jobs:
           EOF
           npm run verify:store-env:android
 
-      - name: Build and synchronize the Android internal testing bundle
+      - name: Build and synchronize the Android bundle
         run: npm run sync:android
 
       - name: Sign the release bundle with the existing upload key
@@ -481,14 +488,24 @@ jobs:
             echo "native_symbols_embedded=false" >> "$GITHUB_OUTPUT"
             echo "::warning::The AAB has no embedded native debug symbols. Check whether a prebuilt native library was already stripped before Gradle received it."
           fi
+          ANDROID_BUNDLE_SHA256="$(sha256sum android/app/build/outputs/bundle/release/app-release.aab | cut -d ' ' -f 1)"
+          echo "sha256=$ANDROID_BUNDLE_SHA256" >> "$GITHUB_OUTPUT"
+          {
+            printf 'Package: %s\n' 'com.georgicole.thebigeye'
+            printf 'Source commit: %s\n' "$GITHUB_SHA"
+            printf 'Android version code: %s\n' "$ANDROID_VERSION_CODE"
+            printf 'Distribution: %s\n' "$ANDROID_DISTRIBUTION"
+            printf 'Bundle SHA-256: %s\n' "$ANDROID_BUNDLE_SHA256"
+          } > android/app/build/outputs/bundle/release/build-info.txt
 
       - name: Save the Google Play bundle and diagnostics files
         id: android_bundle
         uses: actions/upload-artifact@v4
         with:
-          name: google-play-signed-${{ github.run_id }}-${{ github.run_attempt }}
+          name: google-play-${{ inputs.android_distribution == 'production' && 'production' || 'signed' }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/bundle/release/build-info.txt
             android/app/build/outputs/mapping/release/mapping.txt
             android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
           if-no-files-found: error
@@ -496,13 +513,14 @@ jobs:
 
       - name: Check the Google Play connection
         id: play_connection
+        if: inputs.android_distribution != 'production'
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: node scripts/publish-google-play-internal.mjs --check-connection
 
       - name: Authenticate for Google Play Internal Testing
         id: google_play_auth
-        if: steps.play_connection.outputs.configured == 'true'
+        if: inputs.android_distribution != 'production' && steps.play_connection.outputs.configured == 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           credentials_json: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
@@ -514,7 +532,7 @@ jobs:
 
       - name: Publish and verify the Google Play internal release
         id: play_upload
-        if: steps.play_connection.outputs.configured == 'true'
+        if: inputs.android_distribution != 'production' && steps.play_connection.outputs.configured == 'true'
         env:
           GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.google_play_auth.outputs.access_token }}
         run: node scripts/publish-google-play-internal.mjs
@@ -523,16 +541,19 @@ jobs:
         if: always() && steps.android_bundle.outcome == 'success'
         run: |
           {
-            echo "## Signed Google Play bundle"
+            echo "## Signed Google Play $ANDROID_DISTRIBUTION bundle"
             echo "- Source commit: $GITHUB_SHA"
             echo "- Android version code: $ANDROID_VERSION_CODE"
+            echo "- Bundle SHA-256: ${{ steps.verify_bundle.outputs.sha256 }}"
             echo "- R8 mapping is embedded in the signed Android App Bundle."
             if [ "${{ steps.verify_bundle.outputs.native_symbols_embedded }}" = "true" ]; then
               echo "- Native debug symbols are embedded in the signed Android App Bundle."
             else
               echo "- Native debug symbols are not embedded; check the build warning for pre-stripped native libraries."
             fi
-            if [ "${{ steps.play_upload.outcome }}" = "success" ]; then
+            if [ "$ANDROID_DISTRIBUTION" = "production" ]; then
+              echo "- Production bundle prepared for Play Console submission. No Play track was changed."
+            elif [ "${{ steps.play_upload.outcome }}" = "success" ]; then
               echo "- The exact version was verified on Google Play Internal Testing."
             elif [ "${{ steps.play_connection.outputs.configured }}" != "true" ]; then
               echo "- Built only, not uploaded: add GOOGLE_PLAY_SERVICE_ACCOUNT_JSON once to enable automatic Internal Testing updates."
