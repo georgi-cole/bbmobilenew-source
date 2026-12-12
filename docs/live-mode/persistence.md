@@ -1,9 +1,11 @@
 # LIVE D0 — durable social window
 
 Status: isolated implementation on `feature/live-mode`, not a deployed or paid mode.
-The persistent service supports the original v1 social fixture and a distinct
-v2 canonical initial-nomination profile. See [nominations](nominations.md) for the
-new route and its limits. Neither completes the general Classic phase adapter.
+The persistent service supports the original v1 social fixture, v2 initial
+nominations, v3 ordinary Safety and v4 voting through a confirmed first eviction.
+See [nominations](nominations.md), [Safety](safety.md) and [voting](voting.md) for
+the explicit promotions and their limits. These do not complete the general
+Classic phase adapter.
 
 ## Canonical document and transaction
 
@@ -48,13 +50,19 @@ account verification against the deployment remains a separate gate.
 `server/live/httpHandler.ts` is a disabled-by-default Web Request/Response adapter.
 It creates no listener, network route, deployed service or paid entitlement.
 
-| Route                             | Request                                                             | Result                                    |
-| --------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
-| `GET /live/seasons/:id`           | Verified Bearer token                                               | Owner-only explicit player view           |
-| `POST /live/seasons/:id/actions`  | Request ID, expected gameplay revision, supported action and target | Applied/replayed receipt and current view |
-| `POST /live/seasons/:id/close`    | Request ID and expected gameplay revision                           | Bounded closure receipt and current view  |
-| `POST /live/seasons/:id/advance`  | Request ID and expected gameplay revision                           | v2 supported nomination phase transition  |
-| `POST /live/seasons/:id/nominees` | Request ID, expected gameplay revision, two nominee IDs             | v2 human LOH nomination commit            |
+| Route                                     | Request                                                             | Result                                    |
+| ----------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
+| `GET /live/seasons/:id`                   | Verified Bearer token                                               | Owner-only explicit player view           |
+| `POST /live/seasons/:id/actions`          | Request ID, expected gameplay revision, supported action and target | Applied/replayed receipt and current view |
+| `POST /live/seasons/:id/close`            | Request ID and expected gameplay revision                           | Bounded closure receipt and current view  |
+| `POST /live/seasons/:id/advance`          | Request ID and expected gameplay revision                           | Supported v2/v3/v4 phase transition       |
+| `POST /live/seasons/:id/nominees`         | Request ID, expected gameplay revision, two nominee IDs             | v2 human LOH nomination commit            |
+| `POST /live/seasons/:id/safety/start`     | Request ID and expected gameplay revision                           | Explicit v2 to v3 promotion               |
+| `POST /live/seasons/:id/competition`      | Request ID, revision, challenge ID and permitted move               | Authoritative RPS progression             |
+| `POST /live/seasons/:id/safety/decision`  | Request ID, revision and permitted Safety decision                  | Human use/save/replacement                |
+| `POST /live/seasons/:id/voting/start`     | Request ID and expected gameplay revision                           | Closed social_2 v3 to v4 promotion        |
+| `POST /live/seasons/:id/vote`             | Request ID, revision and target ID                                  | One eligible human ballot                 |
+| `POST /live/seasons/:id/eviction/confirm` | Request ID, revision and computed evictee ID                        | Confirm the pending first exit            |
 
 The public view excludes private relationships, beliefs, memories, seeds, traces,
 nomination weights and accounting. Historical receipts retain their original mode
@@ -137,15 +145,22 @@ are sent. It asserts:
   another closes once. Database restart preserves both states and all receipts.
 - A reservation made before promotion settles after the completed Safety route
   using only the accounting/storage clock.
+- Both seasons then promote from the same closed `social_2` window to v4. Two
+  processes race legal votes, restart before revealing the tally and race
+  identical and competing eviction confirmations. The computed exit, survivor
+  reward and private receipt commit once. Historical operations replay after a
+  final restart even though the eliminated NPC is no longer active.
 
 All money in this harness is synthetic. No AI provider is called and no infrastructure
 or season cost is measured. The EUR 0.60 service target remains unproven.
 
 ## Next implementation gate
 
-Initial nominations and ordinary Safety now have restricted canonical adapters,
-including an actual server-run RPS tournament and explicit scheduler ownership.
-Extend the final social window through voting and elimination. Bounded model requests and
+Initial nominations, ordinary Safety and the first house-vote eviction now have
+restricted canonical adapters, including a server-run RPS tournament and explicit
+scheduler ownership. The next phase adapter must implement day-end/Pulse effects
+and the next day; the current v4 runtime stays at the committed eviction result.
+Bounded model requests and
 the BG/EN quality/cost benchmark still need provider access and prompt filtering.
 Full-season authority, reply entitlements, mobile chat, sold allowance, true local
 offline handoff and deployment remain open.

@@ -53,11 +53,15 @@ The limited experiment does not approximate the application's human repetition a
 backfire rules: repeated use of the same action in its current window is refused
 until that adapter is extracted. It does not cover group interactions, weekend
 wallets, remote runtime overrides, complete legacy middleware effects or
-vote/finale authority. A separate fresh v2 profile now implements initial
+full vote/finale authority. A separate fresh v2 profile now implements initial
 nomination writes with shared Classic planning and canonical consequences; see
 [nominations](nominations.md). An explicit v3 profile continues through a real
 RPS competition and ordinary Safety to the final pre-vote social window; see
-[Safety](safety.md). Full authority remains LIVE-003/012/024 work.
+[Safety](safety.md). Explicit v4 promotion retains that closed window and continues
+through five legal private ballots, the aggregate result and a confirmed first
+eviction; see [voting](voting.md). Its eight-player profile cannot produce a legal
+two-way tie and stops at `eviction_results`, before day-end/Pulse work. Full
+authority remains LIVE-003/012/024 work.
 
 Bundled contracts are used instead of the mutable Social Manager override map.
 New seasons eventually need a pinned configuration snapshot/hash; changing process
@@ -122,12 +126,14 @@ EUR 0.30 chat budget stays fixed while this feasible allowance is measured.
 
 ## Local competition boundary and next experiment
 
-A future client submits a bounded result for a server-issued challenge instance
+A future skill-based minigame client submits a bounded result for a server-issued challenge instance
 with season, actor, rules revision and idempotency ID. It cannot choose a new phase,
 role, target list or winner. The server validates allowed shape/ranges, consumes
 that instance once, then applies the shared phase transition. A signature validates
 provenance, not whether an untrusted device played honestly. Competitive integrity
 and paid entitlements must not rely on an arbitrary uploaded snapshot.
+The current v3 RPS adapter instead runs the competition on the server and accepts
+only permitted human moves; clients cannot upload a score or winner.
 
 The v1 experiment closes a restricted social window and stores canonical
 nomination weights without changing phase. A distinct v2 Day 1 profile now consumes
@@ -135,7 +141,9 @@ the handoff, enters preparation, then commits the actual AI block or waits for t
 human LOH. It shares the Classic entry/planning/scoring kernels and Reality ceremony
 engine, with explicitly paused empty incoming/Drama schedulers. Its durable operation
 ledger preserves replay across phases. See [the scope and parity evidence](nominations.md).
-Next is the post-nomination social/Safety boundary and validated competition results.
+V3 continues through the post-nomination social/Safety boundary and actual RPS
+results. V4 adds private ballots, the aggregate result and a committed first
+eviction. The next game boundary is day-end settlement and the next day.
 The integration map still identifies independent writers for the remaining route.
 This limited experiment does not validate the previous 51–95-day planning range.
 

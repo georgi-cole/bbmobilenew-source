@@ -129,7 +129,11 @@ function supportedAuthority(authority: LiveAuthoritySnapshot): boolean {
   )
 }
 
-function validParticipants(authority: LiveAuthoritySnapshot, ids: readonly string[]): boolean {
+function validParticipants(
+  authority: LiveAuthoritySnapshot,
+  ids: readonly string[],
+  historical = false
+): boolean {
   return (
     Array.isArray(ids) &&
     new Set(ids).size === ids.length &&
@@ -139,9 +143,8 @@ function validParticipants(authority: LiveAuthoritySnapshot, ids: readonly strin
         typeof id === 'string' &&
         safeId.test(id) &&
         actor?.id === id &&
-        actor.active &&
         !actor.isHuman &&
-        authority.context.activeActorIds.includes(id)
+        (historical || (actor.active && authority.context.activeActorIds.includes(id)))
       )
     })
   )
@@ -196,7 +199,7 @@ export function assertLiveSafetySocialWindow(
     window.id !== `${authority.seasonId}:${authority.context.day}:${window.phase}` ||
     window.day !== authority.context.day ||
     window.weekendsEnabled !== false ||
-    !validParticipants(authority, window.phaseNpcParticipantIds) ||
+    !validParticipants(authority, window.phaseNpcParticipantIds, window.status === 'CLOSED') ||
     !(
       (window.status === 'OPEN' &&
         window.phase === authority.context.phase &&

@@ -89,6 +89,8 @@ jobs:
               src/store/__tests__/nominationKernelParity.test.ts
               src/store/__tests__/safetyKernelParity.test.ts
               src/store/__tests__/liveSafetyParity.test.ts
+              src/store/__tests__/evictionKernelParity.test.ts
+              src/store/__tests__/liveVotingParity.test.ts
               src/social/__tests__/strategicModeContext.test.ts &&
               node scripts/run-live-mode-spike.mjs &&
               node scripts/run-live-mode-persistence.mjs

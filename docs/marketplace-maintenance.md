@@ -44,6 +44,13 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-12: Reviewed shared Classic ballot, tie-decision, tally and first-exit
+  helpers plus the restricted LIVE v4 voting prototype. Browser decision outputs
+  and rewards retain their existing rules. The disabled server path reaches a
+  confirmed Day 1 eviction; it introduces no paid access, product, entitlement,
+  deployment or store release. EUR 1.99 retail and EUR 0.60 service cost remain
+  planning targets; this increment makes no measured cost or full-season claim.
+
 - 2026-12-12: Reviewed the shared Safety decision/replacement, RPS result and
   competition-season extraction plus the restricted LIVE v3 prototype. Browser
   wrappers preserve existing gameplay and bundled rewards. The new server path

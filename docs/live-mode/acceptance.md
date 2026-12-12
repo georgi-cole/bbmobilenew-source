@@ -81,8 +81,9 @@ without losing visible credit. Paid NPC work cannot spend that protected chat po
 
 - Truth and a relayed rumor produce different actor beliefs and prompt visibility.
 - A repeated argument follows the real diminishing-effect/backfire adapter.
-- A submitted vote is committed once through canonical phase authority. Initial
-  nomination commits now have the separate restricted evidence below.
+- Voting and first-exit commits now have the separate restricted Day 1 evidence
+  below. Later-day voting, special windows, jury decisions and full-season
+  completion still need paired fixtures.
 - Temporary provider failure and uncertain reservations preserve unused reply rights.
 - A full no-weekend season reaches each final phase after budget exhaustion.
 - Prepared offline handoff survives an interrupted export and rejects an old controller.
@@ -142,8 +143,80 @@ successful historical commands replay without reopening or changing the current
 window. A synthetic pre-promotion reservation can still settle afterwards without
 changing gameplay. These checks cover one shared database, not distributed hosts.
 
-Voting/elimination, full scheduling, provider calls, measured price/latency, mobile
-chat and a purchased no-weekend season remain outside this evidence.
+The Safety-specific evidence stops at `social_2`. The separate voting increment
+below continues through the first confirmed exit. Full scheduling, provider calls,
+measured price/latency, mobile chat and a purchased no-weekend season remain outside
+both scopes.
+
+## First-vote and first-exit increment
+
+See [voting](voting.md) for the explicit v4 profile and command contract. The
+supported path promotes only a completed v3 Safety season with a closed final
+social window. It retains eight Day 1 actors, two nominees and five legal ordinary
+ballots. It ends after confirmation at `eviction_results`, with seven active
+contestants. It does not enter `week_end` or Day 2.
+
+`tests/live/votingAuthority.test.ts` and `tests/live/votingService.test.ts` cover
+promotion, legal human votes, private AI choices, official aggregate results,
+computed-target confirmation, inactive-human reads, strict request bodies,
+season-wide idempotency, ownership, restart and delayed budget settlement.
+Historical receipts return the current permitted view; they do not cast another
+ballot, repeat an exit or replay old social effects.
+`votingResourceValidation.test.ts` additionally rejects incomplete, nonnumeric or
+unexpected resource fields and retained human resources after a real first exit.
+These eight regressions exercise the stricter persisted-state boundary.
+
+`src/store/__tests__/evictionKernelParity.test.ts` contains fixed outputs captured
+from the browser before extraction: seven relationship/identity scenarios across
+three seeds. Independent reads compare every decision factor, conditional RNG draw
+and selected target. It also checks close-score plan priority, protection promises,
+canonical tally filtering and existing tie-authority exceptions. All 32 complete
+five-ballot splits produce a unique leader. A legal seven-active-player/four-ballot
+tie fixture verifies the shared AI and human tie behavior separately; that fixture
+is not an enabled v4 route or an arbitrary-save import.
+
+The shared-kernel validation selection passed 11 suites / 129 tests, including 36
+new kernel/gate/golden cases. The application TypeScript project, strict Node-only
+ES2022 compilation and targeted ESLint also passed for this extraction. These
+counts describe the extraction selection, not the final combined increment.
+
+`src/store/__tests__/liveVotingParity.test.ts` is the production-order oracle for
+actual Classic voting, reveal and confirmation. It compares ballots, game seed,
+phase/status/placement, private exit receipt, full Reality consequences, resource
+banks and public summaries under the declared paused scheduler policy. The final
+combined targeted run passed that oracle alongside the other Classic regressions.
+The oracle covers six legal scenarios, including a human LOH and a human evictee.
+It excludes an existing invalid-command browser quirk: dispatching an advance
+while a human ballot is required can repeat a legacy nominee Energy reward in
+middleware despite no phase change. The LIVE request correctly rejects that
+command; its accepted-transition parity does not reproduce or change the quirk.
+The two-process harness also passed both v4 seasons: they ended at
+`eviction_results`, with seven active contestants and `complete: true`, then
+replayed all 36 and 33 successful historical commands after database reopen.
+
+### Combined increment validation
+
+| Check                                    | Result                                                                     |
+| ---------------------------------------- | -------------------------------------------------------------------------- |
+| Dedicated Node LIVE suite                | Passed: 343 tests across 19 files                                          |
+| Targeted Classic parity and regressions  | Passed: 131 tests across 11 files                                          |
+| Standalone shared-engine script          | Passed outside the test runner                                             |
+| Standalone SQLite process/restart script | Passed, including both v4 first exits and 36/33 historical command replays |
+| Repository `npm run check:pr`            | Passed: static gates and 563 core regressions across 48 files              |
+
+The 131-test selection includes nomination, Safety and voting runtime/kernel
+parity, strategic mode/decisive elimination decisions, Tribunal policy, vote-log
+privacy and the shared RPS rules. These combined counts overlap the earlier
+extraction selection; they are not additional new tests and should not be summed
+as independent coverage. No result here claims a complete season or a deployed
+provider path.
+
+Confirmation keeps the official vote result and private exit history. A human exit
+remains readable and historical commands remain replayable after access checks.
+Fresh gameplay cannot continue past this slice. AI ballot identities, private plans,
+raw Reality state and internal exit receipts never enter the player projection.
+No paid model call, quota change, deployment or store product is part of this
+increment.
 
 ### Additional validation limits
 

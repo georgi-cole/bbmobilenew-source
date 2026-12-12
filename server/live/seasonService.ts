@@ -53,10 +53,21 @@ import {
   type LiveSafetyState,
   type LiveSafetyView,
 } from './safetyAuthority'
+import {
+  advanceLiveVoting,
+  applyLiveVote,
+  assertLiveVotingState,
+  beginLiveVoting,
+  confirmLiveEviction,
+  getLiveVotingView,
+  type LiveVotingState,
+  type LiveVotingView,
+} from './votingAuthority'
 
 export const LIVE_STORED_SEASON_SCHEMA = 'live-stored-season/1' as const
 export const LIVE_NOMINATION_SEASON_SCHEMA = 'live-stored-season/2' as const
 export const LIVE_SAFETY_SEASON_SCHEMA = 'live-stored-season/3' as const
+export const LIVE_VOTING_SEASON_SCHEMA = 'live-stored-season/4' as const
 
 /** Internal document. Storage and gameplay revisions deliberately have different clocks. */
 export interface LiveStoredSeasonV1 {
@@ -92,6 +103,15 @@ export interface LiveSafetyReceipt {
   phase: LiveSafetyState['phase']
 }
 
+export interface LiveVotingReceipt {
+  type: 'VOTING_STARTED' | 'VOTING_PHASE_ADVANCED' | 'VOTE_COMMITTED' | 'EVICTION_CONFIRMED'
+  requestId: string
+  seasonId: string
+  revision: number
+  fromPhase: LiveVotingState['phase']
+  phase: LiveVotingState['phase']
+}
+
 type LiveOperation =
   | 'social'
   | 'close'
@@ -100,8 +120,11 @@ type LiveOperation =
   | 'begin_safety'
   | 'competition'
   | 'safety_decision'
+  | 'begin_voting'
+  | 'vote'
+  | 'confirm_eviction'
 type LiveWindowReceipt = LiveSocialWindowReceipt | LiveSafetySocialWindowReceipt
-type LivePhaseReceipt = LiveNominationReceipt | LiveSafetyReceipt
+type LivePhaseReceipt = LiveNominationReceipt | LiveSafetyReceipt | LiveVotingReceipt
 type LiveOperationReceipt = LiveSocialReceipt | LiveWindowReceipt | LivePhaseReceipt
 
 interface LiveOperationRecord {
@@ -128,7 +151,13 @@ export interface LiveSafetySeason extends Omit<
   closedWindows: Record<string, LiveSeasonSocialWindow>
 }
 
-type LiveCanonicalSeason = LiveNominationSeason | LiveSafetySeason
+/** First eviction only. Promotion retains the same closed social_2 window. */
+export interface LiveVotingSeason extends Omit<LiveSafetySeason, 'schema' | 'gameplay'> {
+  schema: typeof LIVE_VOTING_SEASON_SCHEMA
+  gameplay: LiveVotingState
+}
+
+type LiveCanonicalSeason = LiveNominationSeason | LiveSafetySeason | LiveVotingSeason
 export type LiveStoredSeason = LiveStoredSeasonV1 | LiveCanonicalSeason
 
 export interface LiveSeasonStore {
@@ -161,6 +190,7 @@ export interface LiveSeasonView {
   activeActorIds: string[]
   nominations?: LiveNominationView
   safety?: LiveSafetyView
+  voting?: LiveVotingView
 }
 
 export type LiveServiceRejection =
@@ -305,6 +335,8 @@ function publicReceipt<R extends LiveOperationReceipt>(
     }
     if (
       !exactRecord(window, [...baseKeys, 'type', 'windowId', 'phase']) ||
+      (season.schema !== LIVE_SAFETY_SEASON_SCHEMA &&
+        season.schema !== LIVE_VOTING_SEASON_SCHEMA) ||
       !['nomination_results', 'pos_results', 'social_2'].includes(window.phase) ||
       window.windowId !== `${season.seasonId}:${season.authority.context.day}:${window.phase}`
     )
@@ -344,10 +376,32 @@ function publicReceipt<R extends LiveOperationReceipt>(
       operation: 'safety_decision',
       pairs: ['pos_ceremony_results:pos_ceremony_results'],
     },
+    VOTING_STARTED: { operation: 'begin_voting', pairs: ['social_2:social_2'] },
+    VOTING_PHASE_ADVANCED: {
+      operation: 'advance',
+      pairs: ['social_2:live_vote', 'live_vote:eviction_results'],
+    },
+    VOTE_COMMITTED: { operation: 'vote', pairs: ['live_vote:live_vote'] },
+    EVICTION_CONFIRMED: {
+      operation: 'confirm_eviction',
+      pairs: ['eviction_results:eviction_results'],
+    },
   }
   const transition = Object.hasOwn(transitions, phase.type) ? transitions[phase.type] : undefined
   if (
     !transition ||
+    (['VOTING_STARTED', 'VOTING_PHASE_ADVANCED', 'VOTE_COMMITTED', 'EVICTION_CONFIRMED'].includes(
+      phase.type
+    ) &&
+      season.schema !== LIVE_VOTING_SEASON_SCHEMA) ||
+    ([
+      'SAFETY_STARTED',
+      'SAFETY_PHASE_ADVANCED',
+      'SAFETY_COMPETITION_APPLIED',
+      'SAFETY_DECISION_APPLIED',
+    ].includes(phase.type) &&
+      season.schema !== LIVE_SAFETY_SEASON_SCHEMA &&
+      season.schema !== LIVE_VOTING_SEASON_SCHEMA) ||
     transition.operation !== operation ||
     typeof phase.fromPhase !== 'string' ||
     typeof phase.phase !== 'string' ||
@@ -374,11 +428,16 @@ function assertOperationLedger(season: LiveCanonicalSeason): void {
         'begin_safety',
         'competition',
         'safety_decision',
+        'begin_voting',
+        'vote',
+        'confirm_eviction',
       ].includes(record.operation) ||
       typeof record.fingerprint !== 'string' ||
       record.fingerprint.length > 1024 ||
       (season.schema === LIVE_NOMINATION_SEASON_SCHEMA &&
-        ['begin_safety', 'competition', 'safety_decision'].includes(record.operation))
+        ['begin_safety', 'competition', 'safety_decision'].includes(record.operation)) ||
+      (season.schema !== LIVE_VOTING_SEASON_SCHEMA &&
+        ['begin_voting', 'vote', 'confirm_eviction'].includes(record.operation))
     )
       fail()
     const receipt = publicReceipt(season, record.operation, record.receipt)
@@ -428,8 +487,12 @@ function assertOperationLedger(season: LiveCanonicalSeason): void {
         kind: parts[2],
         ...(parts[2] === 'use' ? { use: parts[3] } : { targetId: parts[3] }),
       }
+    } else if (record.operation === 'vote' && parts.length === 3) {
+      input = { ...common, targetId: parts[2] }
+    } else if (record.operation === 'confirm_eviction' && parts.length === 3) {
+      input = { ...common, evicteeId: parts[2] }
     } else if (
-      ['close', 'advance', 'begin_safety'].includes(record.operation) &&
+      ['close', 'advance', 'begin_safety', 'begin_voting'].includes(record.operation) &&
       parts.length === 2
     ) {
       input = common
@@ -450,7 +513,8 @@ function assertStoredSeason(season: LiveStoredSeason): void {
   if (
     (season.schema !== LIVE_STORED_SEASON_SCHEMA &&
       season.schema !== LIVE_NOMINATION_SEASON_SCHEMA &&
-      season.schema !== LIVE_SAFETY_SEASON_SCHEMA) ||
+      season.schema !== LIVE_SAFETY_SEASON_SCHEMA &&
+      season.schema !== LIVE_VOTING_SEASON_SCHEMA) ||
     authority.schema !== LIVE_AUTHORITY_SCHEMA ||
     authority.rulesRevision !== LIVE_SPIKE_RULES_REVISION ||
     authority.seasonId !== season.seasonId ||
@@ -465,11 +529,18 @@ function assertStoredSeason(season: LiveStoredSeason): void {
   ) {
     throw new Error('Unsupported or inconsistent LIVE stored season')
   }
-  if (season.schema === LIVE_SAFETY_SEASON_SCHEMA) {
-    assertLiveSafetyState(season.gameplay, authority)
+  if (season.schema === LIVE_SAFETY_SEASON_SCHEMA || season.schema === LIVE_VOTING_SEASON_SCHEMA) {
+    if (season.schema === LIVE_SAFETY_SEASON_SCHEMA) {
+      assertLiveSafetyState(season.gameplay, authority)
+    } else {
+      assertLiveVotingState(season.gameplay, authority)
+      if (season.socialWindow.status !== 'CLOSED') {
+        throw new Error('LIVE voting must retain a closed social window')
+      }
+    }
     assertLiveSafetySocialWindow(authority, season.socialWindow)
     const expectedWindowPhase =
-      season.gameplay.phase === 'social_2'
+      season.schema === LIVE_VOTING_SEASON_SCHEMA || season.gameplay.phase === 'social_2'
         ? 'social_2'
         : ['pos_results', 'pos_ceremony', 'pos_ceremony_results'].includes(season.gameplay.phase)
           ? 'pos_results'
@@ -604,6 +675,9 @@ function viewOf(season: LiveStoredSeason): LiveSeasonView {
     ...(season.schema === LIVE_SAFETY_SEASON_SCHEMA
       ? { safety: getLiveSafetyView(season.gameplay, authority) }
       : {}),
+    ...(season.schema === LIVE_VOTING_SEASON_SCHEMA
+      ? { voting: getLiveVotingView(season.gameplay, authority) }
+      : {}),
   }
 }
 
@@ -618,12 +692,20 @@ interface NominateCommand extends RevisionCommand {
 
 type CompetitionCommand = RevisionCommand & LiveSafetyCompetitionInput
 type SafetyDecisionCommand = RevisionCommand & LiveSafetyDecisionInput
+interface VoteCommand extends RevisionCommand {
+  targetId: string
+}
+interface EvictionCommand extends RevisionCommand {
+  evicteeId: string
+}
 type ParsedOperation =
   | LiveSocialCommand
   | NominateCommand
   | RevisionCommand
   | CompetitionCommand
   | SafetyDecisionCommand
+  | VoteCommand
+  | EvictionCommand
 
 const safeCommandId = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/
 
@@ -641,6 +723,8 @@ function parseOperation(input: unknown, operation: LiveOperation): ParsedOperati
     ...(operation === 'safety_decision'
       ? ['kind', ...(value.kind === 'use' ? ['use'] : ['targetId'])]
       : []),
+    ...(operation === 'vote' ? ['targetId'] : []),
+    ...(operation === 'confirm_eviction' ? ['evicteeId'] : []),
   ])
   if (Object.keys(value).some((key) => !allowed.has(key))) return null
   if (typeof value.requestId !== 'string' || !safeCommandId.test(value.requestId)) return null
@@ -718,6 +802,16 @@ function parseOperation(input: unknown, operation: LiveOperation): ParsedOperati
     }
     return null
   }
+  if (operation === 'vote') {
+    return typeof value.targetId === 'string' && safeCommandId.test(value.targetId)
+      ? { ...common, targetId: value.targetId }
+      : null
+  }
+  if (operation === 'confirm_eviction') {
+    return typeof value.evicteeId === 'string' && safeCommandId.test(value.evicteeId)
+      ? { ...common, evicteeId: value.evicteeId }
+      : null
+  }
   return common
 }
 
@@ -767,6 +861,12 @@ function operationFingerprint(operation: LiveOperation, command: ParsedOperation
       command.kind,
       command.kind === 'use' ? command.use : command.targetId,
     ])
+  }
+  if ('targetId' in command) {
+    return JSON.stringify([operation, command.expectedRevision, command.targetId])
+  }
+  if ('evicteeId' in command) {
+    return JSON.stringify([operation, command.expectedRevision, command.evicteeId])
   }
   return JSON.stringify([
     operation,
@@ -1028,6 +1128,9 @@ export class LiveSeasonService {
             },
           }
         }
+        if (season.schema === LIVE_VOTING_SEASON_SCHEMA) {
+          return { next: season, value: { status: 'rejected', reason: 'closed_window' } }
+        }
         const result = closeLiveSocialWindow(season.authority, season.socialWindow, access, input)
         if (result.status === 'rejected') {
           return { next: season, value: { status: 'rejected', reason: result.reason } }
@@ -1098,6 +1201,30 @@ export class LiveSeasonService {
     return this.transitionGameplay(seasonId, access, input, 'safety_decision')
   }
 
+  beginVoting(
+    seasonId: string,
+    access: LiveVerifiedAccess,
+    input: unknown
+  ): LiveCommandResponse<LiveVotingReceipt> {
+    return this.transitionGameplay(seasonId, access, input, 'begin_voting')
+  }
+
+  vote(
+    seasonId: string,
+    access: LiveVerifiedAccess,
+    input: unknown
+  ): LiveCommandResponse<LiveVotingReceipt> {
+    return this.transitionGameplay(seasonId, access, input, 'vote')
+  }
+
+  confirmEviction(
+    seasonId: string,
+    access: LiveVerifiedAccess,
+    input: unknown
+  ): LiveCommandResponse<LiveVotingReceipt> {
+    return this.transitionGameplay(seasonId, access, input, 'confirm_eviction')
+  }
+
   private transitionGameplay(
     seasonId: string,
     access: LiveVerifiedAccess,
@@ -1114,13 +1241,27 @@ export class LiveSeasonService {
     seasonId: string,
     access: LiveVerifiedAccess,
     input: unknown,
+    operation: 'begin_voting' | 'vote' | 'confirm_eviction'
+  ): LiveCommandResponse<LiveVotingReceipt>
+  private transitionGameplay(
+    seasonId: string,
+    access: LiveVerifiedAccess,
+    input: unknown,
     operation: 'advance'
   ): LiveCommandResponse<LivePhaseReceipt>
   private transitionGameplay(
     seasonId: string,
     access: LiveVerifiedAccess,
     input: unknown,
-    operation: 'advance' | 'nominate' | 'begin_safety' | 'competition' | 'safety_decision'
+    operation:
+      | 'advance'
+      | 'nominate'
+      | 'begin_safety'
+      | 'competition'
+      | 'safety_decision'
+      | 'begin_voting'
+      | 'vote'
+      | 'confirm_eviction'
   ): LiveCommandResponse<LivePhaseReceipt> {
     const denied = authorize(access)
     if (denied) return denied
@@ -1141,6 +1282,96 @@ export class LiveSeasonService {
         if (replay) return { next: season, value: replay }
         if (command.expectedRevision !== season.authority.revision) {
           return { next: season, value: { status: 'rejected', reason: 'stale_revision' } }
+        }
+        if (operation === 'begin_voting') {
+          if (season.schema !== LIVE_SAFETY_SEASON_SCHEMA) {
+            return {
+              next: season,
+              value: {
+                status: 'rejected',
+                reason:
+                  season.schema === LIVE_VOTING_SEASON_SCHEMA
+                    ? 'closed_window'
+                    : 'unsupported_snapshot',
+              },
+            }
+          }
+          if (season.gameplay.phase !== 'social_2' || season.socialWindow.status !== 'CLOSED') {
+            return { next: season, value: { status: 'rejected', reason: 'closed_window' } }
+          }
+          const result = beginLiveVoting(season.gameplay, season.authority)
+          if (result.status === 'rejected') {
+            return { next: season, value: { status: 'rejected', reason: result.reason } }
+          }
+          const receipt: LiveVotingReceipt = {
+            type: 'VOTING_STARTED',
+            requestId: command.requestId,
+            seasonId: season.seasonId,
+            revision: result.authority.revision,
+            fromPhase: season.gameplay.phase,
+            phase: result.gameplay.phase,
+          }
+          const promoted: LiveVotingSeason = {
+            ...season,
+            schema: LIVE_VOTING_SEASON_SCHEMA,
+            revision: season.revision + 1,
+            authority: result.authority,
+            gameplay: result.gameplay,
+          }
+          const next = recordOperation(promoted, operation, fingerprint, receipt)
+          assertStoredSeason(next)
+          return { next, value: { status: 'applied', receipt, view: viewOf(next) } }
+        }
+        if (season.schema === LIVE_VOTING_SEASON_SCHEMA) {
+          if (operation !== 'advance' && operation !== 'vote' && operation !== 'confirm_eviction') {
+            return { next: season, value: { status: 'rejected', reason: 'closed_window' } }
+          }
+          const result =
+            operation === 'advance'
+              ? advanceLiveVoting(season.gameplay, season.authority)
+              : operation === 'vote'
+                ? applyLiveVote(
+                    season.gameplay,
+                    season.authority,
+                    (command as VoteCommand).targetId
+                  )
+                : confirmLiveEviction(
+                    season.gameplay,
+                    season.authority,
+                    (command as EvictionCommand).evicteeId
+                  )
+          if (result.status === 'rejected') {
+            return { next: season, value: { status: 'rejected', reason: result.reason } }
+          }
+          const receipt: LiveVotingReceipt = {
+            type:
+              operation === 'advance'
+                ? 'VOTING_PHASE_ADVANCED'
+                : operation === 'vote'
+                  ? 'VOTE_COMMITTED'
+                  : 'EVICTION_CONFIRMED',
+            requestId: command.requestId,
+            seasonId: season.seasonId,
+            revision: result.authority.revision,
+            fromPhase: season.gameplay.phase,
+            phase: result.gameplay.phase,
+          }
+          const next = recordOperation(
+            {
+              ...season,
+              revision: season.revision + 1,
+              authority: result.authority,
+              gameplay: result.gameplay,
+            },
+            operation,
+            fingerprint,
+            receipt
+          )
+          assertStoredSeason(next)
+          return { next, value: { status: 'applied', receipt, view: viewOf(next) } }
+        }
+        if (operation === 'vote' || operation === 'confirm_eviction') {
+          return { next: season, value: { status: 'rejected', reason: 'unsupported_snapshot' } }
         }
         if (operation === 'begin_safety') {
           if (season.schema !== LIVE_NOMINATION_SEASON_SCHEMA) {

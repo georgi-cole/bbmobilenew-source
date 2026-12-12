@@ -1,4 +1,13 @@
 import {
+  chooseStrategicEliminationCandidatesFromRead,
+  type StrategicEliminationChoice,
+} from '../ai/strategicElimination'
+import {
+  chooseAiEvictionVoteFromRead,
+  tallyClassicEvictionVotesFromRead,
+  getLeadingEvictionNomineeIdsFromRead,
+} from '../ai/evictionVoting'
+import {
   decideAiSafetyUseFromRead,
   getCurrentLohSafetyAdviceFromRead,
   getSafetyRelationshipBreakdownFromRead,
@@ -101,13 +110,17 @@ import type { IncomingInteraction, SocialActionLogEntry } from '../social/types'
 import { chooseFinalThreeEvictee } from '../social/finalThreeDecision'
 import { isRemovedMinigameKey, removeObsoleteGameData } from './removedMinigameCleanup'
 import type { LohNominationPlan } from './lohNominationPlanning'
-import { getCurrentLohEliminationPriorityIds } from '../social/lohEliminationPriority'
 import { mulberry32, seededPick, seededPickN } from './rng'
 import {
   advanceClassicGameSeed,
   hasPendingGameAdvanceDecision,
   planClassicNominationEntry,
 } from './classicNominationEntry'
+import {
+  buildOrdinaryClassicSeasonExitData,
+  getClassicEvictedStatus,
+  getSeasonExitPlacement,
+} from './classicEvictionFinalization'
 import {
   getCompetitionPerceptionRead,
   getCompetitionSeasonState,
@@ -133,11 +146,7 @@ import { CURRENT_QUICK_TAP_AI_TUNING } from '../ai/competition/quickTapAiTuning'
 import type { LohDecisionStage } from '../social/lohReplacementWindow'
 import { canAccessSpecialSettings } from '../utils/debugMode'
 import { pickPhrase, NOMINEE_PLEA_TEMPLATES } from '../utils/juryUtils'
-import {
-  getTribunalMembers,
-  preTribunalExitCount,
-  resolveTribunalSize,
-} from '../rules/tribunalPolicy'
+import { resolveTribunalSize } from '../rules/tribunalPolicy'
 import { joinPublicAssetPath, profilePhotoAvatar, resolveAvatar } from '../utils/avatar'
 import { getAppearanceAsset } from '../appearance/catalog'
 import {
@@ -283,12 +292,7 @@ import {
   isTwinAlliancePair,
   isTwinShockActivePair,
 } from './criticalGameRules'
-import {
-  allianceIdentityBias,
-  assignAiGameIdentities,
-  betrayalChanceModifier,
-  type AiIdentityMode,
-} from '../ai/aiGameIdentity'
+import { assignAiGameIdentities, type AiIdentityMode } from '../ai/aiGameIdentity'
 import {
   applyCompetitionIntentToScore,
   decideCompetitionIntent,
@@ -339,7 +343,6 @@ const DAY_START_SHOCK_MIN_WEEK = 3
 const DAY_START_SHOCK_RNG_SALT = 0x7c2f5d19
 const DEPRESSION_SHOCK_MIN_WEEK = 5
 const DEPRESSION_SHOCK_RNG_SALT = 0x0de9a551 // distinguished from every other seasonal roll
-const EARLY_HUMAN_EVICTION_GRACE_BY_WEEK = [0, 16, 12, 6] as const
 
 function getPhaseOrderIndex(phase: Phase): number {
   return PHASE_ORDER.indexOf(phase)
@@ -2350,10 +2353,6 @@ function getKnownRomanticRivalPressure(
 
 export type { StrategicAllianceDecisionRead } from '../ai/competition/allianceMinigameStrategy'
 
-function clampStrategicAllianceUnit(value: number): number {
-  return Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0))
-}
-
 export function getStrategicAllianceDecisionRead(
   state: Pick<GameState, 'strategicAlliances' | 'strategicRelationships'>,
   actorId: string,
@@ -2372,17 +2371,6 @@ function getAiIdentityMode(state: GameState): AiIdentityMode {
   if (isVoxPopuliActive(state)) return 'vox_populi'
   if (isCupidArrowActive(state)) return 'cupid'
   return 'classic'
-}
-
-function getEarlyHumanEvictionGrace(
-  state: GameState,
-  candidate: Player | undefined,
-  affinity: number,
-  tags: ReadonlySet<string>
-): number {
-  if (!candidate?.isUser || state.week < 1 || state.week > 3 || affinity < -15) return 0
-  if (tags.has('target') || tags.has('betrayal') || tags.has('rivalry')) return 0
-  return EARLY_HUMAN_EVICTION_GRACE_BY_WEEK[state.week] ?? 0
 }
 
 function getVoxNominationMomentumScore(state: GameState, candidate: Player): number {
@@ -2472,28 +2460,12 @@ export function getNominationTargetScore(
   return getNominationTargetBreakdown(state, lohId, candidate).total
 }
 
-const ELIMINATION_CLOSE_SCORE_MARGIN = 4
+export type {
+  StrategicEliminationCandidate,
+  StrategicEliminationChoice,
+} from '../ai/strategicElimination'
 
-export interface StrategicEliminationCandidate {
-  id: string
-  label: string
-  total: number
-  factors: Record<string, AiDecisionFactor>
-}
-
-export interface StrategicEliminationChoice {
-  selectedIds: string[]
-  rankedCandidates: StrategicEliminationCandidate[]
-  publicRationale: string | null
-}
-
-/**
- * Resolve a decisive elimination choice from the same actor-specific read for
- * ordinary vote ties, double-elimination ties, and the Final Four sole vote.
- * The score uses current relationships, alliance plans, promises, competition
- * threat, and the LOH's persisted plan. Seeded variation only orders candidates
- * whose scores are within a narrow margin.
- */
+/** Resolve decisive choices through the same shared read-based strategic kernel. */
 export function chooseStrategicEliminationCandidates(
   state: GameState,
   decisionMakerId: string,
@@ -2502,176 +2474,21 @@ export function chooseStrategicEliminationCandidates(
   decisionType: 'ordinary_tie' | 'double_tie' | 'final_four',
   gameSeed: number
 ): StrategicEliminationChoice {
-  const candidates = candidateIds
-    .map((id) => state.players.find((player) => player.id === id))
-    .filter((player): player is Player => Boolean(player))
-  const plan =
-    state.lohNominationPlan?.week === state.week &&
-    state.lohNominationPlan.lohId === decisionMakerId &&
-    (state.lohNominationPlan.isDoubleElimination === true) ===
-      (state.doubleEviction?.weekActive === true) &&
-    !['failed', 'compromised'].includes(state.lohNominationPlan.status)
-      ? state.lohNominationPlan
-      : null
-  const priorities = getCurrentLohEliminationPriorityIds(state, decisionMakerId, candidateIds)
-  const scored = candidates.map((candidate) => {
-    const nomination = getNominationTargetBreakdown(state, decisionMakerId, candidate)
-    const relationship = getStrategicRelationship(state, decisionMakerId, candidate.id)
-    const allianceRead = getStrategicAllianceDecisionRead(state, decisionMakerId, candidate.id)
-    const tags = new Set(relationship?.tags ?? [])
-    const factors: Record<string, AiDecisionFactor> = { ...nomination.factors }
-    let total = nomination.total
-
-    // Keep a live alliance plan in the model in both classic and Reality saves.
-    // Reality mode already includes this pressure in getNominationTargetBreakdown.
-    const alliancePlanContribution = state.dramaSocialMode
-      ? 0
-      : allianceRead.currentTargetPressure * 52 + allianceRead.fallbackTargetPressure * 23
-    total += alliancePlanContribution
-    factors.alliancePlanContribution = alliancePlanContribution
-    factors.sharedAllianceProtection = allianceRead.sharedProtection
-
-    // A current, explicit protection promise weighs heavily, but remains
-    // defeasible when stronger threats or betrayal evidence point the other way.
-    const taggedPromiseProtection = tags.has('safety_promise') ? -92 : 0
-    // The nomination read already includes the wall bargain's honor/betrayal
-    // decision. Add only protection not already covered by that bargain.
-    const wallDealProtection = Math.min(
-      0,
-      Number(nomination.factors.holdTheWallDealContribution ?? 0)
-    )
-    const promiseProtection =
-      Math.min(taggedPromiseProtection, wallDealProtection) - wallDealProtection
-    total += promiseProtection
-    factors.promiseProtection = promiseProtection
-
-    // Preserve the LOH's stated priorities as meaningful evidence, not a forced
-    // outcome. A promise, alliance decision, or current threat can still outweigh it.
-    let currentPlanContribution = 0
-    const priorityIndex = priorities.indexOf(candidate.id)
-    if (priorityIndex >= 0) currentPlanContribution = priorityIndex === 0 ? 48 : 34
-    if (plan) {
-      if (plan.preferredSurvivorId === candidate.id) currentPlanContribution -= 58
-      const replacementTargetId =
-        plan.replacementTargetOverrideId ?? plan.replacementTargetId ?? plan.backupTargetId
-      if (replacementTargetId === candidate.id) currentPlanContribution += 22
+  return chooseStrategicEliminationCandidatesFromRead(
+    state,
+    decisionMakerId,
+    candidateIds,
+    selectionCount,
+    decisionType,
+    gameSeed,
+    {
+      nomination: (actorId, candidate) => getNominationTargetBreakdown(state, actorId, candidate),
+      relationshipTags: (actorId, targetId) =>
+        getStrategicRelationship(state, actorId, targetId)?.tags ?? [],
+      allianceRead: (actorId, targetId) =>
+        getStrategicAllianceDecisionRead(state, actorId, targetId),
     }
-    total += currentPlanContribution
-    factors.currentPlanContribution = currentPlanContribution
-    factors.total = total
-
-    return { id: candidate.id, label: candidate.name, total, factors }
-  })
-
-  const scoreOrdered = [...scored].sort(
-    (left, right) => right.total - left.total || left.id.localeCompare(right.id)
   )
-  const rankedCandidates: StrategicEliminationCandidate[] = []
-  for (let index = 0; index < scoreOrdered.length; ) {
-    const topScore = scoreOrdered[index].total
-    let clusterEnd = index + 1
-    while (
-      clusterEnd < scoreOrdered.length &&
-      topScore - scoreOrdered[clusterEnd].total <= ELIMINATION_CLOSE_SCORE_MARGIN
-    ) {
-      clusterEnd += 1
-    }
-    const closeCandidates = scoreOrdered.slice(index, clusterEnd).sort((left, right) => {
-      // A marginal score change cannot silently overturn the LOH's current
-      // intent. Stronger protection or threat still wins outside this cluster.
-      const priorityFor = (candidateId: string) => {
-        const priority = priorities.indexOf(candidateId)
-        return priority < 0 ? priorities.length : priority
-      }
-      const priorityDifference = priorityFor(left.id) - priorityFor(right.id)
-      if (priorityDifference !== 0) return priorityDifference
-      const rankFor = (candidateId: string) =>
-        mulberry32(
-          (gameSeed ^
-            hashString(`${state.week}:${decisionType}:${decisionMakerId}:${candidateId}`)) >>>
-            0
-        )()
-      return rankFor(right.id) - rankFor(left.id) || left.id.localeCompare(right.id)
-    })
-    rankedCandidates.push(...closeCandidates)
-    index = clusterEnd
-  }
-
-  const selectedIds = rankedCandidates
-    .slice(0, Math.max(0, Math.min(selectionCount, rankedCandidates.length)))
-    .map((candidate) => candidate.id)
-  const humanId = state.players.find((player) => player.isUser)?.id
-  const disclosedTargetId =
-    humanId &&
-    state.lohSocialPlan?.week === state.week &&
-    state.lohSocialPlan.lohId === decisionMakerId &&
-    state.lohSocialPlan.disclosureOutcomeByPlayerId?.[humanId] !== 'false'
-      ? state.lohSocialPlan.disclosedTargetByPlayerId?.[humanId]
-      : undefined
-  const publicRationale =
-    disclosedTargetId && !selectedIds.includes(disclosedTargetId) && selectedIds.length > 0
-      ? buildKnownPlanDepartureRationale(
-          state,
-          decisionMakerId,
-          disclosedTargetId,
-          selectedIds[0],
-          scored
-        )
-      : null
-
-  return { selectedIds, rankedCandidates, publicRationale }
-}
-
-function buildKnownPlanDepartureRationale(
-  state: GameState,
-  decisionMakerId: string,
-  disclosedTargetId: string,
-  selectedId: string,
-  candidates: StrategicEliminationCandidate[]
-): string | null {
-  const previousTarget = state.players.find((player) => player.id === disclosedTargetId)
-  const selected = state.players.find((player) => player.id === selectedId)
-  const actor = state.players.find((player) => player.id === decisionMakerId)
-  const selectedScore = candidates.find((candidate) => candidate.id === selectedId)
-  const previousScore = candidates.find((candidate) => candidate.id === disclosedTargetId)
-  if (!previousTarget || !selected || !actor || !selectedScore) return null
-
-  const selectedPublicWins = (selected.stats?.lohWins ?? 0) + (selected.stats?.posWins ?? 0)
-  const previousPublicWins =
-    (previousTarget.stats?.lohWins ?? 0) + (previousTarget.stats?.posWins ?? 0)
-  const threatLead =
-    Number(selectedScore.factors.threatContribution ?? 0) -
-    Number(previousScore?.factors.threatContribution ?? 0)
-  if (selectedPublicWins > previousPublicWins && threatLead >= 4) {
-    return `${actor.name} changed the earlier call from ${previousTarget.name} to ${selected.name}; ${selected.name}'s stronger competition record weighed in.`
-  }
-
-  const originalNomineeIds = new Set(state.currentWeekNominationRecord?.nomineeIds ?? [])
-  if (
-    state.nomineeIds.includes(selectedId) &&
-    !originalNomineeIds.has(selectedId) &&
-    state.povSavedId != null
-  ) {
-    return `${actor.name} changed the earlier call from ${previousTarget.name} to ${selected.name} after Safety changed the block.`
-  }
-
-  const humanId = state.players.find((player) => player.isUser)?.id
-  const sharedAlliancePlan = (state.strategicAlliances ?? []).some(
-    (alliance) =>
-      alliance.status !== 'DISSOLVED' &&
-      alliance.memberIds.includes(decisionMakerId) &&
-      Boolean(humanId && alliance.memberIds.includes(humanId)) &&
-      alliance.currentTargetIds.includes(selectedId)
-  )
-  if (sharedAlliancePlan) {
-    return `${actor.name} changed the earlier call from ${previousTarget.name} to ${selected.name} as the shared alliance plan shifted.`
-  }
-
-  const scoreGap = Math.abs(selectedScore.total - (previousScore?.total ?? selectedScore.total))
-  if (scoreGap <= ELIMINATION_CLOSE_SCORE_MARGIN) {
-    return `${actor.name} changed the earlier call from ${previousTarget.name} to ${selected.name}; the tied choices were closely matched.`
-  }
-  return `${actor.name} changed the earlier call from ${previousTarget.name} to ${selected.name} after reassessing the live nominees.`
 }
 
 function traceStrategicEliminationChoice(
@@ -3918,23 +3735,16 @@ type CommitPublicSavePayload =
  * cast-size record or the number of Tribunal seats.
  */
 function evictedStatus(state: GameState, evictee: Player): 'evicted' | 'jury' {
-  if (isVoxPopuliActive(state) || evictee.tribunalEligible === false) return 'evicted'
-
-  const startingCastSize = state.cfg?.tribunalStartingCastSize ?? state.players.length
-  const tribunalSize = resolveTribunalSize(startingCastSize, state.cfg)
-  if (tribunalSize <= 0 || getTribunalMembers(state.players).length >= tribunalSize) {
-    return 'evicted'
-  }
-
-  const committedExits = state.players.filter(
-    (player) => player.status === 'evicted' || player.status === 'jury'
-  ).length
-  const admittedContestants = state.wildcardAdmissions?.length ?? 0
-  const preTribunalExits = preTribunalExitCount(
-    startingCastSize + admittedContestants,
-    tribunalSize
+  return getClassicEvictedStatus(
+    {
+      players: state.players,
+      startingCastSize: state.cfg?.tribunalStartingCastSize ?? state.players.length,
+      tribunalConfig: state.cfg,
+      admittedContestantCount: state.wildcardAdmissions?.length ?? 0,
+      voxPopuliActive: isVoxPopuliActive(state),
+    },
+    evictee
   )
-  return committedExits < preTribunalExits ? 'evicted' : 'jury'
 }
 
 type WildcardTriggerType = 'double_elimination' | 'morning_shock' | 'self_elimination'
@@ -4034,12 +3844,32 @@ function archiveSeasonExitContext(state: GameState, playerId: string, exitMethod
             ? 'doubleExit'
             : 'vote')
 
+  const ordinaryExitData =
+    state.phase === 'eviction_results' &&
+    exitMethod === 'vote' &&
+    !isVoxPopuliActive(state) &&
+    !isCupidArrowActive(state) &&
+    !state.doubleEviction?.weekActive &&
+    !state.coLohIds?.length &&
+    decisionMakerId === null
+      ? buildOrdinaryClassicSeasonExitData({
+          playerId,
+          week: state.week,
+          players: state.players,
+          lohId: state.lohId,
+          nomineeIds: state.nomineeIds,
+          votes: state.votes,
+          voteResults: state.voteResults,
+          pendingExitContext: state.pendingExitContext,
+        })
+      : null
+
   state.history = [
     ...(state.history ?? []),
     {
       type: 'seasonExit',
       week: state.week,
-      data: {
+      data: ordinaryExitData ?? {
         playerId,
         mode: isVoxPopuliActive(state)
           ? 'vox_populi'
@@ -4102,23 +3932,9 @@ function assignSeasonPlacementOnExit(state: GameState, playerId: string) {
   if (!player) return
 
   archiveSeasonExitContext(state, playerId)
-
-  // Always stamp the eviction week (even for Battle Back returnees evicted a
-  // second time — their evictedAtWeek is cleared in completeBattleBack so this
-  // captures the second eviction's actual week).
-  player.evictedAtWeek = state.week
-
-  // Only assign seasonPlacement once; a player who won a Battle Back and was
-  // later evicted a second time keeps their original placement order.
-  if (typeof player.seasonPlacement === 'number') return
-
-  // Count houseguests still in the game at the moment the player leaves.
-  // Callers invoke this *before* mutating the player's status, so the exiting
-  // player is included in the count: 6 alive → evicted player finishes 6th.
-  const aliveCount = state.players.filter(
-    (p) => p.status !== 'evicted' && p.status !== 'jury'
-  ).length
-  player.seasonPlacement = aliveCount
+  const placement = getSeasonExitPlacement({ players: state.players, playerId, week: state.week })!
+  player.evictedAtWeek = placement.evictedAtWeek
+  player.seasonPlacement = placement.seasonPlacement
 }
 
 function applyWildcardAdmission(state: GameState, wildcardId: string): boolean {
@@ -5013,202 +4829,32 @@ export function chooseAiEvictionVote(
     state.lohNominationPlan.status === 'executed'
       ? state.lohNominationPlan.targetId
       : null
-  const scored = nomineeIds.map((nomineeId) => {
-    const nominee = state.players.find((player) => player.id === nomineeId)
-    const relationship = getStrategicRelationship(state, voterId, nomineeId)
-    const allianceRead = getStrategicAllianceDecisionRead(state, voterId, nomineeId)
-    const tags = new Set(relationship?.tags ?? [])
-    const affinity = relationship?.affinity ?? 0
-    const threat = nominee ? getAiThreatScore(state, nominee, { actorId: voterId }) : 0
-    const socialRead = state.strategicThreatReadsByActorId?.[voterId]?.[nomineeId]
-    const socialThreat = socialRead?.score ?? 0
-    const rng = mulberry32(
-      (gameSeed ^ hashString(`vote:${state.week}:${voterId}:${nomineeId}`)) >>> 0
-    )
-    const randomDraw = rng()
-
-    const grace = getEarlyHumanEvictionGrace(state, nominee, affinity, tags)
-    // An executed backdoor carries the LOH's strategic intent into the vote.
-    // It is meaningful pressure, not an automatic eviction: alliance/romance
-    // protection and their existing backstab rules are applied afterward and
-    // can still outweigh it.
-    const backdoorTargetContribution = nomineeId === executedBackdoorTargetId ? 30 : 0
-    const factors: Record<string, AiDecisionFactor> = {
-      threatContribution: (threat - socialThreat) * 8,
-      socialInfluenceThreat: socialThreat * 8,
-      observedPersuasion: socialRead?.persuasion ?? 0,
-      observedNetworkReach: socialRead?.networkReach ?? 0,
-      publicStrategicRespect: socialRead?.publicRespect ?? 0,
-      estimatedTribunalAppeal: socialRead?.juryAppeal ?? 0,
-      affinityPenalty: -affinity,
-      randomContribution: randomDraw * 4,
-      earlyHumanGrace: -grace * 1.35,
-      tags: [...tags].join(', ') || 'none',
-    }
-    const knownJealousy = getKnownRomanticRivalPressure(state, voterId, nomineeId)
-    factors.knownRomanticRivalJealousy = knownJealousy.contribution
-    factors.jealousyPartnerId = knownJealousy.partnerId
-    factors.jealousyEvidenceDay = knownJealousy.evidenceDay
-    factors.jealousyEvidenceConfidence = knownJealousy.confidence
-    factors.jealousyEvidenceSource = knownJealousy.source
-    if (backdoorTargetContribution > 0) {
-      factors.backdoorTargetContribution = backdoorTargetContribution
-    }
-    const alliancePlanContribution = state.dramaSocialMode
-      ? allianceRead.currentTargetPressure * 52 + allianceRead.fallbackTargetPressure * 23
-      : 0
-    factors.realityAlliancePlanContribution = alliancePlanContribution
-    factors.realityAllianceProtection = allianceRead.sharedProtection
-    // A private pledge can tip a close ballot while loyalty and other motives
-    // still matter to the voter.
-    const campaignPledge = campaignTargets.includes(nomineeId) ? 32 : 0
-    factors.campaignPledge = campaignPledge
-    let score =
-      campaignPledge +
-      threat * 8 -
-      affinity +
-      randomDraw * 4 +
-      knownJealousy.contribution -
-      grace * 1.35 +
-      backdoorTargetContribution +
-      alliancePlanContribution
-    if (tags.has('target')) {
-      score += 25
-      factors.target = 25
-    }
-    if (tags.has('betrayal')) {
-      score += 35
-      factors.betrayal = 35
-    }
-    if (tags.has('protection') || tags.has('shield')) {
-      score -= 20
-      factors.protection = -20
-    }
-    const hasRomanticBond = tags.has('romance') || tags.has('bromance')
-    const feelings = relationship?.reality
-    const strain = feelings
-      ? Math.max(0, 35 - feelings.trust) / 85 +
-        feelings.resentment / 140 +
-        Math.max(0, feelings.suspicion - 25) / 180
-      : Math.max(0, 30 - affinity) / 100
-    const competitionPressure = Math.max(0, threat - 6) / 12
-    const strategicRomancePressure = hasRomanticBond
-      ? Math.max(0, (feelings?.romanticStrategy ?? 0) - (feelings?.romanticSincerity ?? 0)) * 0.7
-      : 0
-    const endgamePressure =
-      state.week >= 7 &&
-      state.players.filter((player) => player.status !== 'evicted' && player.status !== 'jury')
-        .length <= 6
-        ? Math.max(0, betrayalChanceModifier(voterIdentity)) * 1.5
-        : 0
-    const motivePressure = clampStrategicAllianceUnit(
-      strain +
-        (tags.has('betrayal') ? 0.6 : 0) +
-        allianceRead.currentTargetPressure * 0.8 +
-        allianceRead.fallbackTargetPressure * 0.3 +
-        (hasRomanticBond
-          ? allianceRead.betrayalPressure * 0.25
-          : allianceRead.betrayalPressure * 1.2) +
-        competitionPressure +
-        strategicRomancePressure +
-        endgamePressure +
-        knownJealousy.contribution / 110
-    )
-    factors.loyaltyConflictPressure = motivePressure
-    factors.loyaltyConflictReasons =
-      [
-        ...(strain > 0.1 ? ['damaged trust'] : []),
-        ...(tags.has('betrayal') ? ['unresolved betrayal'] : []),
-        ...(allianceRead.currentTargetPressure > 0 ? ['competing alliance plan'] : []),
-        ...(competitionPressure > 0 ? ['competition threat'] : []),
-        ...(strategicRomancePressure > 0.1 ? ['strategic romance'] : []),
-        ...(endgamePressure > 0 ? ['endgame ambition'] : []),
-        ...(allianceRead.actorInfiltrator ? ['secondary allegiance'] : []),
-      ].join(', ') || 'no significant loyalty conflict'
-    let backstabRoll: number | null = null
-    let backstabChance: number | null = null
-    if (hasRomanticBond) {
-      // Uncertainty can tip an existing conflict; it cannot invent a 250-point
-      // reversal in an otherwise healthy romance. Independent pacts still count.
-      backstabChance = Math.min(
-        0.35,
-        motivePressure * (0.18 + Math.max(0, betrayalChanceModifier(voterIdentity)))
-      )
-      backstabRoll = rng()
-      factors.backstabChance = backstabChance
-      factors.backstabRoll = backstabRoll
-      const romanceProtection =
-        -(125 + allianceRead.sharedProtection * 35 + allianceIdentityBias(voterIdentity)) *
-        (backstabRoll < backstabChance ? 1 - motivePressure * 0.65 : 1)
-      score += romanceProtection
-      factors.romanceProtection = romanceProtection
-      if (backstabRoll < backstabChance) {
-        const contribution = motivePressure * (40 + motivePressure * 70)
-        score += contribution
-        factors.romanceBackstab = contribution
+  const decision = chooseAiEvictionVoteFromRead({
+    week: state.week,
+    voterId,
+    voterIdentity,
+    gameSeed,
+    activePlayerCount: state.players.filter(
+      (player) => player.status !== 'evicted' && player.status !== 'jury'
+    ).length,
+    dramaSocialMode: state.dramaSocialMode === true,
+    hasStrategicAlliances: state.strategicAlliances !== undefined,
+    executedBackdoorTargetId,
+    campaignTargets,
+    candidates: nomineeIds.map((nomineeId) => {
+      const nominee = state.players.find((player) => player.id === nomineeId)
+      return {
+        nomineeId,
+        isHuman: nominee?.isUser,
+        relationship: getStrategicRelationship(state, voterId, nomineeId),
+        allianceRead: getStrategicAllianceDecisionRead(state, voterId, nomineeId),
+        threat: nominee ? getAiThreatScore(state, nominee, { actorId: voterId }) : 0,
+        socialRead: state.strategicThreatReadsByActorId?.[voterId]?.[nomineeId],
+        knownJealousy: getKnownRomanticRivalPressure(state, voterId, nomineeId),
       }
-    } else if (tags.has('alliance') || allianceRead.sharedAllianceCount > 0) {
-      if (
-        state.dramaSocialMode &&
-        state.strategicAlliances !== undefined &&
-        allianceRead.sharedAllianceCount > 0
-      ) {
-        backstabChance = Math.min(
-          0.5,
-          motivePressure * (0.32 + Math.max(0, betrayalChanceModifier(voterIdentity)))
-        )
-        backstabRoll = rng()
-        factors.backstabChance = backstabChance
-        factors.backstabRoll = backstabRoll
-        factors.realityAllianceBetrayalPressure = allianceRead.betrayalPressure
-        const allianceProtection =
-          (-(25 + Math.min(1.2, allianceRead.sharedProtection) * 95) -
-            allianceIdentityBias(voterIdentity) * Math.min(1, allianceRead.sharedProtection)) *
-          (backstabRoll < backstabChance ? 1 - motivePressure * 0.65 : 1)
-        score += allianceProtection
-        factors.allianceProtection = allianceProtection
-        if (backstabRoll < backstabChance) {
-          const backstabContribution = motivePressure * (40 + motivePressure * 70)
-          score += backstabContribution
-          factors.allianceBackstab = backstabContribution
-        }
-      } else {
-        backstabChance = Math.min(
-          0.5,
-          motivePressure * (0.32 + Math.max(0, betrayalChanceModifier(voterIdentity)))
-        )
-        backstabRoll = rng()
-        factors.backstabChance = backstabChance
-        factors.backstabRoll = backstabRoll
-        const allianceProtection =
-          -(90 + allianceIdentityBias(voterIdentity)) *
-          (backstabRoll < backstabChance ? 1 - motivePressure * 0.65 : 1)
-        score += allianceProtection
-        factors.allianceProtection = allianceProtection
-        if (backstabRoll < backstabChance) {
-          const contribution = motivePressure * (40 + motivePressure * 70)
-          score += contribution
-          factors.allianceBackstab = contribution
-        }
-      }
-    }
-
-    if (voterIdentity?.archetype === 'chaos_agent') {
-      const chaosDraw = rng()
-      score += chaosDraw * 12
-      factors.chaosDraw = chaosDraw
-      factors.chaosContribution = chaosDraw * 12
-    }
-    if (voterIdentity?.archetype === 'active_floater') {
-      const floaterContribution = -Math.max(0, 7 - threat) * 2
-      score += floaterContribution
-      factors.floaterContribution = floaterContribution
-    }
-
-    return { nomineeId, score, factors, backstabRoll, backstabChance }
+    }),
   })
-
-  scored.sort((a, b) => b.score - a.score || a.nomineeId.localeCompare(b.nomineeId))
+  const scored = decision.rankedCandidates
   traceAiDecision({
     kind: 'eviction_vote',
     actorId: voterId,
@@ -13236,16 +12882,13 @@ const gameSlice = createSlice({
           if (resolveCupidPairEviction(state)) break
 
           // ── Tally votes ───────────────────────────────────────────────────
-          const voteCounts: Record<string, number> = {}
-          const validVotesByVoterId: Record<string, string> = {}
-          for (const nomineeId of state.nomineeIds) voteCounts[nomineeId] = 0
-          for (const [voteKey, nomineeId] of Object.entries(state.votes ?? {})) {
-            const voterId = getCanonicalVoterId(voteKey)
-            if (!canCastClassicEvictionVote(state, voterId)) continue
-            if (!(nomineeId in voteCounts)) continue
-            validVotesByVoterId[voteKey] = nomineeId
-            voteCounts[nomineeId]++
-          }
+          const { voteCounts, validVotesByVoterId } = tallyClassicEvictionVotesFromRead({
+            nomineeIds: state.nomineeIds,
+            votes: state.votes,
+            eligibleVoterIds: state.players
+              .filter((player) => canCastClassicEvictionVote(state, player.id))
+              .map((player) => player.id),
+          })
           // From this point onward, the canonical vote map contains only legal
           // ballots. This keeps the result, Confessional breakdown, and archived
           // season-exit receipt from preserving a stale/forged ineligible vote.
@@ -13403,11 +13046,7 @@ const gameSlice = createSlice({
 
           // ── Standard single eviction ──────────────────────────────────────
           // Find the highest vote count
-          let maxVotes = -1
-          for (const count of Object.values(voteCounts)) {
-            if (count > maxVotes) maxVotes = count
-          }
-          const topNominees = state.nomineeIds.filter((id) => (voteCounts[id] ?? 0) === maxVotes)
+          const topNominees = getLeadingEvictionNomineeIdsFromRead(state.nomineeIds, voteCounts)
 
           if (topNominees.length === 1) {
             // Clear winner — defer the commit until the cinematic overlay completes
