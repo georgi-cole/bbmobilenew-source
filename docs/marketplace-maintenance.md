@@ -44,6 +44,15 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-12: Reviewed the isolated LIVE authority/persistence experiment and
+  extraction of shared relationship projection, nomination bias and state types.
+  The existing Social/Reality calculations and public module exports are
+  preserved. LIVE has no released selector, chat UI, paid entitlement or deployed
+  route; its request adapter defaults to disabled. The EUR 1.99 season price is a
+  planning target, not a catalog product introduced by this change. Existing
+  products, prices, VIP benefits, rewards and purchase access remain accurately
+  described by the current Marketplace catalog.
+
 - 2026-12-10: Reviewed the playable Classic welcome and Lia's personal pact.
   The premiere wheel uses scripted turns with Day 1 nomination and replacement
   protection for its winners. The event and Lia's pact are standard gameplay.

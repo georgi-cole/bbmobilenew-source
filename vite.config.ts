@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { stageMobilePublicAssets } from './scripts/lib/mobile-cinematic-assets.mjs'
 import cinematicPack from './src/cinematic/media/vipCinematicPackManifest.json'
@@ -89,6 +89,8 @@ export default defineConfig(({ mode }) => ({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     include: ['tests/**/*.test.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
+    // Node-only backend suites have their own config and mandatory CI job.
+    exclude: [...configDefaults.exclude, 'tests/live/**'],
     testTimeout: 15000,
     // Bound concurrency so dynamic minigame imports remain reliable in the full suite.
     maxWorkers: 4,

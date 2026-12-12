@@ -11,8 +11,10 @@ the application store, DOM or browser-storage shims. This proves portability of 
 real social transition, not portability of the complete Classic season.
 
 The hosting decision is deliberately split from the domain decision. Node can run
-the shared transition now. The production gateway needs a transactional season
-store and verified account identity. An existing Confessional endpoint accepting
+the shared transition now. The follow-up experiment adds a transactional SQLite
+store and a Supabase verified-account request adapter; see [persistence](persistence.md).
+Production hosting, real account verification and deployment remain untested.
+An existing Confessional endpoint accepting
 installation identity and client world/memory is not that gateway. Cloudflare
 runtime compatibility and deployment remain to be proved before selecting it as
 the paid season host. No provider SDK, credentials or paid requests are introduced.
@@ -26,8 +28,9 @@ The canonical server snapshot owns:
 
 The command carries only a request ID, expected revision, permitted action ID,
 target and optional Safety subject. It cannot provide an actor, role, world,
-memory summary or replacement save. Access context must come from a future
-verified-auth adapter, not request JSON. The experiment has no public HTTP route.
+memory summary or replacement save. Access context comes from the server
+verified-auth adapter, not request JSON. The request handler is disabled by default;
+the experiment creates no public listener or deployed route.
 
 ## What executes today
 
@@ -41,14 +44,15 @@ a resource balance negative.
 
 Duplicate commands return their original receipt and do not roll the RNG, charge
 resources or create another event. Reusing an ID with different content fails.
-Another command with a stale revision fails. A future adapter must serialize
-load/transition/save under a transaction or revision compare-and-swap; calling a
-pure function on two independently loaded snapshots is not a concurrency lock.
+Another command with a stale revision fails. The SQLite service now serializes
+load/transition/save in one transaction. Two-process races and restart recovery
+are exercised by the persistence harness. The pure function by itself remains
+insufficient to coordinate independently loaded snapshots.
 
 The limited experiment does not approximate the application's human repetition and
 backfire rules: repeated use of the same action in its current window is refused
 until that adapter is extracted. It does not cover group interactions, weekend
-wallets, remote runtime overrides, full legacy relationship projections, nomination
+wallets, remote runtime overrides, complete legacy middleware effects, nomination
 writes or vote/finale authority. Those remain explicit LIVE-003/012/024 work.
 
 Bundled contracts are used instead of the mutable Social Manager override map.
@@ -81,7 +85,8 @@ a visible reply. NPC-pool exhaustion does not disable available player chat, and
 temporary reservation pressure does not permanently forfeit paid rights.
 
 Financial requests still require verified pricing, conservative FX, bounded
-context/output/reasoning/tool costs, durable transactions and provider reconciliation.
+context/output/reasoning/tool costs and provider reconciliation. Durable reservation
+and settlement writes are now integrated into the isolated service.
 Consequently this module does not complete LIVE-015 or guarantee an actual bill.
 
 ## Simulation and offline continuation
@@ -120,7 +125,9 @@ that instance once, then applies the shared phase transition. A signature valida
 provenance, not whether an untrusted device played honestly. Competitive integrity
 and paid entitlements must not rely on an arbitrary uploaded snapshot.
 
-Next: extract one complete supported phase and commit its selected decision once,
+The persistent experiment closes a restricted social window and stores its canonical
+nomination weights. It leaves the phase unchanged and emits a handoff requiring the
+game adapter. Next: extract one complete supported phase and commit its selected decision once,
 including middleware consequences. The integration map identifies the remaining
 independent writers. Estimate the full server port only after that exercise; the
 local social experiment does not validate the previous 51–95-day planning range.
@@ -131,6 +138,7 @@ local social experiment does not validate the previous 51–95-day planning rang
 npm ci
 npx vitest run --config vitest.live.config.ts
 node scripts/run-live-mode-spike.mjs --output test-results/live-mode-spike.json
+node scripts/run-live-mode-persistence.mjs --output test-results/live-mode-persistence.json
 npm run check:pr
 ```
 

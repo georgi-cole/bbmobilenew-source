@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['src/live/**/*.test.ts'],
+    include: ['src/live/**/*.test.ts', 'tests/live/**/*.test.ts'],
     maxWorkers: 2,
     testTimeout: 15000,
   },

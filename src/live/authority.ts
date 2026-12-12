@@ -37,7 +37,7 @@ export interface LiveSocialCommand {
   subjectId?: string
 }
 
-/** Constructed by a future verified-auth/allowlist adapter, never from a request body. */
+/** Constructed by the server verified-auth/allowlist adapter, never from a request body. */
 export interface LiveVerifiedAccess {
   authenticatedAccountId: string | null
   enabledForAccount: boolean

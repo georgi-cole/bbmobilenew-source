@@ -1,5 +1,5 @@
 import { evaluateAllianceStrategicFit } from './allianceStrategicFit'
-import type { StrategicModeContext } from '../strategicModeContext'
+import type { StrategicModeContext } from '../strategicTypes'
 import { recordAllianceRequestEvent } from './allianceRequestEvents'
 import type { AiGameIdentity } from '../../ai/aiGameIdentity'
 import {

@@ -1,0 +1,123 @@
+# LIVE D0 — durable social window
+
+Status: isolated implementation on `feature/live-mode`, not a deployed or paid mode.
+This increment adds persistence and a bounded request boundary to the existing
+shared-engine experiment. It does not complete the general Classic phase adapter.
+
+## Canonical document and transaction
+
+`server/live/seasonService.ts` wraps the authority snapshot, budget ledger and
+social-window record in one `LiveStoredSeason`. The storage revision changes on
+every write. The gameplay revision changes only when gameplay/controller/window
+state changes. A provider settlement therefore does not invalidate a player's
+otherwise-current gameplay command.
+
+`server/live/sqliteStore.ts` uses file-backed SQLite with WAL, FULL synchronous
+writes and `BEGIN IMMEDIATE`. Owner lookup, reading the current snapshot, applying
+the synchronous transition and writing the result happen inside the same lock.
+An update must keep its season/owner and increment the storage revision exactly
+once. Exceptions and invalid writes roll back. An unchanged replay performs no
+update. Creation never replaces another season. Newly created database files use
+private permissions; the default snapshot limit is 4 MiB.
+
+The adapter targets a controlled Node host with a persistent local volume. It is
+not a multi-region database or a Cloudflare implementation. Separate independent
+database files do not coordinate with each other. The runtime baseline is Node
+22.13+; the local evidence was produced on Node 24.24.0 and CI uses Node 22.
+See the [Node SQLite API](https://nodejs.org/download/release/v22.13.0/docs/api/sqlite.html).
+
+No auth request or AI network call runs inside the database transaction. A newly
+committed reservation is the only result with `canDispatch: true`. Replayed
+reservations never dispatch, including after process restart. A crash between
+reservation and dispatch conservatively leaves that amount held: this is not yet
+an outbox or a claim of exactly-once provider delivery. Unknown charges remain
+reserved until verified reconciliation. Reconciliation remains available after
+window closure or simulation fallback.
+
+## Verified request boundary
+
+`server/live/auth.ts` checks the supplied Bearer token through
+[`supabase.auth.getUser(token)`](https://supabase.com/docs/reference/javascript/auth-getuser).
+The account ID comes from that result. An absent server allowlist enables no one.
+Anonymous, unconfirmed-email and analytics-admin identities are rejected. The
+factory does not load browser sessions, decode JWT claims as proof, read VITE
+credentials, or log bearer tokens. SDK transport is mocked in the tests; real
+account verification against the deployment remains a separate gate.
+
+`server/live/httpHandler.ts` is a disabled-by-default Web Request/Response adapter.
+It creates no listener, network route, deployed service or paid entitlement.
+
+| Route                            | Request                                                             | Result                                    |
+| -------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
+| `GET /live/seasons/:id`          | Verified Bearer token                                               | Owner-only explicit player view           |
+| `POST /live/seasons/:id/actions` | Request ID, expected gameplay revision, supported action and target | Applied/replayed receipt and current view |
+| `POST /live/seasons/:id/close`   | Request ID and expected gameplay revision                           | Bounded closure receipt and current view  |
+
+The public view excludes private relationships, beliefs, memories, seeds, traces,
+nomination weights and accounting. Historical receipts retain their original mode
+and revision; the adjacent view carries the current ones. A stale LIVE receipt
+cannot switch a resumed season back from simulation. Other owners receive the
+same not-found result as an absent season.
+
+POST bodies require JSON and are capped at 16 KiB while streaming, independent of
+the Content-Length header. Extra state/identity fields are refused by command
+parsers. There are no routes for uploading saves, creating purchases, granting
+access, reserving/settling money or switching controllers. An eventual listener
+still needs request/read deadlines, deployment limits, metrics and operational
+configuration. Purchase verification, quotas and model access remain pending.
+
+## Closure and its precise limit
+
+The restricted fixture opens a server-owned `social_1` window with an explicit NPC
+participant list and `weekendsEnabled: false`. Closing it calls the same relationship
+projection and nomination-bias functions used by the existing game. These functions
+now live in pure shared modules; their previous exports remain compatible.
+Plain state/strategy/phase types were also separated from browser store imports,
+so `tsconfig.live.json` checks the backend without loading UI or the main store.
+
+The closure transaction records private nomination weights, the close fingerprint,
+receipt and `CLOSED` status together with the unchanged canonical domain/resources/RNG.
+It refuses pending interactions, alliance voting/consent, facade agreements and
+blocking UI. Existing active pacts are valid. Action and close commands share an
+idempotency namespace. A repeat close reuses its receipt; a fresh action after close
+is rejected. Earlier committed actions can still replay.
+
+The receipt says `SOCIAL_WINDOW_CLOSED` and supplies
+`handoff: { nextPhase: 'nominations', requiresGameAdapter: true }`.
+**The authority phase remains `social_1`.** No game seed, nominees, votes or ceremony
+are changed. Full `game/advance` still needs the required-decision gates, phase
+broadcast lifecycle, LOH planning, legacy inbox expiry, social strategy and alliance
+middleware consequences under a single server writer. The current snapshot is not
+an arbitrary Classic-save importer: absent inbox/Drama fields do not prove that a
+running save has no unresolved work.
+
+## Reproducible evidence
+
+```bash
+npx vitest run --config vitest.live.config.ts
+node scripts/run-live-mode-persistence.mjs --output test-results/live-mode-persistence.json
+npm run check:pr
+```
+
+The persistence script builds the actual shared engine and launches two independent
+Node processes against one SQLite file. Both reach a ready barrier before requests
+are sent. It asserts:
+
+- One action applied and one replayed when both processes submit the same intent.
+- One action applied and one stale-revision rejection for competing fresh intents.
+- One EUR 0.20 reservation admitted and the other denied in the EUR 0.30 chat pool.
+- One window closure committed and the other replayed.
+- After closing/reopening the database, promises, relationships, RNG, receipts,
+  closure and the uncertain charge survive; new closed-window work is refused.
+- A later synthetic failed-call charge can be reconciled after closure.
+
+All money in this harness is synthetic. No AI provider is called and no infrastructure
+or season cost is measured. The EUR 0.60 service target remains unproven.
+
+## Next implementation gate
+
+Complete the supported `social_1` to nominations transition with the real required
+decision/middleware consequences, then compare it against Classic fixtures. Only
+after that boundary is valid should a bounded model request be connected and the
+BG/EN quality/cost benchmark run. Full-season authority, reply entitlements, mobile
+chat, sold allowance, true local offline handoff and deployment remain open.

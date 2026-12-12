@@ -3,31 +3,37 @@
 ## Current evidence
 
 The dedicated `vitest.live.config.ts` runs in Node without the application's DOM
-or local-storage setup. Tests exercise actual Reality transitions and pure budget
-logic. The standalone script additionally builds and runs the shared transition
-in a clean backend process. No test calls a language model.
+or local-storage setup. Tests exercise actual Reality transitions, durable service
+transactions, request authentication and budget logic. The standalone scripts build
+and run the shared transition and two-process persistence experiment outside the
+test runner. No test calls a language model. See [persistence](persistence.md).
 
-| Scenario                                      | Current assertion                                                                                                            |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Promise offered                               | The shared engine creates an active commitment with the actual participants.                                                 |
-| Promise kept / broken                         | Separate canonical resolutions produce different alliance member commitment.                                                 |
-| Action accepted / rejected                    | Canonical resource costs and outcome effects apply once; losses are clamped to available balances.                           |
-| Duplicate and stale commands                  | JSON-restored receipts replay; conflicting IDs and stale revisions cannot write again.                                       |
-| Wrong owner, guest or feature disabled        | Rejected before returning an existing receipt.                                                                               |
-| Client supplies world, actor or memory        | Extra authority fields are rejected.                                                                                         |
-| Closed phase or illegal Safety subject/holder | Rejected using canonical state before RNG/resource changes.                                                                  |
-| Repeated move                                 | Rejected within the same supported window until the complete repetition adapter exists.                                      |
-| Simulation transition                         | Existing promises and RNG survive; a subsequent legal social action executes.                                                |
-| Local controller                              | Old server command path refuses writes. This is not a local-export implementation.                                           |
-| NPC pool exhausted                            | Further NPC work is denied; the separate chat bank still accepts a valid reservation.                                        |
-| Concurrent spending plan                      | Sequential reservations on the same returned ledger stay bounded; actual multi-worker serialization remains an adapter gate. |
-| Timeout and retries                           | Unknown charges remain reserved; only bounded, linked retries can use recovery.                                              |
-| Actual overrun                                | Full cost remains recorded; new spending freezes.                                                                            |
-| Receipt privacy                               | A private fact marker is absent from the returned player receipt; full prompt filtering is not yet implemented.              |
+| Scenario                                      | Current assertion                                                                                                                                           |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Promise offered                               | The shared engine creates an active commitment with the actual participants.                                                                                |
+| Promise kept / broken                         | Separate canonical resolutions produce different alliance member commitment.                                                                                |
+| Action accepted / rejected                    | Canonical resource costs and outcome effects apply once; losses are clamped to available balances.                                                          |
+| Duplicate and stale commands                  | JSON-restored receipts replay; conflicting IDs and stale revisions cannot write again.                                                                      |
+| Wrong owner, guest or feature disabled        | Rejected before returning an existing receipt.                                                                                                              |
+| Client supplies world, actor or memory        | Extra authority fields are rejected.                                                                                                                        |
+| Closed phase or illegal Safety subject/holder | Rejected using canonical state before RNG/resource changes.                                                                                                 |
+| Repeated move                                 | Rejected within the same supported window until the complete repetition adapter exists.                                                                     |
+| Simulation transition                         | Existing promises and RNG survive; a subsequent legal social action executes.                                                                               |
+| Local controller                              | Old server command path refuses writes. This is not a local-export implementation.                                                                          |
+| NPC pool exhausted                            | Further NPC work is denied; the separate chat bank still accepts a valid reservation.                                                                       |
+| Concurrent spending plan                      | Two independent processes race reservations against one SQLite file; only one fits and the other is denied.                                                 |
+| Process restart                               | Domain, resources, RNG, receipts, closed-window state and uncertain costs survive a database reopen.                                                        |
+| Duplicate and competing devices               | Concurrent same-ID actions replay one receipt; different intents at the same revision permit only one write.                                                |
+| Social-window closure                         | Canonical nomination weights are persisted privately; close is idempotent and subsequent fresh actions are rejected. The real game phase remains unchanged. |
+| Verified request boundary                     | Mocked getUser transport verifies account selection, closed-by-default allowlist, ownership, strict bodies and private-state redaction.                     |
+| Accounting/gameplay revisions                 | Budget writes do not make a current gameplay command stale; historical receipts accompany the current controller mode.                                      |
+| Timeout and retries                           | Unknown charges remain reserved; only bounded, linked retries can use recovery.                                                                             |
+| Actual overrun                                | Full cost remains recorded; new spending freezes.                                                                                                           |
+| Receipt privacy                               | A private fact marker is absent from the returned player receipt; full prompt filtering is not yet implemented.                                             |
 
 This evidence establishes only the limited spike. It does not prove complete
-Classic simulation, mobile input, real account authorization, multi-device
-reconciliation, usable purchased quota, or true offline completion.
+Classic simulation, mobile input, verification against a live Auth deployment,
+distributed-host coordination, usable purchased quota, or true offline completion.
 
 ## LIVE-004 benchmark preparation
 
@@ -79,6 +85,7 @@ without losing visible credit. Paid NPC work cannot spend that protected chat po
 - Temporary provider failure and uncertain reservations preserve unused reply rights.
 - A full no-weekend season reaches each final phase after budget exhaustion.
 - Prepared offline handoff survives an interrupted export and rejects an old controller.
-- Independent worker/device races are checked against the real transactional store.
+- Distributed deployment and actual mobile resume are checked beyond the tested
+  two-process/single-database boundary.
 
 These are not marked passed by the current isolated function tests.

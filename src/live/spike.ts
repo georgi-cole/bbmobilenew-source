@@ -107,7 +107,7 @@ export function runLiveModeSpike() {
     },
     limitations: [
       'One social transition, not complete Classic authority',
-      'No durable transaction or verified-account gateway yet',
+      'Pure-transition report; durable/auth boundaries are exercised by the separate service tests',
       'No live model or usable-quota benchmark',
       'No local offline handoff yet',
     ],

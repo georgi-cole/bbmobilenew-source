@@ -82,6 +82,12 @@ jobs:
           - label: TypeScript
             command: npm run typecheck
             fetch_depth: 1
+          - label: LIVE authority and persistence
+            command: >-
+              npx vitest run --config vitest.live.config.ts &&
+              node scripts/run-live-mode-spike.mjs &&
+              node scripts/run-live-mode-persistence.mjs
+            fetch_depth: 1
           - label: Core regressions
             command: >-
               npm run test:pr-core &&
