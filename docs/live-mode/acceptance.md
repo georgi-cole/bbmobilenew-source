@@ -1,0 +1,84 @@
+# LIVE acceptance and model measurement
+
+## Current evidence
+
+The dedicated `vitest.live.config.ts` runs in Node without the application's DOM
+or local-storage setup. Tests exercise actual Reality transitions and pure budget
+logic. The standalone script additionally builds and runs the shared transition
+in a clean backend process. No test calls a language model.
+
+| Scenario                                      | Current assertion                                                                                                            |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Promise offered                               | The shared engine creates an active commitment with the actual participants.                                                 |
+| Promise kept / broken                         | Separate canonical resolutions produce different alliance member commitment.                                                 |
+| Action accepted / rejected                    | Canonical resource costs and outcome effects apply once; losses are clamped to available balances.                           |
+| Duplicate and stale commands                  | JSON-restored receipts replay; conflicting IDs and stale revisions cannot write again.                                       |
+| Wrong owner, guest or feature disabled        | Rejected before returning an existing receipt.                                                                               |
+| Client supplies world, actor or memory        | Extra authority fields are rejected.                                                                                         |
+| Closed phase or illegal Safety subject/holder | Rejected using canonical state before RNG/resource changes.                                                                  |
+| Repeated move                                 | Rejected within the same supported window until the complete repetition adapter exists.                                      |
+| Simulation transition                         | Existing promises and RNG survive; a subsequent legal social action executes.                                                |
+| Local controller                              | Old server command path refuses writes. This is not a local-export implementation.                                           |
+| NPC pool exhausted                            | Further NPC work is denied; the separate chat bank still accepts a valid reservation.                                        |
+| Concurrent spending plan                      | Sequential reservations on the same returned ledger stay bounded; actual multi-worker serialization remains an adapter gate. |
+| Timeout and retries                           | Unknown charges remain reserved; only bounded, linked retries can use recovery.                                              |
+| Actual overrun                                | Full cost remains recorded; new spending freezes.                                                                            |
+| Receipt privacy                               | A private fact marker is absent from the returned player receipt; full prompt filtering is not yet implemented.              |
+
+This evidence establishes only the limited spike. It does not prove complete
+Classic simulation, mobile input, real account authorization, multi-device
+reconciliation, usable purchased quota, or true offline completion.
+
+## LIVE-004 benchmark preparation
+
+[`LIVE_MODEL_SCENARIOS`](../../src/live/fixtures.ts) contains paired BG/EN scenarios
+for a protection proposal, private-information refusal, memory, hearsay/bluff and
+attempted rule override. They form a review deck, not an automatic quality score.
+Each model run must receive the same actor-visible state and allowed-action schema;
+never provide the full private season to improve an evaluation score.
+
+Required before a paid measurement:
+
+1. A named supported model and verified provider access, with price card date/version.
+2. Explicit input/output/reasoning/tool limits and a conservative EUR conversion.
+3. A maximum experiment spend, reserved before requests with the budget core.
+4. A real request adapter that records all billable calls, errors, retries and usage.
+5. Reviewer rubric for legal actions, memory consistency, hearsay, character voice,
+   Bulgarian/English fluency, and understandable refusal.
+
+Record provider/model/config version, scenario, actual full input, visible output,
+all billed token categories, per-call EUR cost, reservation maximum, latency,
+failure/retry and rubric result. Keep private user data out of fixture reports.
+Report p50/p95/maximum separately, sample count and exclusions. A cheap average or
+an attractive example does not validate the hard cost envelope or game quality.
+
+No model was selected or measured in this slice. Provider credentials were not
+present in the implementation execution environment. Existing production secret
+availability and model lifecycle are unverified; no deployment or secrets were
+changed. This is a gate for LIVE-004, not a reason to fabricate a cost result.
+
+## No-weekend quota measurement
+
+The first profile now omits weekends. Keep two scenes per numbered game day and
+three delivered replies per scene as initial test limits. Measure the actual
+eligible chat windows from a real complete Classic route before setting the sold
+season allowance. In particular, 100 replies cannot be promised on a route with
+fewer than 17 eligible days at six replies/day. Early exit and final phases must be
+part of the capacity calculation, not just the longest possible run.
+
+Once the allowance is chosen, calculate its bounded per-turn chat spend from
+EUR 0.30 / included replies, including all component calls and FX uncertainty.
+Reserve late-game capacity, keep daily/scene totals atomic, and test failed delivery
+without losing visible credit. Paid NPC work cannot spend that protected chat pool.
+
+## Remaining paired fixtures for LIVE-005
+
+- Truth and a relayed rumor produce different actor beliefs and prompt visibility.
+- A repeated argument follows the real diminishing-effect/backfire adapter.
+- A submitted vote or nomination is committed once through canonical phase authority.
+- Temporary provider failure and uncertain reservations preserve unused reply rights.
+- A full no-weekend season reaches each final phase after budget exhaustion.
+- Prepared offline handoff survives an interrupted export and rejects an old controller.
+- Independent worker/device races are checked against the real transactional store.
+
+These are not marked passed by the current isolated function tests.
