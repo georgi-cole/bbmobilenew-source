@@ -111,6 +111,40 @@ This proves the initial nomination slice under the explicit paused empty
 incoming/Drama policy. It does not prove a full unpaused browser middleware stack,
 AI prose, Safety, voting, a full no-weekend season or measured service cost.
 
+## Ordinary-Safety increment
+
+See [Safety](safety.md) for the explicit v3 profile and supported endpoints. The
+new Node tests drive the actual eight-player RPS rules exclusively through legal
+human choices, restore every step from JSON, validate terminal results and preserve
+the campaign RNG stream. Human use/decline/save, nominated-winner auto-save,
+two-step AI replacement and human LOH replacement all reach `social_2`.
+
+Service fixtures exercise explicit promotion, phase-specific window closure,
+historical receipts, owner isolation, strict move/decision bodies, restart and
+delayed budget settlement. Corrupted partial tournaments and unexpected private
+fields in stored receipts must fail closed instead of entering a public view.
+Shared resource fixtures pin nomination, podium, explicit save and Second Wind
+policy, including tied-placement order and preservation of larger carried banks.
+
+`src/store/__tests__/safetyKernelParity.test.ts` pins pre-extraction fixed scores,
+RNG consumption and real ceremony outputs. `liveSafetyParity.test.ts` runs the
+actual Classic reducer and relevant middleware in production order, pausing only
+the declared incoming/strategic generators. It compares real completion, personal
+records, Safety/replacement state, full canonical domain, resources and broadcasts.
+This deliberately preserves two observed browser quirks: automatic saves miss the
+old-phase resource bonus, and `applyMinigameWinner` does not emit the separate
+`POWER_WON` Reality ceremony.
+
+The two-process harness also races promotion, human RPS moves, save choices and
+replacement choices on one SQLite file. Both additional seasons finish Safety;
+one final social window stays open and one closes. After database reopen, all
+successful historical commands replay without reopening or changing the current
+window. A synthetic pre-promotion reservation can still settle afterwards without
+changing gameplay. These checks cover one shared database, not distributed hosts.
+
+Voting/elimination, full scheduling, provider calls, measured price/latency, mobile
+chat and a purchased no-weekend season remain outside this evidence.
+
 ### Additional validation limits
 
 The optional competition foundation selection has one existing registry-completeness

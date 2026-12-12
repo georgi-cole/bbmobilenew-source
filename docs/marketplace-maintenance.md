@@ -44,6 +44,13 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-12: Reviewed the shared Safety decision/replacement, RPS result and
+  competition-season extraction plus the restricted LIVE v3 prototype. Browser
+  wrappers preserve existing gameplay and bundled rewards. The new server path
+  remains disabled and stops at the pre-vote social window; no selector, paid
+  entitlement, deployment, release or store offer is introduced. The EUR 1.99
+  planning target and unmeasured EUR 0.60 service target do not change the catalog.
+
 - 2026-12-12: Reviewed the shared Classic nomination-entry, scoring, LOH planning
   and competition-perception extraction plus the restricted LIVE v2 nomination
   prototype. Existing browser exports, equations, product access and offers are

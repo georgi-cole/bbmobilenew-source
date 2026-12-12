@@ -148,6 +148,7 @@ describe('durable LIVE season service', () => {
       receipt: { handoff: { nextPhase: 'nominations', requiresGameAdapter: true } },
     })
     const after = store.readForOwner(seasonId, 'fixture-owner')!
+    if (after.schema !== 'live-stored-season/1') throw new Error('Expected legacy fixture')
     expect(after.authority.domain).toEqual(before.authority.domain)
     expect(after.authority.simulation).toEqual(before.authority.simulation)
     expect(after.socialWindow.closure!.nominationWeights.lia.human).toBeLessThan(0)

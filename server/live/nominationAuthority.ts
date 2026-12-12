@@ -30,6 +30,8 @@ import { getCanonicalRelationshipTags } from '../../src/social/relationshipSeman
 import { resolveStrategicModeContext } from '../../src/social/strategicModeContext'
 import { buildStrategicThreatSnapshot } from '../../src/social/strategicThreat'
 import type { RelationshipsMap } from '../../src/social/types'
+import type { Phase } from '../../src/types/gameLifecycle'
+import type { PlayerStatus } from '../../src/types/playerStatus'
 import {
   advanceClassicGameSeed,
   planClassicNominationEntry,
@@ -46,7 +48,12 @@ export interface LiveNominationPlayer {
   name: string
   isUser: boolean
   status: 'active' | 'loh' | 'nominated'
-  stats: { lohWins: number; posWins: number; timesNominated: number }
+  stats: {
+    lohWins: number
+    posWins: number
+    timesNominated: number
+    gamePRs?: Record<string, number>
+  }
   aiGameIdentity?: AiGameIdentity
   competitionProfile?: CompetitionSkillProfile
   competitionSeason?: CompetitionSeasonState
@@ -393,7 +400,10 @@ function validNominees(gameplay: LiveNominationState, ids: readonly string[]): b
   )
 }
 
-function hasPendingWork(gameplay: LiveNominationState, authority: LiveAuthoritySnapshot): boolean {
+export function hasLiveClassicPendingWork(
+  gameplay: { pendingNarration: boolean },
+  authority: LiveAuthoritySnapshot
+): boolean {
   return (
     gameplay.pendingNarration ||
     Boolean(authority.context.blockingUiState) ||
@@ -409,7 +419,12 @@ function hasPendingWork(gameplay: LiveNominationState, authority: LiveAuthorityS
   )
 }
 
-function canonicalReads(gameplay: LiveNominationState, authority: LiveAuthoritySnapshot) {
+export type LiveClassicPlayerRead = Omit<LiveNominationPlayer, 'status'> & { status: PlayerStatus }
+
+export function getLiveClassicDecisionReads(
+  gameplay: { lohId: string; players: LiveClassicPlayerRead[] },
+  authority: LiveAuthoritySnapshot
+) {
   const relationships: RelationshipsMap = {}
   projectRealityRelationshipsIntoLegacy(authority.domain, relationships)
   const threats = buildStrategicThreatSnapshot({
@@ -432,9 +447,9 @@ function canonicalReads(gameplay: LiveNominationState, authority: LiveAuthorityS
     ),
     infiltratorIds: [...alliance.infiltratorIds],
   }))
-  const competitionRead = (candidate: LiveNominationPlayer) =>
+  const competitionRead = (candidate: LiveClassicPlayerRead) =>
     getCompetitionPerceptionRead(candidate.competitionProfile, candidate.competitionSeason)
-  const breakdown = (actorId: string, candidate: LiveNominationPlayer) => {
+  const breakdown = (actorId: string, candidate: LiveClassicPlayerRead) => {
     const socialRead = threats[actorId]?.[candidate.id]
     const relationship = relationships[actorId]?.[candidate.id]
     return getNominationTargetBreakdownFromRead({
@@ -442,7 +457,7 @@ function canonicalReads(gameplay: LiveNominationState, authority: LiveAuthorityS
         competitionThreatBonus: competitionRead(candidate).threatBonus,
         observedSocialThreat: socialRead?.score,
         isCurrentLoh: candidate.id === gameplay.lohId,
-        hasLohStatus: candidate.status === 'loh',
+        hasLohStatus: candidate.status === 'loh' || candidate.status === 'loh+pos',
         ...candidate.stats,
       }),
       socialRead,
@@ -470,7 +485,7 @@ function canonicalReads(gameplay: LiveNominationState, authority: LiveAuthorityS
       wasRecentlyTargeted: false,
     })
   }
-  return { relationships, competitionRead, breakdown }
+  return { relationships, competitionRead, breakdown, threats, alliances }
 }
 
 function syncAuthority(gameplay: LiveNominationState, authority: LiveAuthoritySnapshot): void {
@@ -488,20 +503,33 @@ function syncAuthority(gameplay: LiveNominationState, authority: LiveAuthoritySn
     authority.actors[player.id].roles = rolesFor(gameplay, player.id)
 }
 
-function maintainAlliances(gameplay: LiveNominationState, authority: LiveAuthoritySnapshot): void {
+export function maintainLiveClassicAlliances(
+  gameplay: {
+    week: number
+    phase: Phase
+    seed: number
+    lohId: string
+    players: LiveClassicPlayerRead[]
+    nomineeIds: string[]
+    posWinnerId?: string | null
+  },
+  authority: LiveAuthoritySnapshot
+): void {
   advanceAllianceRequests(authority.domain, {
     strategicMode: resolveStrategicModeContext({
       ...gameplay,
       mode: 'classic',
       status: 'active',
-      posWinnerId: null,
+      posWinnerId: gameplay.posWinnerId ?? null,
     }),
     strategicPreferencesEnabled: true,
     at: { day: gameplay.week, phase: gameplay.phase },
     seed: gameplay.seed,
     activeActorIds: gameplay.players.map((player) => player.id),
     humanActorIds: [authority.humanActorId],
-    powerHolderIds: [gameplay.lohId],
+    powerHolderIds: [
+      ...new Set([gameplay.lohId, ...(gameplay.posWinnerId ? [gameplay.posWinnerId] : [])]),
+    ],
     atRiskActorIds: [...gameplay.nomineeIds],
     juryActorIds: [],
     classicGame: true,
@@ -533,7 +561,7 @@ function lockNominees(
   ids: readonly string[],
   human: boolean
 ): void {
-  const reads = canonicalReads(gameplay, authority)
+  const reads = getLiveClassicDecisionReads(gameplay, authority)
   const legalAlternatives = eligibleIds(gameplay).filter((id) => !ids.includes(id))
   gameplay.decisionReasons = human
     ? {}
@@ -611,7 +639,7 @@ function guarded(
     return 'unsupported_snapshot'
   }
   if (authority.controllerMode === 'SIMULATED_LOCAL') return 'local_controller'
-  if (hasPendingWork(gameplay, authority)) return 'pending_work'
+  if (hasLiveClassicPendingWork(gameplay, authority)) return 'pending_work'
   return null
 }
 
@@ -658,7 +686,7 @@ export function advanceLiveNominations(
     }
   }
   syncAuthority(next, nextAuthority)
-  maintainAlliances(next, nextAuthority)
+  maintainLiveClassicAlliances(next, nextAuthority)
   nextAuthority.revision += 1
   assertLiveNominationState(next, nextAuthority)
   return { status: 'applied', gameplay: next, authority: nextAuthority }
@@ -833,7 +861,7 @@ export function createLiveNominationFixture(
     simulation: createInitialRealitySimulationState(seed),
     receipts: {},
   }
-  const reads = canonicalReads(gameplay, authority)
+  const reads = getLiveClassicDecisionReads(gameplay, authority)
   gameplay.lohNominationPlan = buildLohNominationPlanFromRead(
     { ...gameplay, mode: 'classic', strategicRelationships: reads.relationships },
     {

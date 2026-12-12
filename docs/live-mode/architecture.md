@@ -55,7 +55,9 @@ until that adapter is extracted. It does not cover group interactions, weekend
 wallets, remote runtime overrides, complete legacy middleware effects or
 vote/finale authority. A separate fresh v2 profile now implements initial
 nomination writes with shared Classic planning and canonical consequences; see
-[nominations](nominations.md). Full authority remains LIVE-003/012/024 work.
+[nominations](nominations.md). An explicit v3 profile continues through a real
+RPS competition and ordinary Safety to the final pre-vote social window; see
+[Safety](safety.md). Full authority remains LIVE-003/012/024 work.
 
 Bundled contracts are used instead of the mutable Social Manager override map.
 New seasons eventually need a pinned configuration snapshot/hash; changing process

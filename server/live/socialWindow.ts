@@ -10,7 +10,10 @@ import { projectRealityRelationshipsIntoLegacy } from '../../src/social/reality/
 import type { RelationshipsMap } from '../../src/social/types'
 
 const WINDOW_SCHEMA = 'live-social-window-spike/1' as const
+const SAFETY_WINDOW_SCHEMA = 'live-social-window/2' as const
 const safeId = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/
+const safetyPhases = ['nomination_results', 'pos_results', 'social_2'] as const
+export type LiveSafetySocialPhase = (typeof safetyPhases)[number]
 
 export interface LiveSocialWindowReceipt {
   type: 'SOCIAL_WINDOW_CLOSED'
@@ -37,6 +40,42 @@ export interface LiveSocialWindow {
     nominationWeights: Record<string, Record<string, number>>
   }
 }
+
+export interface LiveSafetySocialWindowReceipt {
+  type: 'SOCIAL_WINDOW_CLOSED'
+  requestId: string
+  seasonId: string
+  windowId: string
+  revision: number
+  phase: LiveSafetySocialPhase
+}
+
+export interface LiveSafetySocialWindow {
+  schema: typeof SAFETY_WINDOW_SCHEMA
+  id: string
+  day: number
+  phase: LiveSafetySocialPhase
+  weekendsEnabled: false
+  phaseNpcParticipantIds: string[]
+  status: 'OPEN' | 'CLOSED'
+  closure?: { fingerprint: string; receipt: LiveSafetySocialWindowReceipt }
+}
+
+export type LiveSeasonSocialWindow = LiveSocialWindow | LiveSafetySocialWindow
+
+export type LiveSafetySocialWindowResult =
+  | {
+      status: 'applied' | 'replayed'
+      authority: LiveAuthoritySnapshot
+      window: LiveSafetySocialWindow
+      receipt: LiveSafetySocialWindowReceipt
+    }
+  | {
+      status: 'rejected'
+      authority: LiveAuthoritySnapshot
+      window: LiveSafetySocialWindow
+      reason: LiveSocialWindowRejection
+    }
 
 export type LiveSocialWindowRejection = LiveSocialRejection | 'invalid_window' | 'pending_work'
 
@@ -106,6 +145,135 @@ function validParticipants(authority: LiveAuthoritySnapshot, ids: readonly strin
       )
     })
   )
+}
+
+function supportedSafetyAuthority(authority: LiveAuthoritySnapshot): boolean {
+  return (
+    authority.schema === LIVE_AUTHORITY_SCHEMA &&
+    authority.rulesRevision === LIVE_SPIKE_RULES_REVISION &&
+    authority.context.gameMode === 'CLASSIC' &&
+    authority.context.socialIntensity === 'REALITY' &&
+    safetyPhases.includes(authority.context.phase as LiveSafetySocialPhase) &&
+    Number.isSafeInteger(authority.context.day) &&
+    authority.context.day >= 1 &&
+    Number.isSafeInteger(authority.revision) &&
+    authority.revision >= 0 &&
+    authority.revision < Number.MAX_SAFE_INTEGER &&
+    ['LIVE_AI', 'SIMULATED_ONLINE', 'SIMULATED_LOCAL'].includes(authority.controllerMode)
+  )
+}
+
+export function createLiveSafetySocialWindow(
+  authority: LiveAuthoritySnapshot,
+  phaseNpcParticipantIds: readonly string[]
+): LiveSafetySocialWindow {
+  if (!supportedSafetyAuthority(authority) || authority.controllerMode === 'SIMULATED_LOCAL') {
+    throw new TypeError('Unsupported authority for LIVE Safety social window')
+  }
+  if (!validParticipants(authority, phaseNpcParticipantIds)) {
+    throw new TypeError('Invalid LIVE Safety social window participants')
+  }
+  const phase = authority.context.phase as LiveSafetySocialPhase
+  return {
+    schema: SAFETY_WINDOW_SCHEMA,
+    id: `${authority.seasonId}:${authority.context.day}:${phase}`,
+    day: authority.context.day,
+    phase,
+    weekendsEnabled: false,
+    phaseNpcParticipantIds: [...phaseNpcParticipantIds],
+    status: 'OPEN',
+  }
+}
+
+/** Closed windows may belong to a prior phase; OPEN windows must match the authority. */
+export function assertLiveSafetySocialWindow(
+  authority: LiveAuthoritySnapshot,
+  window: LiveSafetySocialWindow
+): void {
+  if (
+    window.schema !== SAFETY_WINDOW_SCHEMA ||
+    !safetyPhases.includes(window.phase) ||
+    window.id !== `${authority.seasonId}:${authority.context.day}:${window.phase}` ||
+    window.day !== authority.context.day ||
+    window.weekendsEnabled !== false ||
+    !validParticipants(authority, window.phaseNpcParticipantIds) ||
+    !(
+      (window.status === 'OPEN' &&
+        window.phase === authority.context.phase &&
+        window.closure === undefined) ||
+      (window.status === 'CLOSED' &&
+        window.closure?.receipt.type === 'SOCIAL_WINDOW_CLOSED' &&
+        window.closure.receipt.seasonId === authority.seasonId &&
+        window.closure.receipt.windowId === window.id &&
+        window.closure.receipt.phase === window.phase &&
+        window.closure.receipt.revision <= authority.revision)
+    )
+  ) {
+    throw new Error('Unsupported or inconsistent LIVE Safety social window')
+  }
+}
+
+/** Closure never advances a phase, resets resources or consumes either random stream. */
+export function closeLiveSafetySocialWindow(
+  authority: LiveAuthoritySnapshot,
+  window: LiveSafetySocialWindow,
+  access: LiveVerifiedAccess,
+  input: unknown
+): LiveSafetySocialWindowResult {
+  const reject = (reason: LiveSocialWindowRejection): LiveSafetySocialWindowResult => ({
+    status: 'rejected',
+    authority,
+    window,
+    reason,
+  })
+  if (!access.authenticatedAccountId) return reject('unauthenticated')
+  if (access.authenticatedAccountId !== authority.ownerAccountId) return reject('not_owner')
+  if (!access.enabledForAccount) return reject('feature_disabled')
+  if (!supportedSafetyAuthority(authority)) return reject('unsupported_snapshot')
+  if (authority.controllerMode === 'SIMULATED_LOCAL') return reject('local_controller')
+  try {
+    assertLiveSafetySocialWindow(authority, window)
+  } catch {
+    return reject('invalid_window')
+  }
+  const command = parseCommand(input)
+  if (!command) return reject('invalid_command')
+  if (Object.hasOwn(authority.receipts, command.requestId)) return reject('idempotency_conflict')
+  const fingerprint = JSON.stringify([window.id, command.expectedRevision])
+  if (window.closure?.receipt.requestId === command.requestId) {
+    return window.closure.fingerprint === fingerprint
+      ? { status: 'replayed', authority, window, receipt: window.closure.receipt }
+      : reject('idempotency_conflict')
+  }
+  if (window.status !== 'OPEN') return reject('closed_window')
+  if (command.expectedRevision !== authority.revision) return reject('stale_revision')
+  if (
+    authority.context.blockingUiState ||
+    Object.values(authority.domain.interactions).some(
+      (entry) => entry.status === 'PENDING' || entry.status === 'AWAITING_HUMAN'
+    ) ||
+    Object.values(authority.domain.allianceManagement.requests).some(
+      (entry) => entry.status === 'VOTING' || entry.status === 'CONSENT'
+    ) ||
+    Object.values(authority.domain.facadeAgreements).some(
+      (entry) => entry.status === 'PROPOSED' || entry.status === 'ACCEPTED'
+    )
+  )
+    return reject('pending_work')
+  const receipt: LiveSafetySocialWindowReceipt = {
+    type: 'SOCIAL_WINDOW_CLOSED',
+    requestId: command.requestId,
+    seasonId: authority.seasonId,
+    windowId: window.id,
+    revision: authority.revision + 1,
+    phase: window.phase,
+  }
+  return {
+    status: 'applied',
+    authority: { ...authority, revision: receipt.revision },
+    window: { ...window, status: 'CLOSED', closure: { fingerprint, receipt } },
+    receipt,
+  }
 }
 
 /**

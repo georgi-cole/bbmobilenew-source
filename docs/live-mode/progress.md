@@ -1,7 +1,7 @@
 # LIVE implementation progress
 
 Branch: `feature/live-mode`. Base: `d1acbc67f5b4877ed40bf7294492839846137da3`.
-Three isolated implementation increments are present; this is not a released LIVE mode.
+Four isolated implementation increments are present; this is not a released LIVE mode.
 
 ## Product steering incorporated
 
@@ -24,6 +24,9 @@ RNG, receipts and unknown charges. A closed window records private canonical
 nomination weights and rejects new actions. A fresh v2 Day 1 profile now consumes
 that handoff through real nomination preparation and the initial nomination result,
 including the human LOH decision, promises, alliance consequences and public reveal.
+An explicit v3 promotion now continues through post-nomination social, the existing
+RPS tournament, ordinary Safety decisions, replacement nominations and `social_2`.
+The server validates each human competition move and persists the actual result.
 
 A disabled request adapter verifies tokens via Supabase getUser, restricts access
 to the owning allowlisted account and returns only explicit player views. Its tests
@@ -33,7 +36,7 @@ imports while preserving their existing public APIs. The backend now has its own
 strict TypeScript project, and CI runs the LIVE tests and both standalone scripts.
 
 See [architecture](architecture.md), [persistence](persistence.md),
-[nominations](nominations.md), [acceptance](acceptance.md), and
+[nominations](nominations.md), [Safety](safety.md), [acceptance](acceptance.md), and
 [product contract](product-contract.md).
 
 ```bash
@@ -56,8 +59,11 @@ complete. No price, latency or season-capacity measurement has been fabricated.
 The transactional store, restricted social-window closure and initial nomination
 route are implemented. The v2 runtime shares actual Classic scoring/planning and
 ceremony consequences; incoming/Drama schedulers are explicitly paused and empty.
-The next game increment is the post-nomination social/Safety boundary with validated
-competition results and required decisions. Bounded provider access and model
+The v3 increment implements the post-nomination social/Safety boundary with a
+server-run eight-player RPS tournament, required human decisions, canonical AI
+replacement, calibrated resources and archived phase windows. Strategic autonomy
+checkpoints remain explicitly paused. The next game increment is voting and
+elimination after `social_2`. Bounded provider access and model
 comparison remain a separate gate. Production season selection/chat UI follows
 those gates; this Day 1 slice is not a complete purchased season.
 
@@ -90,7 +96,7 @@ the newer no-weekend/allowance steering where it supersedes the v1.1 quota hypot
 | LIVE-018 | P1    | Предложения, обещания и съгласие                         | Not started                               |
 | LIVE-019 | P1    | Дневни сцени, сезонна банка и социален баланс            | Not started                               |
 | LIVE-020 | P1    | Първа самостоятелна инициатива и NPC разговор            | Not started                               |
-| LIVE-021 | P1    | Прототипен цикъл обещание → номинация → реакция → глас   | Nomination prototype; vote pending        |
+| LIVE-021 | P1    | Прототипен цикъл обещание → номинация → реакция → глас   | Nomination/Safety prototype; vote pending |
 | LIVE-022 | P1    | Преход към симулация при лимит или отказ                 | Prototype online continuation prepared    |
 | LIVE-023 | P1    | Решение след играемия прототип                           | Not started                               |
 | LIVE-024 | A2    | Каноничен сървърен LIVE сезон                            | Not started                               |
@@ -100,7 +106,7 @@ the newer no-weekend/allowance steering where it supersedes the v1.1 quota hypot
 | LIVE-028 | A2    | Инициативи през Incoming                                 | Not started                               |
 | LIVE-029 | A2    | NPC–NPC и групови разговори с лични знания               | Not started                               |
 | LIVE-030 | A2    | Самостоятелни съюзи, прием и напускане                   | Not started                               |
-| LIVE-031 | A2    | Номинации, Safety и гласове през един LIVE път           | Initial nomination; Safety/votes pending  |
+| LIVE-031 | A2    | Номинации, Safety и гласове през един LIVE път           | Ordinary Safety prototype; votes pending  |
 | LIVE-032 | A2    | Слухове, лъжи и разкриване на тайни                      | Not started                               |
 | LIVE-033 | A2    | Дълги отношения и убедителни промени в поведението       | Not started                               |
 | LIVE-034 | A2    | Елиминация, връщане, жури и финал                        | Not started                               |

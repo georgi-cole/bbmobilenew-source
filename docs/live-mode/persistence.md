@@ -101,6 +101,13 @@ The current v2 view omits the handoff once consumed; historical receipts still r
 See [nominations](nominations.md) for the exact shared rules and paused scheduler
 policy, including the distinction between preparation and initial nominee locking.
 
+The explicit v3 `safety/start` operation now archives that v2 closure and opens a
+new post-nomination social window. It retains all historical fingerprints and
+budget reservations. Subsequent phase windows open after the actual RPS result
+and on entry to `social_2`; each previous closure remains replayable without
+changing the current window. Reads never migrate old seasons. See
+[Safety](safety.md) for the narrow profile, move validation and required decisions.
+
 ## Reproducible evidence
 
 ```bash
@@ -124,15 +131,21 @@ are sent. It asserts:
   and race two human nominee submissions without writing a second block.
 - After progression/restart, social/close/advance/nomination receipts replay while
   private planning remains excluded from the current player view.
+- Separate v3 seasons race promotion, public-view-driven RPS choices, human Safety
+  saves and replacement nominees, then reach `social_2` with one committed result.
+- Old closures replay after new windows open; one final window remains open and
+  another closes once. Database restart preserves both states and all receipts.
+- A reservation made before promotion settles after the completed Safety route
+  using only the accounting/storage clock.
 
 All money in this harness is synthetic. No AI provider is called and no infrastructure
 or season cost is measured. The EUR 0.60 service target remains unproven.
 
 ## Next implementation gate
 
-The initial nomination route now has a restricted canonical adapter and paired
-Classic fixtures. Extend through post-nomination social/Safety with validated
-competition results and explicit scheduler ownership. Bounded model requests and
+Initial nominations and ordinary Safety now have restricted canonical adapters,
+including an actual server-run RPS tournament and explicit scheduler ownership.
+Extend the final social window through voting and elimination. Bounded model requests and
 the BG/EN quality/cost benchmark still need provider access and prompt filtering.
 Full-season authority, reply entitlements, mobile chat, sold allowance, true local
 offline handoff and deployment remain open.

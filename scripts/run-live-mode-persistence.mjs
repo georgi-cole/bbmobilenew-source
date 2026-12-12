@@ -64,8 +64,44 @@ function appliedAndStale(results) {
 function assertPrivateStateOmitted(response) {
   assert.doesNotMatch(
     JSON.stringify(response),
-    /"(?:authority|gameplay|operations|domain|simulation|budget|seed|lohNominationPlan|decisionReasons|nominationWeights|initialNomineeIds|pawnIds|targetScore|relationships)"\s*:/
+    /"(?:authority|gameplay|operations|domain|simulation|budget|seed|lohNominationPlan|lohSafetyAdvice|openingEnergySpend|closedWindows|tournament|decisionReasons|nominationWeights|initialNomineeIds|pawnIds|targetScore|relationships)"\s*:/
   )
+}
+
+async function racedSafetyOperation(scenario, type, payload = {}, distinct = false) {
+  const methods = {
+    act: 'act',
+    close: 'closeWindow',
+    advance: 'advance',
+    nominate: 'nominate',
+    begin_safety: 'beginSafety',
+    competition: 'competition',
+    safety_decision: 'safetyDecision',
+  }
+  const different = distinct || Array.isArray(payload)
+  const expectedRevision = scenario.view.revision
+  const requestId = `${scenario.prefix}-${type}-${scenario.sequence++}`
+  const commands = workers.map((_, index) => ({
+    ...(Array.isArray(payload) ? payload[index] : payload),
+    requestId: different ? `${requestId}-${index}` : requestId,
+    expectedRevision,
+  }))
+  const results = await race(
+    commands.map((input) => ({ type, seasonId: scenario.seasonId, access: scenario.access, input }))
+  )
+  const winner = different ? appliedAndStale(results) : 0
+  const result = different ? results[winner] : appliedAndReplayed(results)
+  assert.equal(result.view.revision, expectedRevision + 1)
+  assertPrivateStateOmitted(result)
+  scenario.view = result.view
+  scenario.history.push({
+    operation: methods[type],
+    input: commands[winner],
+    receipt: result.receipt,
+  })
+  if (different)
+    scenario.staleCommands.push({ operation: methods[type], input: commands[1 - winner] })
+  return result
 }
 
 function assertOfficialBlock(season, nomineeIds) {
@@ -141,7 +177,20 @@ try {
   })
   const aiSeasonId = aiFixture.authority.seasonId
   const humanSeasonId = humanFixture.authority.seasonId
-  for (const fixture of [aiFixture, humanFixture]) {
+  const safetyFixtures = [
+    api.createLiveNominationFixture({
+      ownerAccountId,
+      seasonId: 'live-persistence-safety-holder',
+      seed: 24,
+    }),
+    api.createLiveNominationFixture({
+      ownerAccountId,
+      seasonId: 'live-persistence-safety-loh',
+      humanLoh: true,
+      seed: 17,
+    }),
+  ]
+  for (const fixture of [aiFixture, humanFixture, ...safetyFixtures]) {
     assert.equal(fixture.authority.context.day, 1)
     assert.equal(fixture.gameplay.players.length, 8)
     assert.equal(fixture.gameplay.weekendsEnabledForSeason, false)
@@ -177,6 +226,9 @@ process.on('message', (message) => {
       case 'close': result = service.closeWindow(seasonId, access, input); break
       case 'advance': result = service.advance(seasonId, access, input); break
       case 'nominate': result = service.nominate(seasonId, access, input); break
+      case 'begin_safety': result = service.beginSafety(seasonId, access, input); break
+      case 'competition': result = service.competition(seasonId, access, input); break
+      case 'safety_decision': result = service.safetyDecision(seasonId, access, input); break
       case 'reserve': result = service.reserveProviderWork(seasonId, ownerAccountId, input); break
       default: throw new Error('Unsupported LIVE worker operation')
     }
@@ -401,6 +453,208 @@ process.send({ type: 'ready' })
   assert.deepEqual(humanCompleted.authority.simulation, humanClosed.authority.simulation)
   assert.equal(humanCompleted.authority.domain.promises[humanPromise.id].status, 'KEPT')
   assertPrivateStateOmitted(humanCommitResult)
+
+  const safetyScenarios = []
+  const competitionChoiceRaces = { identical: 0, distinct: 0 }
+  for (const [index, fixture] of safetyFixtures.entries()) {
+    const safetySeasonId = fixture.authority.seasonId
+    const initialView = service.read(safetySeasonId, access)
+    assert.equal(initialView.status, 'ok')
+    const scenario = {
+      prefix: index === 0 ? 'safety-holder' : 'safety-loh',
+      seasonId: safetySeasonId,
+      access,
+      view: initialView.view,
+      sequence: 0,
+      history: [],
+      staleCommands: [],
+      competitionCommands: 0,
+    }
+    if (index === 0) {
+      assert.equal(
+        service.reserveProviderWork(safetySeasonId, ownerAccountId, {
+          requestId: 'safety-late-chat',
+          purpose: 'chat',
+          maxCostMicroEur: 20_000,
+        }).status,
+        'reserved'
+      )
+      assert.equal(
+        service.markProviderWorkUncertain(safetySeasonId, ownerAccountId, 'safety-late-chat')
+          .status,
+        'updated'
+      )
+    }
+    await racedSafetyOperation(scenario, 'close')
+    const originalWindowId = scenario.view.socialWindow.id
+    await racedSafetyOperation(scenario, 'advance')
+    await racedSafetyOperation(scenario, 'advance')
+    if (scenario.view.nominations.awaitingYourNominations) {
+      await racedSafetyOperation(scenario, 'nominate', { nomineeIds: ['rae', 'finn'] })
+    }
+    const beforePromotion = activeStore.readForOwner(safetySeasonId, ownerAccountId)
+    const originalNomineeIds = [...scenario.view.nominations.nomineeIds]
+    await racedSafetyOperation(scenario, 'begin_safety')
+    const promoted = activeStore.readForOwner(safetySeasonId, ownerAccountId)
+    assert.equal(promoted.schema, api.LIVE_SAFETY_SEASON_SCHEMA)
+    assert.equal(scenario.view.phase, 'nomination_results')
+    assert.equal(scenario.view.socialWindow.status, 'OPEN')
+    assert.equal(promoted.closedWindows[originalWindowId].status, 'CLOSED')
+    assert.equal(promoted.gameplay.seed, beforePromotion.gameplay.seed)
+    assert.deepEqual(promoted.authority.domain, beforePromotion.authority.domain)
+    assert.deepEqual(promoted.authority.simulation, beforePromotion.authority.simulation)
+    for (const id of scenario.view.activeActorIds) {
+      assert.equal(
+        promoted.authority.actors[id].resources.energy,
+        originalNomineeIds.includes(id) ? 23 : 20
+      )
+    }
+    await racedSafetyOperation(scenario, 'close')
+    await racedSafetyOperation(scenario, 'advance')
+    await racedSafetyOperation(scenario, 'advance')
+    assert.equal(scenario.view.phase, 'pos_comp')
+    const beforeCompetition = activeStore.readForOwner(safetySeasonId, ownerAccountId)
+    let humanChoices = 0
+    while (scenario.view.phase === 'pos_comp') {
+      assert.ok(
+        ++scenario.competitionCommands <= 160,
+        'RPS did not finish its finite scripted tournament'
+      )
+      // Only public eligibility and wager limits determine a human command.
+      // Private tournament state and future NPC choices are never consulted.
+      const competition = scenario.view.safety.competition
+      const input = competition.awaitingYourChoice
+        ? {
+            challengeId: competition.id,
+            kind: 'choose',
+            hand: 'rock',
+            ...(competition.wagerLimits ? { wager: competition.wagerLimits.min } : {}),
+          }
+        : { challengeId: competition.id, kind: 'advance' }
+      const distinct = competition.awaitingYourChoice && ++humanChoices === 2
+      if (competition.awaitingYourChoice) {
+        competitionChoiceRaces[distinct ? 'distinct' : 'identical'] += 1
+      } else assert.equal(competition.canAdvance, true)
+      await racedSafetyOperation(scenario, 'competition', input, distinct)
+    }
+    assert.equal(scenario.view.phase, 'pos_results')
+    assert.equal(scenario.view.socialWindow.status, 'OPEN')
+    const winnerId = scenario.view.safety.posWinnerId
+    assert.equal(winnerId, index === 0 ? 'human' : 'finn')
+    const afterCompetition = activeStore.readForOwner(safetySeasonId, ownerAccountId)
+    assert.equal(afterCompetition.gameplay.seed, beforeCompetition.gameplay.seed)
+    const placements = scenario.view.safety.competition.standings.flat()
+    assert.equal(placements[0], winnerId)
+    assert.deepEqual([...placements].sort(), [...scenario.view.activeActorIds].sort())
+    for (const player of afterCompetition.gameplay.players) {
+      assert.equal(player.stats.posWins, player.id === winnerId ? 1 : 0)
+      const placement = placements.indexOf(player.id)
+      const bonus = placement === 0 ? 5 : placement === 1 ? 2 : placement === 2 ? 1 : 0
+      assert.equal(
+        afterCompetition.authority.actors[player.id].resources.influence,
+        player.id === winnerId ? 112 : 100
+      )
+      assert.equal(
+        afterCompetition.authority.actors[player.id].resources.energy,
+        beforeCompetition.authority.actors[player.id].resources.energy + bonus
+      )
+    }
+    assert.equal(
+      afterCompetition.authority.domain.events.filter(
+        (event) => event.type === 'CEREMONY_POWER_WON' && event.actorId === winnerId
+      ).length,
+      0
+    )
+    assert.equal(
+      afterCompetition.gameplay.broadcasts.filter((event) => event.templateId === 'safety.won')
+        .length,
+      1
+    )
+
+    await racedSafetyOperation(scenario, 'act', { actionId: 'compliment', targetId: 'lia' })
+    await racedSafetyOperation(scenario, 'close')
+    await racedSafetyOperation(scenario, 'advance')
+    await racedSafetyOperation(scenario, 'advance')
+    assert.equal(scenario.view.phase, 'pos_ceremony_results')
+    if (index === 0) {
+      assert.equal(scenario.view.safety.awaitingYourSafetyDecision, true)
+      await racedSafetyOperation(scenario, 'safety_decision', { kind: 'use', use: true })
+      assert.equal(scenario.view.safety.awaitingYourSafetySave, true)
+      const beforeSave = activeStore.readForOwner(safetySeasonId, ownerAccountId)
+      const choices = scenario.view.safety.eligibleSaveTargetIds
+      assert.equal(choices.length, 2)
+      await racedSafetyOperation(
+        scenario,
+        'safety_decision',
+        choices.map((targetId) => ({ kind: 'save', targetId }))
+      )
+      const savedId = scenario.view.safety.savedIds[0]
+      const afterSave = activeStore.readForOwner(safetySeasonId, ownerAccountId)
+      assert.equal(
+        afterSave.authority.actors[savedId].resources.energy,
+        beforeSave.authority.actors[savedId].resources.energy + 1
+      )
+      assert.equal(
+        afterSave.authority.actors.human.resources.influence,
+        beforeSave.authority.actors.human.resources.influence + 5
+      )
+    } else {
+      assert.equal(scenario.view.safety.awaitingYourSafetyDecision, false)
+      assert.equal(scenario.view.safety.awaitingYourReplacement, true)
+      assert.deepEqual(scenario.view.safety.savedIds, ['finn'])
+      // Preserve the browser's current auto-save resource behavior.
+      assert.equal(
+        activeStore.readForOwner(safetySeasonId, ownerAccountId).authority.actors.finn.resources
+          .energy,
+        afterCompetition.authority.actors.finn.resources.energy
+      )
+      const choices = scenario.view.safety.eligibleReplacementIds.slice(0, 2)
+      assert.equal(choices.length, 2)
+      await racedSafetyOperation(
+        scenario,
+        'safety_decision',
+        choices.map((targetId) => ({ kind: 'replace', targetId }))
+      )
+    }
+    for (let steps = 0; steps < 5 && scenario.view.phase !== 'social_2'; steps += 1) {
+      await racedSafetyOperation(scenario, 'advance')
+    }
+    assert.equal(scenario.view.phase, 'social_2')
+    assert.equal(scenario.view.socialWindow.status, 'OPEN')
+    const completed = activeStore.readForOwner(safetySeasonId, ownerAccountId)
+    assert.equal(completed.gameplay.nomineeIds.length, 2)
+    const replacements = completed.gameplay.nomineeIds.filter(
+      (id) => !completed.gameplay.currentWeekNominationRecord.nomineeIds.includes(id)
+    )
+    assert.equal(replacements.length, 1)
+    const replacementId = replacements[0]
+    assert.ok(![...originalNomineeIds, winnerId, completed.gameplay.lohId].includes(replacementId))
+    assert.deepEqual(completed.gameplay.currentWeekNominationRecord.nomineeIds, originalNomineeIds)
+    for (const player of completed.gameplay.players) {
+      assert.equal(
+        player.stats.timesNominated,
+        originalNomineeIds.includes(player.id) || player.id === replacementId ? 1 : 0
+      )
+    }
+    assert.equal(
+      completed.authority.domain.events.filter((event) => event.type === 'CEREMONY_SAFETY_USED')
+        .length,
+      1
+    )
+    assert.equal(
+      completed.authority.domain.events.filter(
+        (event) => event.type === 'CEREMONY_NOMINATIONS_LOCKED'
+      ).length,
+      2
+    )
+    assert.equal(Object.keys(completed.closedWindows).length, 3)
+    // Keep one final window open; the other proves replay of social_2's own close.
+    if (index === 1) await racedSafetyOperation(scenario, 'close')
+    scenario.snapshot = activeStore.readForOwner(safetySeasonId, ownerAccountId)
+    safetyScenarios.push(scenario)
+  }
+  assert.ok(competitionChoiceRaces.identical > 0)
+  assert.ok(competitionChoiceRaces.distinct > 0)
   activeStore.close()
   activeStore = undefined
 
@@ -498,9 +752,54 @@ process.send({ type: 'ready' })
   )
   assert.deepEqual(activeStore.readForOwner(humanSeasonId, ownerAccountId), humanCompleted)
 
+  for (const scenario of safetyScenarios) {
+    assert.deepEqual(activeStore.readForOwner(scenario.seasonId, ownerAccountId), scenario.snapshot)
+    const read = restarted.read(scenario.seasonId, access)
+    assert.equal(read.status, 'ok')
+    assert.equal(read.view.phase, 'social_2')
+    assert.deepEqual(read.view, scenario.view)
+    assertPrivateStateOmitted(read)
+    for (const { operation, input, receipt } of scenario.history) {
+      const replay = restarted[operation](scenario.seasonId, access, input)
+      assert.equal(replay.status, 'replayed')
+      assert.deepEqual(replay.receipt, receipt)
+      assert.deepEqual(replay.view, read.view)
+      assertPrivateStateOmitted(replay)
+    }
+    for (const { operation, input } of scenario.staleCommands) {
+      assert.equal(restarted[operation](scenario.seasonId, access, input).reason, 'stale_revision')
+    }
+    // Historical social_1, post-nomination and POS closures must never mutate
+    // the current social_2 window, nor replay competition/ceremony rewards.
+    assert.deepEqual(activeStore.readForOwner(scenario.seasonId, ownerAccountId), scenario.snapshot)
+  }
+  const lateScenario = safetyScenarios[0]
+  assert.equal(
+    api.summarizeLiveBudget(lateScenario.snapshot.budget).total.uncertainMicroEur,
+    20_000
+  )
+  assert.equal(
+    restarted.settleProviderWork(lateScenario.seasonId, ownerAccountId, {
+      requestId: 'safety-late-chat',
+      actualCostMicroEur: 15_000,
+      outcome: 'failed',
+    }).status,
+    'updated'
+  )
+  const lateSettled = activeStore.readForOwner(lateScenario.seasonId, ownerAccountId)
+  assert.equal(lateSettled.revision, lateScenario.snapshot.revision + 1)
+  assert.deepEqual(lateSettled.authority, lateScenario.snapshot.authority)
+  assert.deepEqual(lateSettled.gameplay, lateScenario.snapshot.gameplay)
+  assert.deepEqual(lateSettled.socialWindow, lateScenario.snapshot.socialWindow)
+  assert.deepEqual(lateSettled.closedWindows, lateScenario.snapshot.closedWindows)
+  assert.deepEqual(lateSettled.operations, lateScenario.snapshot.operations)
+  assert.equal(api.summarizeLiveBudget(lateSettled.budget).total.uncertainMicroEur, 0)
+  assert.equal(api.summarizeLiveBudget(lateSettled.budget).total.committedMicroEur, 15_000)
+  assert.deepEqual(restarted.read(lateScenario.seasonId, access).view, lateScenario.view)
+
   const report = {
     scope:
-      'isolated SQLite process/restart experiment; v1 social window and v2 canonical Day 1 nominations; no provider calls or complete gameplay route',
+      'isolated SQLite process/restart experiment; v1 social window, v2 nominations and v3 canonical Day 1 Safety; no provider calls or complete gameplay route',
     runtime: process.version,
     independentProcesses: 2,
     repeatedAction: 'one applied, one replayed; one shared receipt',
@@ -531,6 +830,34 @@ process.send({ type: 'ready' })
         human: humanCompleted.authority.revision,
       },
       providerCommittedMicroEur: 0,
+    },
+    canonicalSafety: {
+      scope:
+        'fresh CLASSIC/REALITY, Day 1, eight actors, actual RPS, paused incoming/drama/strategic checkpoints',
+      promotion:
+        'two processes apply one v2-to-v3 promotion and campaign reward; duplicate replays',
+      competition:
+        'rock/minimum-wager commands use only public views; identical choices replay and distinct same-revision choices become stale',
+      competitionChoiceRaces,
+      decisions:
+        'human holder saves one nominee; nominated AI holder self-saves and human LOH commits one replacement',
+      accounting:
+        'pre-promotion uncertain EUR 0.02 reservation settles as a synthetic EUR 0.015 charge after social_2 restart; gameplay unchanged',
+      restart:
+        'exact snapshots, tournament, resources, RNG, private plans and archived windows preserved; every successful command replays with the current public view',
+      historicalClosures:
+        'social_1, post-nomination, POS and social_2 receipts replay without closing or reopening the current window',
+      scenarios: safetyScenarios.map((scenario) => ({
+        role: scenario.prefix,
+        winnerId: scenario.view.safety.posWinnerId,
+        savedIds: scenario.view.safety.savedIds,
+        nomineeIds: scenario.view.safety.nomineeIds,
+        phase: scenario.view.phase,
+        finalWindowStatus: scenario.view.socialWindow.status,
+        gameplayRevision: scenario.view.revision,
+        competitionCommands: scenario.competitionCommands,
+        replayedCommands: scenario.history.length,
+      })),
     },
   }
   const text = `${JSON.stringify(report, null, 2)}\n`

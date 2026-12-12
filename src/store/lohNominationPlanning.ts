@@ -1,4 +1,9 @@
 import {
+  canonicalSocialPlanFromRead,
+  getLohSafetyPitchFromRead,
+  resolveLohSafetyReplacementFromRead,
+} from '../ai/lohSafetyIntent'
+import {
   buildLohNominationPlanFromRead,
   calculateLohAmbushChanceFromRead,
   getAliveLohPlanningPlayers as alivePlayers,
@@ -116,69 +121,7 @@ function planMatchesCurrentLoh(state: GameState): boolean {
 }
 
 function canonicalSocialPlan(state: GameState, plan: LohNominationPlan) {
-  const disclosureOutcomeByPlayerId = state.lohSocialPlan?.disclosureOutcomeByPlayerId ?? {}
-  const decisionKeyByPlayerId = state.lohSocialPlan?.decisionKeyByPlayerId
-  if (plan.strategy !== 'backdoor') {
-    return {
-      week: state.week,
-      lohId: plan.lohId,
-      currentTargetId: plan.targetId,
-      backupTargetId:
-        plan.replacementTargetOverrideId ?? plan.replacementTargetId ?? plan.backupTargetId,
-      askCountsByPlayerId: state.lohSocialPlan?.askCountsByPlayerId ?? {},
-      disclosedTargetByPlayerId: state.lohSocialPlan?.disclosedTargetByPlayerId ?? {},
-      disclosureOutcomeByPlayerId,
-      decisionKeyByPlayerId,
-    }
-  }
-
-  if (plan.status === 'executed') {
-    return {
-      week: state.week,
-      lohId: plan.lohId,
-      currentTargetId: plan.targetId,
-      backupTargetId: plan.backupTargetId,
-      askCountsByPlayerId: state.lohSocialPlan?.askCountsByPlayerId ?? {},
-      disclosedTargetByPlayerId: state.lohSocialPlan?.disclosedTargetByPlayerId ?? {},
-      disclosureOutcomeByPlayerId,
-      decisionKeyByPlayerId,
-    }
-  }
-
-  if (plan.status === 'compromised' || plan.status === 'failed') {
-    const liveReplacementId = [...(state.replacementNomineeIds ?? [])]
-      .reverse()
-      .find((id) => state.nomineeIds.includes(id))
-    const fallbackTargetId =
-      liveReplacementId ??
-      (plan.backupTargetId && state.nomineeIds.includes(plan.backupTargetId)
-        ? plan.backupTargetId
-        : null) ??
-      state.nomineeIds.find((id) => !plan.pawnIds.includes(id)) ??
-      state.nomineeIds[0] ??
-      null
-    return {
-      week: state.week,
-      lohId: plan.lohId,
-      currentTargetId: fallbackTargetId,
-      backupTargetId: null,
-      askCountsByPlayerId: state.lohSocialPlan?.askCountsByPlayerId ?? {},
-      disclosedTargetByPlayerId: state.lohSocialPlan?.disclosedTargetByPlayerId ?? {},
-      disclosureOutcomeByPlayerId,
-      decisionKeyByPlayerId,
-    }
-  }
-
-  return {
-    week: state.week,
-    lohId: plan.lohId,
-    currentTargetId: plan.pawnIds[0] ?? null,
-    backupTargetId: plan.targetId,
-    askCountsByPlayerId: state.lohSocialPlan?.askCountsByPlayerId ?? {},
-    disclosedTargetByPlayerId: state.lohSocialPlan?.disclosedTargetByPlayerId ?? {},
-    disclosureOutcomeByPlayerId,
-    decisionKeyByPlayerId,
-  }
+  return canonicalSocialPlanFromRead(state, plan)
 }
 
 function cloneForPlayerMutation(state: GameState): GameState {
@@ -308,42 +251,33 @@ function replaceReplacementEventCopy(state: GameState, replacementId: string): v
 }
 
 function reconcileBackdoorReplacement(previous: GameState, state: GameState): GameState {
-  const plan = state.lohNominationPlan
-  if (
-    state.missionPowers?.backupChooserId ||
-    state.missionPowers?.decision?.kind === 'backupTarget'
+  const intent = resolveLohSafetyReplacementFromRead(
+    {
+      week: state.week,
+      lohId: state.lohId,
+      phase: state.phase,
+      plan: state.lohNominationPlan,
+      missionBackupOverride: Boolean(
+        state.missionPowers?.backupChooserId ||
+        state.missionPowers?.decision?.kind === 'backupTarget'
+      ),
+      specialVetoActive: Boolean(state.specialVeto?.activeType),
+      savedId: state.povSavedId ?? null,
+      holderId: state.posWinnerId,
+      nomineeIds: state.nomineeIds,
+      previousNomineeIds: previous.nomineeIds,
+      replacementIds: state.replacementNomineeIds ?? [],
+      previousReplacementIds: previous.replacementNomineeIds ?? [],
+      protectedIds: state.povProtectedIds ?? [],
+    },
+    {
+      isEligible: (id, blockWithoutBase) =>
+        isReplacementEligible({ ...state, nomineeIds: [...blockWithoutBase] }, id),
+      isStoreProtected: (id) => isStoreNominationProtected(state, id),
+    }
   )
-    return state
-  if (!isLohAmbushPlan(plan) || plan.week !== state.week || plan.lohId !== state.lohId) {
-    return state
-  }
-  if (plan.status === 'executed' || plan.status === 'failed' || plan.status === 'compromised') {
-    return state
-  }
-  if (state.specialVeto?.activeType) return state
-  if (state.phase !== 'pos_ceremony_results' || !state.povSavedId) return state
-
-  const trackedAdded = (state.replacementNomineeIds ?? []).filter(
-    (id) => !(previous.replacementNomineeIds ?? []).includes(id)
-  )
-  const blockAdded = state.nomineeIds.filter((id) => !previous.nomineeIds.includes(id))
-  const added = trackedAdded.length > 0 ? trackedAdded : blockAdded
-  if (added.length !== 1) return state
-
-  const baseReplacementId = added[0]
-  const blockWithoutBase = state.nomineeIds.filter((id) => id !== baseReplacementId)
-  const targetEligible = isReplacementEligible(
-    { ...state, nomineeIds: blockWithoutBase },
-    plan.targetId
-  )
-  const backupEligible =
-    plan.backupTargetId != null &&
-    isReplacementEligible({ ...state, nomineeIds: blockWithoutBase }, plan.backupTargetId)
-  const desiredReplacementId = targetEligible
-    ? plan.targetId
-    : backupEligible && plan.backupTargetId
-      ? plan.backupTargetId
-      : baseReplacementId
+  if (!intent) return state
+  const { baseReplacementId, replacementId: desiredReplacementId } = intent
 
   const cloned = cloneForPlayerMutation(state)
   if (desiredReplacementId !== baseReplacementId) {
@@ -366,26 +300,8 @@ function reconcileBackdoorReplacement(previous: GameState, state: GameState): Ga
   const tracked = (state.replacementNomineeIds ?? []).filter((id) => id !== baseReplacementId)
   cloned.replacementNomineeIds = Array.from(new Set([...tracked, desiredReplacementId]))
 
-  if (desiredReplacementId === plan.targetId) {
-    cloned.lohNominationPlan = {
-      ...plan,
-      status: 'executed',
-      revealPending: true,
-    }
-    cloned.lohSocialPlan = canonicalSocialPlan(cloned, cloned.lohNominationPlan)
-  } else if (
-    state.posWinnerId === plan.targetId ||
-    (state.povProtectedIds ?? []).includes(plan.targetId) ||
-    isStoreNominationProtected(state, plan.targetId)
-  ) {
-    // The hidden target earned protection. The LOH must pivot, so the backdoor
-    // was genuinely foiled rather than silently rewritten into a success.
-    cloned.lohNominationPlan = { ...plan, status: 'compromised', revealPending: false }
-    cloned.lohSocialPlan = canonicalSocialPlan(cloned, cloned.lohNominationPlan)
-  } else {
-    cloned.lohNominationPlan = { ...plan, status: 'failed', revealPending: false }
-    cloned.lohSocialPlan = canonicalSocialPlan(cloned, cloned.lohNominationPlan)
-  }
+  cloned.lohNominationPlan = intent.plan
+  cloned.lohSocialPlan = canonicalSocialPlan(cloned, cloned.lohNominationPlan)
   return cloned
 }
 
@@ -514,44 +430,27 @@ function recordSafetyField(previous: GameState, state: GameState): GameState {
  * still outweigh it.
  */
 function deliverBackdoorSafetyPitch(previous: GameState, state: GameState): GameState {
-  const plan = state.lohNominationPlan
-  if (
-    previous.phase === state.phase ||
-    state.phase !== 'pos_results' ||
-    !isLohAmbushPlan(plan) ||
-    plan.week !== state.week ||
-    plan.lohId !== state.lohId ||
-    plan.status !== 'initial_block_set' ||
-    state.specialVeto?.activeType
-  ) {
-    return state
-  }
-
-  const loh = state.players.find((player) => player.id === plan.lohId)
-  const holder = state.players.find((player) => player.id === state.posWinnerId)
-  if (!loh || loh.isUser || !holder || holder.status === 'evicted' || holder.status === 'jury') {
-    return state
-  }
-  // A nominated holder must save themselves; there is nothing to lobby for.
-  if (state.nomineeIds.includes(holder.id)) return state
-  // Do not sell a move that cannot legally put the concealed target on the block.
-  if (!isReplacementEligible(state, plan.targetId)) return state
-
-  const alreadyPitched =
-    state.lohSafetyAdvice?.week === state.week &&
-    state.lohSafetyAdvice.lohId === loh.id &&
-    state.lohSafetyAdvice.holderId === holder.id &&
-    state.lohSafetyAdvice.source === 'ai_ambush_pitch'
-  if (alreadyPitched) return state
+  const advice = getLohSafetyPitchFromRead({
+    previousPhase: previous.phase,
+    phase: state.phase,
+    week: state.week,
+    lohId: state.lohId,
+    holderId: state.posWinnerId,
+    players: state.players,
+    nomineeIds: state.nomineeIds,
+    plan: state.lohNominationPlan,
+    specialVetoActive: Boolean(state.specialVeto?.activeType),
+    currentAdvice: state.lohSafetyAdvice,
+    targetEligible: state.lohNominationPlan
+      ? isReplacementEligible(state, state.lohNominationPlan.targetId)
+      : false,
+  })
+  if (!advice) return state
+  const loh = state.players.find((player) => player.id === advice.lohId)!
+  const holder = state.players.find((player) => player.id === advice.holderId)!
 
   const cloned = cloneForPlayerMutation(state)
-  cloned.lohSafetyAdvice = {
-    week: state.week,
-    lohId: loh.id,
-    holderId: holder.id,
-    advice: 'use',
-    source: 'ai_ambush_pitch',
-  }
+  cloned.lohSafetyAdvice = advice
   cloned.tvFeed = [
     {
       id: `safety-pitch:${state.gameId}:${state.week}:${loh.id}:${holder.id}`,

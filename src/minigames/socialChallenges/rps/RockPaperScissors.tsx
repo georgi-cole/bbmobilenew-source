@@ -5,7 +5,6 @@ import { ChallengePortrait, ChallengeStage } from '../ChallengeStage'
 import { getSocialChallengeArtwork } from '../cinematicArtwork'
 import { useChallengeAudio } from '../useChallengeAudio'
 import {
-  buildChallengeCompletion,
   challengeRng,
   getChallengePlayers,
   socialPreference,
@@ -16,7 +15,6 @@ import {
   canBuyLife,
   createTournament,
   EXTRA_LIFE_COST,
-  finalStandings,
   HANDS,
   MIN_WAGER,
   playShowdown,
@@ -31,6 +29,7 @@ import {
   type Tournament,
   type WagerPlay,
 } from './rules'
+import { buildRpsCompetitionResult } from './result'
 import './rockPaperScissors.css'
 
 const TITLE = 'Rock, Paper, Scissors'
@@ -528,18 +527,8 @@ export default function RockPaperScissors(props: GenericMinigameProps) {
     }
   }, [artwork, game, isReveal, playSound, showdown, skipping, spotlight, started])
 
-  const groups = useMemo(() => finalStandings(game), [game])
-  const result = useMemo(() => {
-    if (groups.length === 0) return null
-    let ahead = 0
-    const scores: Record<string, number> = {}
-    for (const group of groups) {
-      for (const id of group) scores[id] = players.length - ahead
-      ahead += group.length
-    }
-    const completion = buildChallengeCompletion(groups, scores, humanId)
-    return { rawValue: completion.rawValue ?? 0, partial: false, completion }
-  }, [groups, humanId, players.length])
+  const result = useMemo(() => buildRpsCompetitionResult(game, humanId), [game, humanId])
+  const groups = result?.completion.authoritativeTiedGroups ?? []
   useCompetitionResultCheckpoint(result)
   useEffect(() => {
     if (result) playSound('success')

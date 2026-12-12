@@ -5,6 +5,7 @@ export { createLiveNominationFixture } from './nominationAuthority'
 export {
   createLiveNominationSeason,
   createLiveStoredSeason,
+  LIVE_SAFETY_SEASON_SCHEMA,
   LiveSeasonService,
 } from './seasonService'
 export { SqliteLiveStore } from './sqliteStore'
