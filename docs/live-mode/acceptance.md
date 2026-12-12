@@ -194,7 +194,7 @@ The two-process harness also passed both v4 seasons: they ended at
 `eviction_results`, with seven active contestants and `complete: true`, then
 replayed all 36 and 33 successful historical commands after database reopen.
 
-### Combined increment validation
+### Voting increment validation
 
 | Check                                    | Result                                                                     |
 | ---------------------------------------- | -------------------------------------------------------------------------- |
@@ -232,3 +232,76 @@ this increment; its baseline was not established. It is not claimed green. The
 required repository `check:pr` uses the application, tooling and strict LIVE projects,
 plus the mandatory core regression suite. Targeted runtime/parity tests provide the
 feature evidence; this is not a claim that every optional whole-suite check passes.
+
+## First-day settlement and Day 2 entry increment
+
+See [day cycle](day-cycle.md) for the explicit v5 profile. It promotes only a
+confirmed v4 first exit, commits Day 1 `week_end` separately, then reaches Day 2
+`week_start` for a surviving human. Old schemas keep their original stopping
+points. A human first exit still receives the actual day-end settlement and Pulse
+archive, then stops before Day 2. Reads and historical receipts remain accessible
+to the owner after either outcome.
+
+The production-order browser oracle covers four supported scenarios: ordinary AI
+LOH, real compliment/protection evidence, outgoing human LOH and a legally evicted
+human. It compares the full canonical domain, phase seed, role/reset fields,
+original nomination history, ballot reset and retained tally, participation,
+Pulse, ambient relationship baseline, resource banks, inactive-AI pruning and
+ordinary broadcast consumption. Only the declared dialogue/strategic generators
+are paused. The oracle exposed and fixed old-day broadcasts remaining unconsumed
+at Day 2 entry.
+
+The Node authority fixtures require each journal record to match an actual receipt,
+fingerprint and canonical event. They reject missing/altered source evidence,
+rewritten or duplicate archives, an incorrect clock/role, an invented ambient
+affinity and resurrected evicted-AI banks or cognition. No wall-clock timestamp or
+legacy cost metadata is invented to satisfy the shared readers.
+
+An independent review reproduced two persisted-state gaps before their fixes: an
+archive recomposed after dropping all Day 1 events, and an altered valid-range
+affinity. Both reproductions now fail validation. A private day-end source
+checkpoint pins the archive cutoff and reproduces the precise Day 2 legacy and
+canonical results. A fresh projection of the final domain was specifically tested
+and rejected as an oracle: ordinary seed 17 has three legitimate legacy/final
+projection differences due to ordered family echoes. Active AI cognition is pruned
+from the operational domain; the private reconstruction checkpoint is retained in
+this D0 profile and never returned to the player.
+
+The 15 new service cases exercise promotion, separate commits, strict requests and
+receipt fields, owner isolation, restart, original Day 1 replay with a current Day 2
+view, the terminal human-exit boundary and late accounting. A stored phase-array
+coercion regression failed before adding primitive-string validation and passes
+with the fix. All day transitions retain the season budget and original closed
+windows. There is no Day 2 social/provider window or premature daily Energy grant.
+
+The standalone two-process harness retains its v1–v4 checks and adds duplicate and
+competing day-cycle promotions/advances. Both scenarios survive database reopen at
+day end and again on Day 2, then replay all 39 / 36 successful prior commands with
+unchanged snapshots. Unknown reservations and later settlements remain tied to the
+season budget; no real provider requests occur.
+
+The browser extractions have separate reset, first-day participation, Pulse,
+ambient batching and weather regressions. All eleven moved weather declarations
+match pre-extraction `10930d1` after export/name normalization. Three fixed Node
+goldens preserve an eight-day sequence, snow cap and wet-to-clearing rainbow.
+
+### Combined day-cycle validation
+
+| Check                                          | Result                                                        |
+| ---------------------------------------------- | ------------------------------------------------------------- |
+| Dedicated Node LIVE suite                      | Passed: 387 tests across 23 files                             |
+| Targeted Classic/day/Pulse/weather regressions | Passed: 173 tests across 20 files                             |
+| Standalone shared-engine script                | Passed outside the test runner                                |
+| Standalone SQLite process/restart script       | Passed: both Day 2 states and 39/36 historical replays        |
+| Repository `npm run check:pr`                  | Passed: static gates and 563 core regressions across 48 files |
+
+The 173-test selection includes nomination, Safety, voting and day-cycle runtime
+parity, the fixed decision kernels, strategic mode, day-reset/weekend behavior,
+participation, Pulse, ambient batching and weather. It overlaps prior selections;
+counts are not independent coverage to sum. The previous optional-suite limitations
+above remain separate and are not represented as passing here.
+
+The next enabled gameplay increment must implement Day 2 LOH and the first social
+window, including Classic's correctly timed Energy allowance. This evidence does
+not establish a complete season, unpaused NPC dialogue, mobile chat, a provider,
+measured service costs, offline export or paid production access.

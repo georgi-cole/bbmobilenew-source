@@ -7,6 +7,7 @@ export {
   createLiveStoredSeason,
   LIVE_SAFETY_SEASON_SCHEMA,
   LIVE_VOTING_SEASON_SCHEMA,
+  LIVE_DAY_CYCLE_SEASON_SCHEMA,
   LiveSeasonService,
 } from './seasonService'
 export { SqliteLiveStore } from './sqliteStore'

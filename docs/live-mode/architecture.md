@@ -60,8 +60,12 @@ RPS competition and ordinary Safety to the final pre-vote social window; see
 [Safety](safety.md). Explicit v4 promotion retains that closed window and continues
 through five legal private ballots, the aggregate result and a confirmed first
 eviction; see [voting](voting.md). Its eight-player profile cannot produce a legal
-two-way tie and stops at `eviction_results`, before day-end/Pulse work. Full
-authority remains LIVE-003/012/024 work.
+two-way tie and stops at `eviction_results`. Explicit v5 promotion now settles
+the first day's participation and Pulse archive, then reaches Day 2 `week_start`
+for a surviving human. The day reset, ambient relationship/mood update and inactive
+AI retention use shared Classic kernels. See [day cycle](day-cycle.md). The first
+social Energy allowance, next LOH competition and remaining daily route are not
+yet enabled. Full authority remains LIVE-003/012/024 work.
 
 Bundled contracts are used instead of the mutable Social Manager override map.
 New seasons eventually need a pinned configuration snapshot/hash; changing process
@@ -143,7 +147,9 @@ engine, with explicitly paused empty incoming/Drama schedulers. Its durable oper
 ledger preserves replay across phases. See [the scope and parity evidence](nominations.md).
 V3 continues through the post-nomination social/Safety boundary and actual RPS
 results. V4 adds private ballots, the aggregate result and a committed first
-eviction. The next game boundary is day-end settlement and the next day.
+eviction. V5 adds the first day-end settlement and Day 2 entry while retaining
+historical receipts and the season-wide budget. The next game boundary is the
+Day 2 LOH competition and first social window.
 The integration map still identifies independent writers for the remaining route.
 This limited experiment does not validate the previous 51–95-day planning range.
 

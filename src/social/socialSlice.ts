@@ -1,4 +1,15 @@
 import {
+  applyWeekSeedBatchToSocialState,
+  applyWeekSeedLegacyRelationshipUpdate,
+  applyWeekSeedAmbientMood,
+  applyWeekSeedAmbientRelationship,
+  type WeekSeedBatch,
+  type WeekSeedRelationshipUpdate,
+  type WeekSeedAmbientRelationshipUpdate,
+  type WeekSeedMoodUpdate,
+} from './weekSocialSeedCore'
+export type { WeekSeedBatch, WeekSeedOperation } from './weekSocialSeedCore'
+import {
   projectRealityEdgeIntoLegacy,
   projectRealityPairsIntoLegacy,
   projectRealityRelationshipsIntoLegacy,
@@ -35,11 +46,6 @@ import {
   hasSocialMemoryDelta,
   type SocialMemoryDelta,
 } from './socialMemory'
-import {
-  ALLIANCE_TAG,
-  enforceRelationshipTagAffinity,
-  tagsAfterAllianceDecay,
-} from './socialAlliance'
 import {
   applyDramaActionEffect as reduceDramaActionEffect,
   applyDramaIncomingResponseEffect as reduceDramaIncomingResponseEffect,
@@ -81,7 +87,6 @@ import { pruneEvictedAiPrivateState as pruneEvictedAiPrivateRealityState } from 
 import { applyProvocateurResponse, recordProvocateurSceneDelivered } from './seasonProvocateurs'
 import {
   addRealityFact,
-  applyLegacyRelationshipUpdateToReality,
   applyRealityRelationshipChange,
   finalizeRealityVote,
   ensureRealityActors,
@@ -137,40 +142,6 @@ function applyRealityActualVote(state: SocialState, vote: RealityActualVoteInput
       acceptedPromiseTargetIds: vote.acceptedPromiseTargetIds,
     }
   )
-}
-
-type WeekSeedRelationshipUpdate = {
-  source: string
-  target: string
-  delta: number
-  tags?: string[]
-  actionSource?: 'manual' | 'system'
-  realityMeaningful?: boolean
-}
-
-type WeekSeedAmbientRelationshipUpdate = {
-  sourceId: string
-  targetId: string
-  socialDelta: number
-  day: number
-  phase?: string
-}
-
-type WeekSeedMoodUpdate = {
-  actorId: string
-  valenceDelta: number
-  arousalDelta: number
-  stressDelta: number
-  socialEnergyDelta: number
-}
-
-export type WeekSeedOperation =
-  | { kind: 'relationship'; payload: WeekSeedRelationshipUpdate }
-  | { kind: 'ambientRelationship'; payload: WeekSeedAmbientRelationshipUpdate }
-
-export type WeekSeedBatch = {
-  operations: WeekSeedOperation[]
-  moods: WeekSeedMoodUpdate[]
 }
 
 function closeLinkedIncomingInteraction(
@@ -462,102 +433,17 @@ const socialSlice = createSlice({
       )
     },
     applyRealityAmbientMood(state, action: PayloadAction<WeekSeedMoodUpdate>) {
-      const { actorId, valenceDelta, arousalDelta, stressDelta, socialEnergyDelta } = action.payload
-      ensureRealityActors(state.reality as RealityDomainState, [actorId])
-      const contestant = state.reality.contestants[actorId]
-      const clamp = (value: number, minimum: number, maximum: number) =>
-        Math.max(minimum, Math.min(maximum, Number.isFinite(value) ? value : 0))
-      contestant.mood.valence = clamp(contestant.mood.valence + valenceDelta, -100, 100)
-      contestant.mood.arousal = clamp(contestant.mood.arousal + arousalDelta, -100, 100)
-      contestant.stress = clamp(contestant.stress + stressDelta, 0, 100)
-      contestant.socialEnergy = clamp(contestant.socialEnergy + socialEnergyDelta, -100, 100)
-      if (valenceDelta > 0) {
-        contestant.emotions.joy = clamp(contestant.emotions.joy + valenceDelta * 0.6, 0, 100)
-      } else if (valenceDelta < 0) {
-        contestant.emotions.anger = clamp(
-          contestant.emotions.anger + Math.abs(valenceDelta) * 0.35,
-          0,
-          100
-        )
-      }
+      applyWeekSeedAmbientMood(state, action.payload)
     },
     applyRealityAmbientRelationship(
       state,
       action: PayloadAction<WeekSeedAmbientRelationshipUpdate>
     ) {
-      const { sourceId, targetId, socialDelta, day, phase = 'week_start' } = action.payload
-      if (sourceId === targetId) return
-      ensureRealityActors(state.reality as RealityDomainState, [sourceId, targetId])
-      const magnitude = Math.min(3, Math.abs(socialDelta))
-      const cooling = socialDelta > 0
-      const edge = state.reality.relationships[sourceId]?.[targetId]
-      const familiarityDelta = (edge?.lastAmbientFamiliarityDay ?? -1) >= day ? 0 : 1
-      const hasUnresolvedGrievance =
-        (state.reality.relationships[sourceId]?.[targetId]?.unresolvedGrievanceIds.length ?? 0) > 0
-      applyRealityRelationshipChange(state.reality as RealityDomainState, {
-        sourceId,
-        targetId,
-        day,
-        phase,
-        eventId: `ambient:${day}:${phase}:${sourceId}:${targetId}`,
-        meaningful: false,
-        deltas: {
-          ...(socialDelta === 0
-            ? {}
-            : cooling
-              ? {
-                  warmth: magnitude,
-                  trust: magnitude * 0.6,
-                  resentment: hasUnresolvedGrievance ? 0 : -magnitude * 3,
-                  suspicion: hasUnresolvedGrievance ? 0 : -magnitude * 2.5,
-                  fear: hasUnresolvedGrievance ? 0 : -magnitude * 1.5,
-                  perceivedThreat: -magnitude,
-                }
-              : {
-                  warmth: -magnitude,
-                  trust: -magnitude * 0.7,
-                  resentment: magnitude * 6,
-                  suspicion: magnitude * 4,
-                  fear: magnitude * 2,
-                  perceivedThreat: magnitude * 2,
-                }),
-          familiarity: familiarityDelta,
-        },
-      })
-      const updatedEdge = state.reality.relationships[sourceId][targetId]
-      updatedEdge.lastAmbientFamiliarityDay = Math.max(
-        updatedEdge.lastAmbientFamiliarityDay ?? day,
-        day
-      )
-      projectRealityEdgeIntoLegacy(
-        state.reality as RealityDomainState,
-        state.relationships,
-        sourceId,
-        targetId
-      )
+      applyWeekSeedAmbientRelationship(state, action.payload)
     },
     /** Apply deterministic week-start relationship and mood changes in one store update. */
     applyWeekSeedBatch(state, action: PayloadAction<WeekSeedBatch>) {
-      for (const operation of action.payload.operations) {
-        if (operation.kind === 'relationship') {
-          socialSlice.caseReducers.updateRelationship(state, {
-            type: updateRelationship.type,
-            payload: operation.payload,
-          })
-        } else {
-          socialSlice.caseReducers.applyRealityAmbientRelationship(state, {
-            type: applyRealityAmbientRelationship.type,
-            payload: operation.payload,
-          })
-        }
-      }
-
-      for (const mood of action.payload.moods) {
-        socialSlice.caseReducers.applyRealityAmbientMood(state, {
-          type: applyRealityAmbientMood.type,
-          payload: mood,
-        })
-      }
+      applyWeekSeedBatchToSocialState(state, action.payload)
     },
     recordRealityFact(state, action: PayloadAction<RealityFact>) {
       addRealityFact(state.reality as RealityDomainState, action.payload)
@@ -1077,66 +963,8 @@ const socialSlice = createSlice({
       })
     },
     /** Update the affinity (and optionally tags) for a directed relationship. */
-    updateRelationship(
-      state,
-      action: PayloadAction<{
-        source: string
-        target: string
-        delta: number
-        tags?: string[]
-        /** Origin of the action that produced this relationship change. */
-        actionSource?: 'manual' | 'system'
-        /** Whether this projection represents a direct, meaningful interaction. */
-        realityMeaningful?: boolean
-        /**
-         * Compatibility-only writes can update the legacy relationship map
-         * without feeding the same consequence back into canonical Reality state.
-         */
-        skipRealityProjection?: boolean
-      }>
-    ) {
-      const { source, target, delta, tags, skipRealityProjection, realityMeaningful } =
-        action.payload
-      const safeDelta = Number.isFinite(delta) ? delta : 0
-      const preserveIncomingAlliance = tags?.includes(ALLIANCE_TAG) ?? false
-      if (!state.relationships[source]) {
-        state.relationships[source] = {}
-      }
-      const rel = state.relationships[source][target]
-      if (rel) {
-        rel.affinity = Math.max(-100, Math.min(100, rel.affinity + safeDelta))
-        if (tags) {
-          rel.tags = Array.from(new Set([...rel.tags, ...tags]))
-        }
-        rel.tags = tagsAfterAllianceDecay(rel.tags, rel.affinity, preserveIncomingAlliance)
-        if (safeDelta === 0 && tags && tags.length > 0) {
-          rel.affinity = enforceRelationshipTagAffinity(rel.affinity, rel.tags)
-        }
-      } else {
-        if (safeDelta === 0 && (!tags || tags.length === 0)) {
-          return
-        }
-        const relationshipTags = tags ?? []
-        state.relationships[source][target] = {
-          affinity:
-            safeDelta === 0
-              ? enforceRelationshipTagAffinity(safeDelta, relationshipTags)
-              : Math.max(-100, Math.min(100, safeDelta)),
-          tags: relationshipTags,
-        }
-      }
-      if (!skipRealityProjection) {
-        applyLegacyRelationshipUpdateToReality(
-          state.reality as RealityDomainState,
-          source,
-          target,
-          safeDelta,
-          tags,
-          0,
-          'legacy',
-          realityMeaningful
-        )
-      }
+    updateRelationship(state, action: PayloadAction<WeekSeedRelationshipUpdate>) {
+      applyWeekSeedLegacyRelationshipUpdate(state, action.payload)
     },
     /** Remove temporary relationship labels while preserving the history in affinity. */
     removeRelationshipTags(

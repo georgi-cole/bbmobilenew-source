@@ -4,12 +4,49 @@ export type {
   ParticipationEffect,
   SocialParticipationState,
 } from './socialParticipationState'
-import type { GameState } from '../types'
-import type { SocialState, SocialActionLogEntry } from './types'
+import type { SocialActionLogEntry, IncomingInteraction, SocialCommitment } from './types'
+import type { RealityDomainState } from './reality/types'
+
+export type ParticipationActionRead = Pick<
+  SocialActionLogEntry,
+  'actionId' | 'actorId' | 'targetId' | 'targetIds' | 'subjectId' | 'week' | 'source' | 'visibility'
+>
 
 export interface ParticipationContext {
-  game: GameState
-  social: SocialState
+  game: {
+    players: readonly { id: string; status: string; isUser?: boolean }[]
+    week: number
+    phase?: string
+    lohId: string | null
+    posWinnerId: string | null
+    mode?: string
+    weekendInterlude?: { active?: boolean } | null
+    awaitingTieBreak?: boolean
+    awaitingHumanVote?: boolean
+    pendingEviction?: { evicteeId: string } | null
+  }
+  social: {
+    actionHistory?: readonly ParticipationActionRead[]
+    sessionLogs?: readonly ParticipationActionRead[]
+    incomingInteractions?: readonly Pick<
+      IncomingInteraction,
+      | 'payload'
+      | 'resolutionOrigin'
+      | 'resolvedWeek'
+      | 'resolved'
+      | 'resolvedWith'
+      | 'requiresResponse'
+      | 'fromId'
+      | 'type'
+      | 'createdWeek'
+    >[]
+    commitments?: readonly Pick<
+      SocialCommitment,
+      'promisorId' | 'status' | 'resolvedWeek' | 'id' | 'beneficiaryId'
+    >[]
+    reality: RealityDomainState
+    participation?: unknown
+  }
 }
 
 export const PARTICIPATION_LIMITS = {
@@ -134,7 +171,7 @@ export function normalizeSocialParticipation(raw?: unknown): SocialParticipation
   }
 }
 
-function actionCredit(entry: SocialActionLogEntry): number {
+function actionCredit(entry: ParticipationActionRead): number {
   if (SUBSTANTIVE.has(entry.actionId)) return 2
   if (ROUTINE.has(entry.actionId)) return 1
   return 0
@@ -275,4 +312,45 @@ export function visibilityTarget(
   if (visible) return Math.min(0, previous + PARTICIPATION_LIMITS.recoveryPerDay)
   if (day < 5 || quietStreak < PARTICIPATION_LIMITS.quietDays) return previous
   return Math.min(previous, -Math.min(PARTICIPATION_LIMITS.publicLoss, day - 4, quietStreak - 2))
+}
+
+/**
+ * The fresh first-day branch of the canonical assessment. No earlier recorded
+ * effects can exist here, and Day 1 cannot create backing/public penalties or
+ * invitations. Other histories use the browser's full assessment path.
+ * Returns null for a processed day or unsupported pre-existing ledger.
+ */
+export function settleFirstSocialParticipationDay(
+  state: ParticipationContext
+): SocialParticipationState | null {
+  const { game } = state
+  if (
+    game.week !== 1 ||
+    game.mode === 'survival' ||
+    game.weekendInterlude?.active ||
+    game.awaitingTieBreak ||
+    game.awaitingHumanVote
+  )
+    return null
+  const ledger = normalizeSocialParticipation(state.social.participation)
+  if (
+    ledger.processedDays.length > 0 ||
+    Object.keys(ledger.recordsByActor).length > 0 ||
+    Object.keys(ledger.effectsByActor).length > 0
+  )
+    return null
+  const players = game.players.filter((player) => !['evicted', 'jury'].includes(player.status))
+  for (const player of players) {
+    ledger.recordsByActor[player.id] = [participationForDay(state, player.id, 1)]
+  }
+  for (const player of players) {
+    if (player.id === game.pendingEviction?.evicteeId) continue
+    ledger.effectsByActor[player.id] = {
+      quietStreak: participationQuietStreak(ledger.recordsByActor[player.id], 1),
+      backingByObserver: {},
+      publicAdjustment: 0,
+    }
+  }
+  ledger.processedDays = [1]
+  return ledger
 }

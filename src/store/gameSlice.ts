@@ -1,3 +1,5 @@
+import { archivePulseChronicleFromRead } from '../social/pulseChronicle'
+import { projectClassicDayStartReset, getClassicDayStartPlayerStatus } from './classicDayBoundary'
 import {
   chooseStrategicEliminationCandidatesFromRead,
   type StrategicEliminationChoice,
@@ -5017,22 +5019,12 @@ const gameSlice = createSlice({
   initialState,
   reducers: {
     archivePulseChronicle(state, action: PayloadAction<import('../types').PulseChronicle>) {
-      const chronicle = action.payload
-      if (!chronicle.complete || chronicle.season !== state.season) return
-      const episodes = state.pulseChronicles ?? []
-      const episodeKey = chronicle.episodeKey ?? `day:${chronicle.day}`
-      // Keep each final script stable while allowing a numbered day and its weekend episodes to coexist.
-      if (
-        episodes.some(
-          (entry) =>
-            entry.season === chronicle.season &&
-            (entry.episodeKey ?? `day:${entry.day}`) === episodeKey
-        )
+      const episodes = archivePulseChronicleFromRead(
+        state.pulseChronicles,
+        state.season,
+        action.payload
       )
-        return
-      state.pulseChronicles = [...episodes, { ...chronicle, episodeKey }]
-        .sort((a, b) => a.day - b.day || (a.episodeLabel ?? '').localeCompare(b.episodeLabel ?? ''))
-        .slice(-90)
+      if (episodes) state.pulseChronicles = episodes
     },
     setPhase(state, action: PayloadAction<Phase>) {
       state.phase = action.payload
@@ -11577,42 +11569,16 @@ const gameSlice = createSlice({
           const enteringDayOne = state.phase === 'season_start'
           applyPendingPublicModeChange(state, 'week_start')
           activateVoxPopuliForSeason(state)
-          // week_end → week_start: increment week and reset week-level fields.
-          // Save the outgoing LOH so they can be excluded from this week's LOH comp.
-          if (!enteringDayOne) {
-            state.prevHohId = state.lohId ?? null
-            state.lastWeekNominationRecord = state.currentWeekNominationRecord ?? null
-            state.week += 1
-          }
+          // Keep the ordinary reset shared while preserving the original mission boundary.
+          const dayStartReset = projectClassicDayStartReset({
+            week: state.week,
+            enteringDayOne,
+            lohId: state.lohId,
+            currentWeekNominationRecord: state.currentWeekNominationRecord,
+          })
+          if (dayStartReset.rollover) Object.assign(state, dayStartReset.rollover)
           settleSecretMissionArrival(state)
-          state.currentWeekNominationRecord = null
-          state.nominationDecisionReasons = {}
-          state.lohId = null
-          state.lohSocialPlan = null
-          state.nomineeIds = []
-          state.lohSafetyAdvice = null
-          state.posWinnerId = null
-          state.replacementNeeded = false
-          state.povSavedId = null
-          state.replacementNomineeIds = []
-          state.povProtectedIds = []
-          state.awaitingNominations = false
-          state.pendingNominee1Id = null
-          state.awaitingPovDecision = false
-          state.awaitingPovSaveTarget = false
-          state.lastHohCompFinisherId = null
-          state.lastHohCompFinisherType = null
-          state.publicSavedNomineeId = null
-          state.nominationContext = null
-          state.awaitingPublicSave = false
-          state.votes = {}
-          state.voteResultsMode = 'house'
-          state.awaitingHumanVote = false
-          state.awaitingTieBreak = false
-          state.tiedNomineeIds = null
-          state.awaitingMissionImmunityOffer = false
-          state.aiReplacementStep = 0
-          state.aiReplacementWaiting = false
+          Object.assign(state, dayStartReset.weekly)
           // Clear per-week special veto ceremony flags (preserve seasonUsed flag)
           if (state.specialVeto) {
             state.specialVeto.activeType = null
@@ -11643,9 +11609,7 @@ const gameSlice = createSlice({
           }
           state.twistActivatedThisWeek = false
           state.players.forEach((p) => {
-            if (['loh', 'nominated', 'pos', 'loh+pos', 'nominated+pos'].includes(p.status)) {
-              p.status = 'active'
-            }
+            p.status = getClassicDayStartPlayerStatus(p.status)
           })
           // Clear Democracia per-day state (preserve usedThisSeason flag)
           if (state.democracia) {
@@ -11660,11 +11624,7 @@ const gameSlice = createSlice({
             state.democracia.resultDisplay = null
           }
           // Clear co-LOH state
-          state.coLohIds = null
-          state.awaitingCoLohNomination = false
-          state.coLohNomineeByCoLohId = null
-          state.coLohReplacementOwnerId = null
-          state.awaitingPosTieBreak = false
+          Object.assign(state, dayStartReset.leadership)
           const tribunalPhaseBegins =
             !isVoxPopuliActive(state) &&
             state.tribunalPhaseAnnounced !== true &&

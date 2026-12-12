@@ -188,7 +188,7 @@ export function createLiveSafetySocialWindow(
   }
 }
 
-/** Closed windows may belong to a prior phase; OPEN windows must match the authority. */
+/** Closed windows retain their original clock; OPEN windows match the current day and phase. */
 export function assertLiveSafetySocialWindow(
   authority: LiveAuthoritySnapshot,
   window: LiveSafetySocialWindow
@@ -196,12 +196,15 @@ export function assertLiveSafetySocialWindow(
   if (
     window.schema !== SAFETY_WINDOW_SCHEMA ||
     !safetyPhases.includes(window.phase) ||
-    window.id !== `${authority.seasonId}:${authority.context.day}:${window.phase}` ||
-    window.day !== authority.context.day ||
+    window.id !== `${authority.seasonId}:${window.day}:${window.phase}` ||
+    !Number.isSafeInteger(window.day) ||
+    window.day < 1 ||
+    window.day > authority.context.day ||
     window.weekendsEnabled !== false ||
     !validParticipants(authority, window.phaseNpcParticipantIds, window.status === 'CLOSED') ||
     !(
       (window.status === 'OPEN' &&
+        window.day === authority.context.day &&
         window.phase === authority.context.phase &&
         window.closure === undefined) ||
       (window.status === 'CLOSED' &&

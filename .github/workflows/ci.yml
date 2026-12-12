@@ -91,6 +91,13 @@ jobs:
               src/store/__tests__/liveSafetyParity.test.ts
               src/store/__tests__/evictionKernelParity.test.ts
               src/store/__tests__/liveVotingParity.test.ts
+              src/store/__tests__/liveDayCycleParity.test.ts
+              src/store/__tests__/classicDayBoundary.test.ts
+              src/social/__tests__/dayBoundaryReads.test.ts
+              src/social/__tests__/weekSocialSeed.batch.test.ts
+              src/weather/__tests__/weatherRuntime.test.ts
+              src/weather/__tests__/weatherPresentationLifecycle.test.tsx
+              src/weather/__tests__/weatherTemperatureUnit.test.ts
               src/social/__tests__/strategicModeContext.test.ts &&
               node scripts/run-live-mode-spike.mjs &&
               node scripts/run-live-mode-persistence.mjs

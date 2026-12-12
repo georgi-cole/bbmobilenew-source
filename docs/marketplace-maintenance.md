@@ -44,6 +44,14 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-12: Reviewed the shared Classic day reset, first-day participation,
+  Pulse archive, ambient social update and weather-generation extraction for the
+  disabled LIVE v5 prototype. The profile now reaches Day 2 `week_start` and stops
+  before the next LOH/social window; ordinary browser timing and existing offers
+  stay the same. No daily Energy or new paid allowance is granted at day start.
+  The season budget is retained. There is no new product, entitlement, purchase,
+  deployed access or store release, and actual service cost is still unmeasured.
+
 - 2026-12-12: Reviewed shared Classic ballot, tie-decision, tally and first-exit
   helpers plus the restricted LIVE v4 voting prototype. Browser decision outputs
   and rewards retain their existing rules. The disabled server path reaches a

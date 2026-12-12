@@ -2,10 +2,11 @@
 
 Status: isolated implementation on `feature/live-mode`, not a deployed or paid mode.
 The persistent service supports the original v1 social fixture, v2 initial
-nominations, v3 ordinary Safety and v4 voting through a confirmed first eviction.
-See [nominations](nominations.md), [Safety](safety.md) and [voting](voting.md) for
-the explicit promotions and their limits. These do not complete the general
-Classic phase adapter.
+nominations, v3 ordinary Safety, v4 voting through a confirmed first eviction
+and v5 Day 1 wrap-up through Day 2 entry. See [nominations](nominations.md),
+[Safety](safety.md), [voting](voting.md) and [day cycle](day-cycle.md) for the
+explicit promotions and their limits. These do not complete the general Classic
+phase adapter.
 
 ## Canonical document and transaction
 
@@ -55,7 +56,7 @@ It creates no listener, network route, deployed service or paid entitlement.
 | `GET /live/seasons/:id`                   | Verified Bearer token                                               | Owner-only explicit player view           |
 | `POST /live/seasons/:id/actions`          | Request ID, expected gameplay revision, supported action and target | Applied/replayed receipt and current view |
 | `POST /live/seasons/:id/close`            | Request ID and expected gameplay revision                           | Bounded closure receipt and current view  |
-| `POST /live/seasons/:id/advance`          | Request ID and expected gameplay revision                           | Supported v2/v3/v4 phase transition       |
+| `POST /live/seasons/:id/advance`          | Request ID and expected gameplay revision                           | Supported v2/v3/v4/v5 phase transition    |
 | `POST /live/seasons/:id/nominees`         | Request ID, expected gameplay revision, two nominee IDs             | v2 human LOH nomination commit            |
 | `POST /live/seasons/:id/safety/start`     | Request ID and expected gameplay revision                           | Explicit v2 to v3 promotion               |
 | `POST /live/seasons/:id/competition`      | Request ID, revision, challenge ID and permitted move               | Authoritative RPS progression             |
@@ -63,6 +64,7 @@ It creates no listener, network route, deployed service or paid entitlement.
 | `POST /live/seasons/:id/voting/start`     | Request ID and expected gameplay revision                           | Closed social_2 v3 to v4 promotion        |
 | `POST /live/seasons/:id/vote`             | Request ID, revision and target ID                                  | One eligible human ballot                 |
 | `POST /live/seasons/:id/eviction/confirm` | Request ID, revision and computed evictee ID                        | Confirm the pending first exit            |
+| `POST /live/seasons/:id/day-cycle/start`  | Request ID and expected gameplay revision                           | Confirmed v4 exit to v5 day-cycle profile |
 
 The public view excludes private relationships, beliefs, memories, seeds, traces,
 nomination weights and accounting. Historical receipts retain their original mode
@@ -116,6 +118,53 @@ and on entry to `social_2`; each previous closure remains replayable without
 changing the current window. Reads never migrate old seasons. See
 [Safety](safety.md) for the narrow profile, move validation and required decisions.
 
+## Explicit v5 day-cycle continuation
+
+`LiveSeasonService.beginDayCycle` and `POST /day-cycle/start` explicitly promote
+a v4 season whose first eviction is already confirmed. The input contains only
+`requestId` and `expectedRevision`; it cannot supply a day, seed, resources or
+game state. Earlier schemas are refused, and a pending eviction still requires
+its original confirmation. Reads never migrate a stored document. Existing v4
+`advance` continues to stop at the committed eviction result until promotion.
+
+Promotion writes `live-stored-season/5` with one storage revision and one
+gameplay revision. It preserves the day, phase, game RNG, canonical social state,
+resources, budget ledger, operation history and all existing windows. The v5
+`advance` operation then commits Day 1 wrap-up and Day 2 entry separately:
+
+| Receipt              | From day | From phase         | Day | Phase              |
+| -------------------- | -------- | ------------------ | --- | ------------------ |
+| `DAY_CYCLE_STARTED`  | 1        | `eviction_results` | 1   | `eviction_results` |
+| `DAY_CYCLE_ADVANCED` | 1        | `eviction_results` | 1   | `week_end`         |
+| `DAY_CYCLE_ADVANCED` | 1        | `week_end`         | 2   | `week_start`       |
+
+Each receipt also includes `requestId`, `seasonId` and its committed gameplay
+revision. Receipt validation checks the allowed day/phase tuple and primitive
+field types, then reconstructs the public fields. The adjacent `dayCycle` view
+reports the current day, completion state, leadership, active roster, visible
+Pulse chronicle and broadcasts. It excludes the private source checkpoint,
+action evidence, social state and game RNG.
+
+An eliminated human may still promote and finish Day 1. Their `week_end` is
+terminal for this profile; a fresh advance into Day 2 is refused. A surviving
+human stops at Day 2 `week_start`. This increment creates no next competition or
+new social window. The current window remains the original CLOSED Day 1
+`social_2` window, and its archived predecessors keep their original IDs and days.
+
+All operations continue to share the season-wide request-ID namespace. After
+owner verification and strict parsing, historical replay precedes current phase
+and revision checks. Old close receipts bind to their retained CLOSED window and
+original day rather than the current authority day. Replaying a Day 1 action,
+closure or phase command on Day 2 returns its original receipt and the current
+public view without another write, refill or phase transition.
+
+The budget ledger remains season-wide. A late settlement or uncertain-cost
+reconciliation on Day 2 advances only the storage clock; it does not change the
+gameplay revision or reopen a window. A repeated provider reservation remains a
+non-dispatching replay. Fresh provider and social work stay blocked because no
+supported window is open. Simulation fallback remains in effect across both
+day-boundary transitions.
+
 ## Reproducible evidence
 
 ```bash
@@ -150,6 +199,15 @@ are sent. It asserts:
   identical and competing eviction confirmations. The computed exit, survivor
   reward and private receipt commit once. Historical operations replay after a
   final restart even though the eliminated NPC is no longer active.
+- Both surviving owners then explicitly promote to v5. Identical and competing
+  requests race the two separate day-boundary commits. All writer connections
+  restart at Day 1 `week_end` and again at Day 2 `week_start`; the snapshots,
+  CLOSED Day 1 windows and season budget remain intact. Every earlier command
+  replays with its original receipt and the current Day 2 view.
+
+Focused v5 service tests also cover the eliminated-human Day 1 stopping point,
+late provider settlement on Day 2, strict HTTP input, ownership, global request-ID
+collisions and corrupted historical day/window/receipt metadata.
 
 All money in this harness is synthetic. No AI provider is called and no infrastructure
 or season cost is measured. The EUR 0.60 service target remains unproven.
@@ -158,9 +216,10 @@ or season cost is measured. The EUR 0.60 service target remains unproven.
 
 Initial nominations, ordinary Safety and the first house-vote eviction now have
 restricted canonical adapters, including a server-run RPS tournament and explicit
-scheduler ownership. The next phase adapter must implement day-end/Pulse effects
-and the next day; the current v4 runtime stays at the committed eviction result.
-Bounded model requests and
-the BG/EN quality/cost benchmark still need provider access and prompt filtering.
+scheduler ownership. The opt-in v5 profile adds Day 1 wrap-up, visible Pulse
+archival and canonical Day 2 entry; v4 retains its original eviction stopping
+point. Subsequent Day 2 phases and their social windows need a further canonical
+adapter. Bounded model requests and the BG/EN quality/cost benchmark still need
+provider access and prompt filtering.
 Full-season authority, reply entitlements, mobile chat, sold allowance, true local
 offline handoff and deployment remain open.

@@ -2,8 +2,9 @@ import type { GameState, Player } from '../../types'
 import type { SeasonArchive } from '../../store/seasonArchive'
 import type { BellaProgress } from '../../store/profilesSlice'
 import { getSeasonLaunchIntent } from '../../modes/seasonLaunchIntent'
+import { BELLA_ID } from './bellaIdentity'
+export { BELLA_ID } from './bellaIdentity'
 
-export const BELLA_ID = 'bella'
 export const BELLA_NAME = 'Bella'
 export const BELLA_AVATAR = 'assets/skins/Bella_avatar.webp'
 

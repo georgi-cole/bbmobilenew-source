@@ -508,7 +508,7 @@ export function maintainLiveClassicAlliances(
     week: number
     phase: Phase
     seed: number
-    lohId: string
+    lohId: string | null
     players: LiveClassicPlayerRead[]
     nomineeIds: string[]
     posWinnerId?: string | null
@@ -525,10 +525,15 @@ export function maintainLiveClassicAlliances(
     strategicPreferencesEnabled: true,
     at: { day: gameplay.week, phase: gameplay.phase },
     seed: gameplay.seed,
-    activeActorIds: gameplay.players.map((player) => player.id),
+    activeActorIds: gameplay.players
+      .filter((player) => player.status !== 'evicted' && player.status !== 'jury')
+      .map((player) => player.id),
     humanActorIds: [authority.humanActorId],
     powerHolderIds: [
-      ...new Set([gameplay.lohId, ...(gameplay.posWinnerId ? [gameplay.posWinnerId] : [])]),
+      ...new Set([
+        ...(gameplay.lohId ? [gameplay.lohId] : []),
+        ...(gameplay.posWinnerId ? [gameplay.posWinnerId] : []),
+      ]),
     ],
     atRiskActorIds: [...gameplay.nomineeIds],
     juryActorIds: [],

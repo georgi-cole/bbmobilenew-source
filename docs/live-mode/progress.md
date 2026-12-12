@@ -1,7 +1,7 @@
 # LIVE implementation progress
 
 Branch: `feature/live-mode`. Base: `d1acbc67f5b4877ed40bf7294492839846137da3`.
-Five isolated implementation increments are present; this is not a released LIVE mode.
+Six isolated implementation increments are present; this is not a released LIVE mode.
 
 ## Product steering incorporated
 
@@ -30,8 +30,12 @@ The server validates each human competition move and persists the actual result.
 Explicit v4 promotion consumes the closed `social_2` checkpoint, generates legal
 private AI ballots, waits for an eligible human vote and reveals the aggregate
 result. A separate confirmation commits the computed first exit and preserves the
-season for reads and receipt replay. This route stops at committed
-`eviction_results`, with seven contestants remaining.
+season for reads and receipt replay. V4 stops at committed `eviction_results`,
+with seven contestants remaining. Explicit v5 promotion now settles Day 1 and
+archives its Pulse, then begins Day 2 for a surviving human. Shared ambient
+relationships, moods, day resets and inactive-AI retention match Classic. The
+new stopping point is `week_start`, before the next LOH competition or social
+Energy allowance. Human first exits finish at `week_end` with their archived day.
 
 A disabled request adapter verifies tokens via Supabase getUser, restricts access
 to the owning allowlisted account and returns only explicit player views. Its tests
@@ -42,6 +46,7 @@ strict TypeScript project, and CI runs the LIVE tests and both standalone script
 
 See [architecture](architecture.md), [persistence](persistence.md),
 [nominations](nominations.md), [Safety](safety.md), [voting](voting.md),
+[day cycle](day-cycle.md),
 [acceptance](acceptance.md), and
 [product contract](product-contract.md).
 
@@ -72,8 +77,10 @@ checkpoints remain explicitly paused. The v4 increment adds ordinary Day 1 votin
 and the first confirmed exit, with strict human-ballot authority, private AI
 choices and durable replay. The supported eight-person roster produces five legal
 ballots, so ties cannot occur in this public route; shared tie decisions have
-separate seven-player regression coverage. Day-end settlement and Day 2 remain the
-next game boundary. Bounded provider access and model comparison remain a separate
+separate seven-player regression coverage. V5 adds the first day-end settlement,
+Pulse archive and Day 2 `week_start`, retaining all earlier receipts and the same
+season budget. The next gameplay boundary is Day 2 LOH and its first social window.
+Bounded provider access and model comparison remain a separate
 gate. Production season selection/chat UI follows
 those gates; this Day 1 slice is not a complete purchased season.
 
@@ -106,7 +113,7 @@ the newer no-weekend/allowance steering where it supersedes the v1.1 quota hypot
 | LIVE-018 | P1    | Предложения, обещания и съгласие                         | Not started                                 |
 | LIVE-019 | P1    | Дневни сцени, сезонна банка и социален баланс            | Not started                                 |
 | LIVE-020 | P1    | Първа самостоятелна инициатива и NPC разговор            | Not started                                 |
-| LIVE-021 | P1    | Прототипен цикъл обещание → номинация → реакция → глас   | Day 1 promise-to-vote prototype             |
+| LIVE-021 | P1    | Прототипен цикъл обещание → номинация → реакция → глас   | Day 1 cycle through Day 2 entry prototype   |
 | LIVE-022 | P1    | Преход към симулация при лимит или отказ                 | Prototype online continuation prepared      |
 | LIVE-023 | P1    | Решение след играемия прототип                           | Not started                                 |
 | LIVE-024 | A2    | Каноничен сървърен LIVE сезон                            | Not started                                 |
@@ -120,7 +127,7 @@ the newer no-weekend/allowance steering where it supersedes the v1.1 quota hypot
 | LIVE-032 | A2    | Слухове, лъжи и разкриване на тайни                      | Not started                                 |
 | LIVE-033 | A2    | Дълги отношения и убедителни промени в поведението       | Not started                                 |
 | LIVE-034 | A2    | Елиминация, връщане, жури и финал                        | First-exit prototype; remaining route open  |
-| LIVE-035 | A2    | Разбираеми последствия, обзор и Confessional             | Not started                                 |
+| LIVE-035 | A2    | Разбираеми последствия, обзор и Confessional             | First-day Pulse prototype; rest pending     |
 | LIVE-036 | A2    | Контекст и памет при дълъг сезон                         | Not started                                 |
 | LIVE-037 | A2    | Български и английски разговори                          | Not started                                 |
 | LIVE-038 | A2    | Alpha gate: цял сезон и всички важни състояния           | Not started                                 |

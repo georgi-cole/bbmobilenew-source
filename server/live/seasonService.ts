@@ -63,11 +63,20 @@ import {
   type LiveVotingState,
   type LiveVotingView,
 } from './votingAuthority'
+import {
+  advanceLiveDayCycle,
+  assertLiveDayCycleState,
+  beginLiveDayCycle,
+  getLiveDayCycleView,
+  type LiveDayCycleState,
+  type LiveDayCycleView,
+} from './dayCycleAuthority'
 
 export const LIVE_STORED_SEASON_SCHEMA = 'live-stored-season/1' as const
 export const LIVE_NOMINATION_SEASON_SCHEMA = 'live-stored-season/2' as const
 export const LIVE_SAFETY_SEASON_SCHEMA = 'live-stored-season/3' as const
 export const LIVE_VOTING_SEASON_SCHEMA = 'live-stored-season/4' as const
+export const LIVE_DAY_CYCLE_SEASON_SCHEMA = 'live-stored-season/5' as const
 
 /** Internal document. Storage and gameplay revisions deliberately have different clocks. */
 export interface LiveStoredSeasonV1 {
@@ -112,6 +121,17 @@ export interface LiveVotingReceipt {
   phase: LiveVotingState['phase']
 }
 
+export interface LiveDayCycleReceipt {
+  type: 'DAY_CYCLE_STARTED' | 'DAY_CYCLE_ADVANCED'
+  requestId: string
+  seasonId: string
+  revision: number
+  fromDay: number
+  day: number
+  fromPhase: LiveDayCycleState['phase']
+  phase: LiveDayCycleState['phase']
+}
+
 type LiveOperation =
   | 'social'
   | 'close'
@@ -123,8 +143,13 @@ type LiveOperation =
   | 'begin_voting'
   | 'vote'
   | 'confirm_eviction'
+  | 'begin_day_cycle'
 type LiveWindowReceipt = LiveSocialWindowReceipt | LiveSafetySocialWindowReceipt
-type LivePhaseReceipt = LiveNominationReceipt | LiveSafetyReceipt | LiveVotingReceipt
+type LivePhaseReceipt =
+  | LiveNominationReceipt
+  | LiveSafetyReceipt
+  | LiveVotingReceipt
+  | LiveDayCycleReceipt
 type LiveOperationReceipt = LiveSocialReceipt | LiveWindowReceipt | LivePhaseReceipt
 
 interface LiveOperationRecord {
@@ -157,7 +182,17 @@ export interface LiveVotingSeason extends Omit<LiveSafetySeason, 'schema' | 'gam
   gameplay: LiveVotingState
 }
 
-type LiveCanonicalSeason = LiveNominationSeason | LiveSafetySeason | LiveVotingSeason
+/** Day 1 wrap-up and Day 2 entry only; all supported social windows remain closed. */
+export interface LiveDayCycleSeason extends Omit<LiveVotingSeason, 'schema' | 'gameplay'> {
+  schema: typeof LIVE_DAY_CYCLE_SEASON_SCHEMA
+  gameplay: LiveDayCycleState
+}
+
+type LiveCanonicalSeason =
+  | LiveNominationSeason
+  | LiveSafetySeason
+  | LiveVotingSeason
+  | LiveDayCycleSeason
 export type LiveStoredSeason = LiveStoredSeasonV1 | LiveCanonicalSeason
 
 export interface LiveSeasonStore {
@@ -191,6 +226,7 @@ export interface LiveSeasonView {
   nominations?: LiveNominationView
   safety?: LiveSafetyView
   voting?: LiveVotingView
+  dayCycle?: LiveDayCycleView
 }
 
 export type LiveServiceRejection =
@@ -317,13 +353,30 @@ function publicReceipt<R extends LiveOperationReceipt>(
   if (operation === 'close') {
     const window = receipt as LiveWindowReceipt
     if (window.type !== 'SOCIAL_WINDOW_CLOSED' || typeof window.windowId !== 'string') fail()
+    const retained =
+      season.socialWindow.id === window.windowId
+        ? season.socialWindow
+        : 'closedWindows' in season && Object.hasOwn(season.closedWindows, window.windowId)
+          ? season.closedWindows[window.windowId]
+          : undefined
+    if (
+      !retained ||
+      retained.status !== 'CLOSED' ||
+      !retained.closure ||
+      !Number.isSafeInteger(retained.day) ||
+      retained.day < 1 ||
+      retained.day > season.authority.context.day ||
+      retained.id !== `${season.seasonId}:${retained.day}:${retained.phase}` ||
+      JSON.stringify(retained.closure.receipt) !== JSON.stringify(window)
+    )
+      fail()
     if ('handoff' in window) {
       if (
         !exactRecord(window, [...baseKeys, 'type', 'windowId', 'handoff']) ||
         !exactRecord(window.handoff, ['nextPhase', 'requiresGameAdapter']) ||
         window.handoff.nextPhase !== 'nominations' ||
         window.handoff.requiresGameAdapter !== true ||
-        window.windowId !== `${season.seasonId}:${season.authority.context.day}:social_1`
+        retained!.phase !== 'social_1'
       )
         fail()
       return {
@@ -336,9 +389,10 @@ function publicReceipt<R extends LiveOperationReceipt>(
     if (
       !exactRecord(window, [...baseKeys, 'type', 'windowId', 'phase']) ||
       (season.schema !== LIVE_SAFETY_SEASON_SCHEMA &&
-        season.schema !== LIVE_VOTING_SEASON_SCHEMA) ||
+        season.schema !== LIVE_VOTING_SEASON_SCHEMA &&
+        season.schema !== LIVE_DAY_CYCLE_SEASON_SCHEMA) ||
       !['nomination_results', 'pos_results', 'social_2'].includes(window.phase) ||
-      window.windowId !== `${season.seasonId}:${season.authority.context.day}:${window.phase}`
+      retained!.phase !== window.phase
     )
       fail()
     return {
@@ -349,6 +403,32 @@ function publicReceipt<R extends LiveOperationReceipt>(
     } as R
   }
   const phase = receipt as LivePhaseReceipt
+  if (phase.type === 'DAY_CYCLE_STARTED' || phase.type === 'DAY_CYCLE_ADVANCED') {
+    const cycle = phase as LiveDayCycleReceipt
+    const transition = `${cycle.fromDay}:${cycle.fromPhase}:${cycle.day}:${cycle.phase}`
+    if (
+      season.schema !== LIVE_DAY_CYCLE_SEASON_SCHEMA ||
+      !exactRecord(cycle, [...baseKeys, 'type', 'fromDay', 'day', 'fromPhase', 'phase']) ||
+      !Number.isSafeInteger(cycle.fromDay) ||
+      !Number.isSafeInteger(cycle.day) ||
+      cycle.day > season.authority.context.day ||
+      typeof cycle.fromPhase !== 'string' ||
+      typeof cycle.phase !== 'string' ||
+      (cycle.type === 'DAY_CYCLE_STARTED'
+        ? operation !== 'begin_day_cycle' || transition !== '1:eviction_results:1:eviction_results'
+        : operation !== 'advance' ||
+          !['1:eviction_results:1:week_end', '1:week_end:2:week_start'].includes(transition))
+    )
+      fail()
+    return {
+      ...common,
+      type: cycle.type,
+      fromDay: cycle.fromDay,
+      day: cycle.day,
+      fromPhase: cycle.fromPhase,
+      phase: cycle.phase,
+    } as R
+  }
   if (!exactRecord(phase, [...baseKeys, 'type', 'fromPhase', 'phase'])) fail()
   const transitions: Record<string, { operation: LiveOperation; pairs: readonly string[] }> = {
     NOMINATION_PHASE_ADVANCED: {
@@ -393,7 +473,8 @@ function publicReceipt<R extends LiveOperationReceipt>(
     (['VOTING_STARTED', 'VOTING_PHASE_ADVANCED', 'VOTE_COMMITTED', 'EVICTION_CONFIRMED'].includes(
       phase.type
     ) &&
-      season.schema !== LIVE_VOTING_SEASON_SCHEMA) ||
+      season.schema !== LIVE_VOTING_SEASON_SCHEMA &&
+      season.schema !== LIVE_DAY_CYCLE_SEASON_SCHEMA) ||
     ([
       'SAFETY_STARTED',
       'SAFETY_PHASE_ADVANCED',
@@ -401,7 +482,8 @@ function publicReceipt<R extends LiveOperationReceipt>(
       'SAFETY_DECISION_APPLIED',
     ].includes(phase.type) &&
       season.schema !== LIVE_SAFETY_SEASON_SCHEMA &&
-      season.schema !== LIVE_VOTING_SEASON_SCHEMA) ||
+      season.schema !== LIVE_VOTING_SEASON_SCHEMA &&
+      season.schema !== LIVE_DAY_CYCLE_SEASON_SCHEMA) ||
     transition.operation !== operation ||
     typeof phase.fromPhase !== 'string' ||
     typeof phase.phase !== 'string' ||
@@ -431,13 +513,16 @@ function assertOperationLedger(season: LiveCanonicalSeason): void {
         'begin_voting',
         'vote',
         'confirm_eviction',
+        'begin_day_cycle',
       ].includes(record.operation) ||
       typeof record.fingerprint !== 'string' ||
       record.fingerprint.length > 1024 ||
       (season.schema === LIVE_NOMINATION_SEASON_SCHEMA &&
         ['begin_safety', 'competition', 'safety_decision'].includes(record.operation)) ||
       (season.schema !== LIVE_VOTING_SEASON_SCHEMA &&
-        ['begin_voting', 'vote', 'confirm_eviction'].includes(record.operation))
+        season.schema !== LIVE_DAY_CYCLE_SEASON_SCHEMA &&
+        ['begin_voting', 'vote', 'confirm_eviction'].includes(record.operation)) ||
+      (season.schema !== LIVE_DAY_CYCLE_SEASON_SCHEMA && record.operation === 'begin_day_cycle')
     )
       fail()
     const receipt = publicReceipt(season, record.operation, record.receipt)
@@ -492,7 +577,9 @@ function assertOperationLedger(season: LiveCanonicalSeason): void {
     } else if (record.operation === 'confirm_eviction' && parts.length === 3) {
       input = { ...common, evicteeId: parts[2] }
     } else if (
-      ['close', 'advance', 'begin_safety', 'begin_voting'].includes(record.operation) &&
+      ['close', 'advance', 'begin_safety', 'begin_voting', 'begin_day_cycle'].includes(
+        record.operation
+      ) &&
       parts.length === 2
     ) {
       input = common
@@ -514,7 +601,8 @@ function assertStoredSeason(season: LiveStoredSeason): void {
     (season.schema !== LIVE_STORED_SEASON_SCHEMA &&
       season.schema !== LIVE_NOMINATION_SEASON_SCHEMA &&
       season.schema !== LIVE_SAFETY_SEASON_SCHEMA &&
-      season.schema !== LIVE_VOTING_SEASON_SCHEMA) ||
+      season.schema !== LIVE_VOTING_SEASON_SCHEMA &&
+      season.schema !== LIVE_DAY_CYCLE_SEASON_SCHEMA) ||
     authority.schema !== LIVE_AUTHORITY_SCHEMA ||
     authority.rulesRevision !== LIVE_SPIKE_RULES_REVISION ||
     authority.seasonId !== season.seasonId ||
@@ -529,18 +617,27 @@ function assertStoredSeason(season: LiveStoredSeason): void {
   ) {
     throw new Error('Unsupported or inconsistent LIVE stored season')
   }
-  if (season.schema === LIVE_SAFETY_SEASON_SCHEMA || season.schema === LIVE_VOTING_SEASON_SCHEMA) {
+  if (
+    season.schema === LIVE_SAFETY_SEASON_SCHEMA ||
+    season.schema === LIVE_VOTING_SEASON_SCHEMA ||
+    season.schema === LIVE_DAY_CYCLE_SEASON_SCHEMA
+  ) {
     if (season.schema === LIVE_SAFETY_SEASON_SCHEMA) {
       assertLiveSafetyState(season.gameplay, authority)
     } else {
-      assertLiveVotingState(season.gameplay, authority)
+      if (season.schema === LIVE_VOTING_SEASON_SCHEMA)
+        assertLiveVotingState(season.gameplay, authority)
+      else assertLiveDayCycleState(season.gameplay, authority)
       if (season.socialWindow.status !== 'CLOSED') {
-        throw new Error('LIVE voting must retain a closed social window')
+        throw new Error('LIVE voting and day cycle must retain a closed social window')
+      }
+      if (season.schema === LIVE_DAY_CYCLE_SEASON_SCHEMA && season.socialWindow.day !== 1) {
+        throw new Error('LIVE day cycle must retain its Day 1 window')
       }
     }
     assertLiveSafetySocialWindow(authority, season.socialWindow)
     const expectedWindowPhase =
-      season.schema === LIVE_VOTING_SEASON_SCHEMA || season.gameplay.phase === 'social_2'
+      season.schema !== LIVE_SAFETY_SEASON_SCHEMA || season.gameplay.phase === 'social_2'
         ? 'social_2'
         : ['pos_results', 'pos_ceremony', 'pos_ceremony_results'].includes(season.gameplay.phase)
           ? 'pos_results'
@@ -551,14 +648,17 @@ function assertStoredSeason(season: LiveStoredSeason): void {
       typeof season.closedWindows !== 'object' ||
       Array.isArray(season.closedWindows) ||
       Object.hasOwn(season.closedWindows, season.socialWindow.id) ||
-      !Object.hasOwn(season.closedWindows, `${season.seasonId}:${authority.context.day}:social_1`)
+      !Object.hasOwn(season.closedWindows, `${season.seasonId}:1:social_1`)
     ) {
       throw new Error('Inconsistent LIVE Safety window history')
     }
     for (const [id, window] of Object.entries(season.closedWindows)) {
       if (
         window.id !== id ||
-        window.day !== authority.context.day ||
+        !Number.isSafeInteger(window.day) ||
+        window.day < 1 ||
+        window.day > authority.context.day ||
+        (season.schema === LIVE_DAY_CYCLE_SEASON_SCHEMA && window.day !== 1) ||
         window.id !== `${season.seasonId}:${window.day}:${window.phase}` ||
         window.weekendsEnabled !== false ||
         window.status !== 'CLOSED' ||
@@ -677,6 +777,9 @@ function viewOf(season: LiveStoredSeason): LiveSeasonView {
       : {}),
     ...(season.schema === LIVE_VOTING_SEASON_SCHEMA
       ? { voting: getLiveVotingView(season.gameplay, authority) }
+      : {}),
+    ...(season.schema === LIVE_DAY_CYCLE_SEASON_SCHEMA
+      ? { dayCycle: getLiveDayCycleView(season.gameplay, authority) }
       : {}),
   }
 }
@@ -1128,7 +1231,10 @@ export class LiveSeasonService {
             },
           }
         }
-        if (season.schema === LIVE_VOTING_SEASON_SCHEMA) {
+        if (
+          season.schema === LIVE_VOTING_SEASON_SCHEMA ||
+          season.schema === LIVE_DAY_CYCLE_SEASON_SCHEMA
+        ) {
           return { next: season, value: { status: 'rejected', reason: 'closed_window' } }
         }
         const result = closeLiveSocialWindow(season.authority, season.socialWindow, access, input)
@@ -1225,6 +1331,14 @@ export class LiveSeasonService {
     return this.transitionGameplay(seasonId, access, input, 'confirm_eviction')
   }
 
+  beginDayCycle(
+    seasonId: string,
+    access: LiveVerifiedAccess,
+    input: unknown
+  ): LiveCommandResponse<LiveDayCycleReceipt> {
+    return this.transitionGameplay(seasonId, access, input, 'begin_day_cycle')
+  }
+
   private transitionGameplay(
     seasonId: string,
     access: LiveVerifiedAccess,
@@ -1247,6 +1361,12 @@ export class LiveSeasonService {
     seasonId: string,
     access: LiveVerifiedAccess,
     input: unknown,
+    operation: 'begin_day_cycle'
+  ): LiveCommandResponse<LiveDayCycleReceipt>
+  private transitionGameplay(
+    seasonId: string,
+    access: LiveVerifiedAccess,
+    input: unknown,
     operation: 'advance'
   ): LiveCommandResponse<LivePhaseReceipt>
   private transitionGameplay(
@@ -1262,6 +1382,7 @@ export class LiveSeasonService {
       | 'begin_voting'
       | 'vote'
       | 'confirm_eviction'
+      | 'begin_day_cycle'
   ): LiveCommandResponse<LivePhaseReceipt> {
     const denied = authorize(access)
     if (denied) return denied
@@ -1282,6 +1403,82 @@ export class LiveSeasonService {
         if (replay) return { next: season, value: replay }
         if (command.expectedRevision !== season.authority.revision) {
           return { next: season, value: { status: 'rejected', reason: 'stale_revision' } }
+        }
+        if (operation === 'begin_day_cycle') {
+          if (season.schema !== LIVE_VOTING_SEASON_SCHEMA) {
+            return {
+              next: season,
+              value: {
+                status: 'rejected',
+                reason:
+                  season.schema === LIVE_DAY_CYCLE_SEASON_SCHEMA
+                    ? 'closed_window'
+                    : 'unsupported_snapshot',
+              },
+            }
+          }
+          if (
+            season.gameplay.phase !== 'eviction_results' ||
+            season.socialWindow.status !== 'CLOSED'
+          ) {
+            return { next: season, value: { status: 'rejected', reason: 'closed_window' } }
+          }
+          const result = beginLiveDayCycle(season.gameplay, season.authority)
+          if (result.status === 'rejected') {
+            return { next: season, value: { status: 'rejected', reason: result.reason } }
+          }
+          const receipt: LiveDayCycleReceipt = {
+            type: 'DAY_CYCLE_STARTED',
+            requestId: command.requestId,
+            seasonId: season.seasonId,
+            revision: result.authority.revision,
+            fromDay: season.authority.context.day,
+            day: result.authority.context.day,
+            fromPhase: season.gameplay.phase,
+            phase: result.gameplay.phase,
+          }
+          const promoted: LiveDayCycleSeason = {
+            ...season,
+            schema: LIVE_DAY_CYCLE_SEASON_SCHEMA,
+            revision: season.revision + 1,
+            authority: result.authority,
+            gameplay: result.gameplay,
+          }
+          const next = recordOperation(promoted, operation, fingerprint, receipt)
+          assertStoredSeason(next)
+          return { next, value: { status: 'applied', receipt, view: viewOf(next) } }
+        }
+        if (season.schema === LIVE_DAY_CYCLE_SEASON_SCHEMA) {
+          if (operation !== 'advance') {
+            return { next: season, value: { status: 'rejected', reason: 'closed_window' } }
+          }
+          const result = advanceLiveDayCycle(season.gameplay, season.authority)
+          if (result.status === 'rejected') {
+            return { next: season, value: { status: 'rejected', reason: result.reason } }
+          }
+          const receipt: LiveDayCycleReceipt = {
+            type: 'DAY_CYCLE_ADVANCED',
+            requestId: command.requestId,
+            seasonId: season.seasonId,
+            revision: result.authority.revision,
+            fromDay: season.authority.context.day,
+            day: result.authority.context.day,
+            fromPhase: season.gameplay.phase,
+            phase: result.gameplay.phase,
+          }
+          const next = recordOperation(
+            {
+              ...season,
+              revision: season.revision + 1,
+              authority: result.authority,
+              gameplay: result.gameplay,
+            },
+            operation,
+            fingerprint,
+            receipt
+          )
+          assertStoredSeason(next)
+          return { next, value: { status: 'applied', receipt, view: viewOf(next) } }
         }
         if (operation === 'begin_voting') {
           if (season.schema !== LIVE_SAFETY_SEASON_SCHEMA) {

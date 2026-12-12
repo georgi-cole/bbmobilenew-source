@@ -64,7 +64,7 @@ function appliedAndStale(results) {
 function assertPrivateStateOmitted(response) {
   assert.doesNotMatch(
     JSON.stringify(response),
-    /"(?:authority|gameplay|operations|domain|simulation|budget|seed|lohNominationPlan|lohSafetyAdvice|openingEnergySpend|closedWindows|tournament|decisionReasons|nominationWeights|initialNomineeIds|pawnIds|targetScore|relationships|votes|voteResults|ballots|safetyCheckpoint|exitRecord)"\s*:/
+    /"(?:authority|gameplay|operations|domain|simulation|budget|seed|lohNominationPlan|lohSafetyAdvice|openingEnergySpend|closedWindows|tournament|decisionReasons|nominationWeights|initialNomineeIds|pawnIds|targetScore|relationships|votes|voteResults|ballots|safetyCheckpoint|votingCheckpoint|dayEndDomain|day1ActionEvidence|weekStartRelSnapshot|exitRecord)"\s*:/
   )
 }
 
@@ -80,6 +80,7 @@ async function racedSafetyOperation(scenario, type, payload = {}, distinct = fal
     begin_voting: 'beginVoting',
     vote: 'vote',
     confirm_eviction: 'confirmEviction',
+    begin_day_cycle: 'beginDayCycle',
   }
   const different = distinct || Array.isArray(payload)
   const expectedRevision = scenario.view.revision
@@ -235,6 +236,7 @@ process.on('message', (message) => {
       case 'begin_voting': result = service.beginVoting(seasonId, access, input); break
       case 'vote': result = service.vote(seasonId, access, input); break
       case 'confirm_eviction': result = service.confirmEviction(seasonId, access, input); break
+      case 'begin_day_cycle': result = service.beginDayCycle(seasonId, access, input); break
       case 'reserve': result = service.reserveProviderWork(seasonId, ownerAccountId, input); break
       default: throw new Error('Unsupported LIVE worker operation')
     }
@@ -946,9 +948,92 @@ process.send({ type: 'ready' })
     assert.deepEqual(activeStore.readForOwner(scenario.seasonId, ownerAccountId), scenario.snapshot)
   }
 
+  // Preserve all v4 assertions above, then advance both surviving owners through the actual day boundary.
+  const dayCycleScenarios = []
+  for (const [index, previous] of votingScenarios.entries()) {
+    const scenario = {
+      ...structuredClone(previous),
+      prefix: `day-cycle-${index}`,
+      sequence: 0,
+      view: votingService.read(previous.seasonId, access).view,
+    }
+    const before = activeStore.readForOwner(scenario.seasonId, ownerAccountId)
+    await racedSafetyOperation(scenario, 'begin_day_cycle')
+    const promoted = activeStore.readForOwner(scenario.seasonId, ownerAccountId)
+    assert.equal(promoted.schema, api.LIVE_DAY_CYCLE_SEASON_SCHEMA)
+    assert.equal(scenario.view.day, 1)
+    assert.equal(scenario.view.phase, 'eviction_results')
+    assert.deepEqual(promoted.authority, {
+      ...before.authority,
+      revision: before.authority.revision + 1,
+    })
+    assert.equal(promoted.gameplay.seed, before.gameplay.seed)
+    assert.deepEqual(promoted.socialWindow, before.socialWindow)
+    assert.deepEqual(promoted.closedWindows, before.closedWindows)
+    assert.deepEqual(promoted.budget, before.budget)
+    await racedSafetyOperation(scenario, 'advance', {}, index === 0)
+    assert.equal(scenario.view.day, 1)
+    assert.equal(scenario.view.phase, 'week_end')
+    assert.equal(scenario.view.dayCycle.completedDay, 1)
+    const ended = activeStore.readForOwner(scenario.seasonId, ownerAccountId)
+    votingService = await restartVotingHost()
+    assert.deepEqual(activeStore.readForOwner(scenario.seasonId, ownerAccountId), ended)
+    assert.deepEqual(votingService.read(scenario.seasonId, access).view, scenario.view)
+    await racedSafetyOperation(scenario, 'advance', {}, index === 1)
+    assert.equal(scenario.view.day, 2)
+    assert.equal(scenario.view.phase, 'week_start')
+    assert.equal(scenario.view.dayCycle.canAdvance, false)
+    assert.equal(scenario.view.dayCycle.complete, true)
+    assert.equal(scenario.view.activeActorIds.length, 7)
+    assert.equal(scenario.view.socialWindow.status, 'CLOSED')
+    assert.equal(
+      votingService.advance(scenario.seasonId, access, {
+        requestId: `${scenario.prefix}-past-entry`,
+        expectedRevision: scenario.view.revision,
+      }).reason,
+      'closed_window'
+    )
+    assert.equal(
+      votingService.reserveProviderWork(scenario.seasonId, ownerAccountId, {
+        requestId: `${scenario.prefix}-no-window`,
+        purpose: 'chat',
+        maxCostMicroEur: 1,
+      }).reason,
+      'closed_window'
+    )
+    scenario.snapshot = activeStore.readForOwner(scenario.seasonId, ownerAccountId)
+    assert.equal(scenario.snapshot.socialWindow.day, 1)
+    assert.deepEqual(scenario.snapshot.socialWindow, before.socialWindow)
+    assert.deepEqual(scenario.snapshot.closedWindows, before.closedWindows)
+    assert.deepEqual(scenario.snapshot.budget, before.budget)
+    dayCycleScenarios.push(scenario)
+  }
+  votingService = await restartVotingHost()
+  for (const scenario of dayCycleScenarios) {
+    assert.deepEqual(activeStore.readForOwner(scenario.seasonId, ownerAccountId), scenario.snapshot)
+    const read = votingService.read(scenario.seasonId, access)
+    assert.equal(read.status, 'ok')
+    assert.deepEqual(read.view, scenario.view)
+    assertPrivateStateOmitted(read)
+    for (const { operation, input, receipt } of scenario.history) {
+      const replay = votingService[operation](scenario.seasonId, access, input)
+      assert.equal(replay.status, 'replayed')
+      assert.deepEqual(replay.receipt, receipt)
+      assert.deepEqual(replay.view, read.view)
+      assertPrivateStateOmitted(replay)
+    }
+    for (const { operation, input } of scenario.staleCommands) {
+      assert.equal(
+        votingService[operation](scenario.seasonId, access, input).reason,
+        'stale_revision'
+      )
+    }
+    assert.deepEqual(activeStore.readForOwner(scenario.seasonId, ownerAccountId), scenario.snapshot)
+  }
+
   const report = {
     scope:
-      'isolated SQLite process/restart experiment; v1 social window, v2 nominations, v3 Safety and v4 first eviction; no provider calls or full gameplay loop',
+      'isolated SQLite process/restart experiment; v1 social window, v2 nominations, v3 Safety, v4 eviction and v5 day-end/Day 2 entry; no provider calls or full gameplay loop',
     runtime: process.version,
     independentProcesses: 2,
     repeatedAction: 'one applied, one replayed; one shared receipt',
@@ -1025,6 +1110,27 @@ process.send({ type: 'ready' })
         evictedId: scenario.view.voting.evictedId,
         complete: scenario.view.voting.complete,
         activePlayers: scenario.view.activeActorIds.length,
+        gameplayRevision: scenario.view.revision,
+        replayedCommands: scenario.history.length,
+      })),
+    },
+    canonicalDayCycle: {
+      scope:
+        'committed Day 1 eviction to Day 1 week_end and Day 2 week_start; no next competition or new social window',
+      promotion:
+        'two processes apply one v4-to-v5 upgrade without changing game RNG, resources or season budget',
+      advancement:
+        'separate canonical day-end/start commits; identical retries replay and distinct same-revision attempts become stale',
+      restart:
+        'all connections restart at day end and again on Day 2; every historical Day 1 receipt remains replayable with the current public view',
+      windows:
+        'original Day 1 closed window and archived receipts remain unchanged; no provider admission without a new supported window',
+      scenarios: dayCycleScenarios.map((scenario) => ({
+        role: scenario.prefix,
+        day: scenario.view.day,
+        phase: scenario.view.phase,
+        completedDay: scenario.view.dayCycle.completedDay,
+        complete: scenario.view.dayCycle.complete,
         gameplayRevision: scenario.view.revision,
         replayedCommands: scenario.history.length,
       })),

@@ -7,7 +7,7 @@ import {
 
 const MAX_BODY_BYTES = 16_384
 const route =
-  /^\/live\/seasons\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,95})(?:\/(actions|close|advance|nominees|safety\/start|competition|safety\/decision|voting\/start|vote|eviction\/confirm))?$/
+  /^\/live\/seasons\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,95})(?:\/(actions|close|advance|nominees|safety\/start|competition|safety\/decision|voting\/start|vote|eviction\/confirm|day-cycle\/start))?$/
 
 function jsonResponse(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -148,6 +148,9 @@ export function createLiveHttpHandler(options: {
           break
         case 'eviction/confirm':
           result = options.service.confirmEviction(seasonId, auth.access, body.value)
+          break
+        case 'day-cycle/start':
+          result = options.service.beginDayCycle(seasonId, auth.access, body.value)
           break
         default:
           return jsonResponse({ error: 'not_found' }, 404)
