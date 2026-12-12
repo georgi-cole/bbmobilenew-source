@@ -1,4 +1,4 @@
-import type { GameMode } from '../../modes/modeTypes'
+import type { GameMode } from '../../modes/modeLifecycle'
 import type { RealityAudienceMode, RealityContext, RealityGameMode } from './types'
 
 export interface RealityModeAdapter {

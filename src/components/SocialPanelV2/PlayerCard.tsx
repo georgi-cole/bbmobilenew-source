@@ -15,6 +15,8 @@ const BROMANCE_TAG = 'bromance'
 
 interface PlayerCardProps {
   player: Player
+  /** LIVE public views can omit relationship information entirely. */
+  showRelationshipRead?: boolean
   selected: boolean
   disabled: boolean
   /** Called when the card is activated. additive=true when Ctrl/Cmd is held; shiftKey=true when Shift is held. */
@@ -69,6 +71,7 @@ function formatStatus(status: Player['status']): string {
  */
 export default function PlayerCard({
   player,
+  showRelationshipRead = true,
   selected,
   disabled,
   onSelect,
@@ -86,7 +89,7 @@ export default function PlayerCard({
     'pc',
     selected ? 'pc--selected' : '',
     disabled ? 'pc--disabled' : '',
-    relationshipPulseDelta
+    showRelationshipRead && relationshipPulseDelta
       ? `pc--relationship-pulse pc--relationship-pulse-${relationshipPulseDelta > 0 ? 'up' : 'down'}`
       : '',
   ]
@@ -140,7 +143,7 @@ export default function PlayerCard({
         tabIndex={disabled ? -1 : 0}
         aria-pressed={selected}
         aria-disabled={disabled}
-        aria-expanded={selected}
+        aria-expanded={selected && showRelationshipRead}
         onClick={handleClick}
         onKeyDown={handleKeyDown}
       >
@@ -152,6 +155,7 @@ export default function PlayerCard({
             affinity={affinity}
             relationshipScale="signed"
             relationshipTags={relationshipTags}
+            showRelationshipOutline={showRelationshipRead}
           />
           <span className="pc__identity">
             <span className="pc__name">{player.name}</span>
@@ -170,15 +174,19 @@ export default function PlayerCard({
           </span>
         </div>
 
-        {relationshipPulseDelta !== undefined && relationshipPulseDelta !== 0 && (
-          <span className="pc__relationship-shift" aria-hidden="true">
-            <span>{relationshipPulseDelta > 0 ? 'Connection strengthened' : 'Tension rising'}</span>
-            <b>{relationshipPulseDelta > 0 ? '↑' : '↓'}</b>
-          </span>
-        )}
+        {showRelationshipRead &&
+          relationshipPulseDelta !== undefined &&
+          relationshipPulseDelta !== 0 && (
+            <span className="pc__relationship-shift" aria-hidden="true">
+              <span>
+                {relationshipPulseDelta > 0 ? 'Connection strengthened' : 'Tension rising'}
+              </span>
+              <b>{relationshipPulseDelta > 0 ? '↑' : '↓'}</b>
+            </span>
+          )}
 
         {/* ── Expanded detail panel (visible when selected, no repeated info) ── */}
-        {selected && (
+        {selected && showRelationshipRead && (
           <div className="pc__expanded" aria-label={`${player.name} relationship details`}>
             {rel && <span className={`pc__rel-label pc__rel-label--${rel.key}`}>{rel.label}</span>}
             <span

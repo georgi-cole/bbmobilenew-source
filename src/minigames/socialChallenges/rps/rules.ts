@@ -1,4 +1,4 @@
-import { challengeRng, shuffle } from '../shared'
+import { challengeRng, shuffle } from '../sharedCore'
 
 export const HANDS = ['rock', 'paper', 'scissors'] as const
 export const STARTING_BANKROLL = 100

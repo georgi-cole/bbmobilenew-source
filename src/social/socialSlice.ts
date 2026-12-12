@@ -1,10 +1,21 @@
-import { normalizeSocialParticipation, type SocialParticipationState } from './socialParticipation'
-import { isCurrentAlliance } from './reality/allianceIdentity'
 import {
-  getRealityBetrayalStatus,
-  getRealityFormerCommitmentTag,
-  hasRealityRomanticBond,
-} from './reality/relationshipFacts'
+  applyWeekSeedBatchToSocialState,
+  applyWeekSeedLegacyRelationshipUpdate,
+  applyWeekSeedAmbientMood,
+  applyWeekSeedAmbientRelationship,
+  type WeekSeedBatch,
+  type WeekSeedRelationshipUpdate,
+  type WeekSeedAmbientRelationshipUpdate,
+  type WeekSeedMoodUpdate,
+} from './weekSocialSeedCore'
+export type { WeekSeedBatch, WeekSeedOperation } from './weekSocialSeedCore'
+import {
+  projectRealityEdgeIntoLegacy,
+  projectRealityPairsIntoLegacy,
+  projectRealityRelationshipsIntoLegacy,
+} from './reality/legacyRelationshipProjection'
+export { projectRealityRelationshipsIntoLegacy } from './reality/legacyRelationshipProjection'
+import { normalizeSocialParticipation, type SocialParticipationState } from './socialParticipation'
 import { createSlice } from '@reduxjs/toolkit'
 import { original, produce } from 'immer'
 import type { PayloadAction } from '@reduxjs/toolkit'
@@ -35,11 +46,6 @@ import {
   hasSocialMemoryDelta,
   type SocialMemoryDelta,
 } from './socialMemory'
-import {
-  ALLIANCE_TAG,
-  enforceRelationshipTagAffinity,
-  tagsAfterAllianceDecay,
-} from './socialAlliance'
 import {
   applyDramaActionEffect as reduceDramaActionEffect,
   applyDramaIncomingResponseEffect as reduceDramaIncomingResponseEffect,
@@ -81,14 +87,12 @@ import { pruneEvictedAiPrivateState as pruneEvictedAiPrivateRealityState } from 
 import { applyProvocateurResponse, recordProvocateurSceneDelivered } from './seasonProvocateurs'
 import {
   addRealityFact,
-  applyLegacyRelationshipUpdateToReality,
   applyRealityRelationshipChange,
   finalizeRealityVote,
   ensureRealityActors,
   learnRealityFact,
   normalizeRealityDomainState,
   retainResolvedRealityInteractionHistory,
-  projectRealityAffinity,
   recordRealityAllianceBetrayal as applyRealityAllianceBetrayal,
   renameRealityAlliance as applyRealityAllianceRename,
   recordRealityCeremonyOutcome,
@@ -110,31 +114,6 @@ function clampBank(
   )
 }
 
-const REALITY_PROJECTED_TAGS = new Set([
-  'alliance',
-  'broken_alliance',
-  'former_group',
-  'ended_pact',
-  'romance',
-  'bromance',
-  'rivalry',
-  'betrayal',
-  'betrayed_them',
-  'repaired_betrayal',
-  'safety_promise',
-  'protection',
-  'target',
-  'suspicious',
-  'unreliable',
-])
-const EXITED_ALLIANCE_EVENT_TYPES = new Set([
-  'ALLIANCE_MEMBER_LEFT',
-  'ALLIANCE_MEMBER_DEFECTED',
-  'ALLIANCE_MEMBER_EXPELLED',
-  'ALLIANCE_MEMBER_EVICTED',
-])
-
-type RelationshipPairSet = Map<string, Set<string>>
 type RealityActualVoteInput = {
   actorId: string
   targetId: string
@@ -146,36 +125,6 @@ type RealityActualVoteInput = {
   revealed?: boolean
   relationshipTagsByTarget?: Record<string, string[]>
   acceptedPromiseTargetIds?: string[]
-}
-
-type RealityProjectionIndex = {
-  formalAlliances: Map<string, Map<string, { current: boolean; ended: boolean }>>
-  exitedSharedAlliances: RelationshipPairSet
-  betrayals: RelationshipPairSet
-  betrayedOthers: RelationshipPairSet
-  strainedRelationships: RelationshipPairSet
-  safetyPromises: RelationshipPairSet
-  allianceTargets: RelationshipPairSet
-  nemeses: RelationshipPairSet
-}
-
-type ProjectedRelationshipPair = { sourceId: string; targetId: string }
-
-function addRelationshipPair(pairs: RelationshipPairSet, sourceId: string, targetId: string): void {
-  let targets = pairs.get(sourceId)
-  if (!targets) {
-    targets = new Set<string>()
-    pairs.set(sourceId, targets)
-  }
-  targets.add(targetId)
-}
-
-function hasRelationshipPair(
-  pairs: RelationshipPairSet,
-  sourceId: string,
-  targetId: string
-): boolean {
-  return pairs.get(sourceId)?.has(targetId) ?? false
 }
 
 function applyRealityActualVote(state: SocialState, vote: RealityActualVoteInput): void {
@@ -193,410 +142,6 @@ function applyRealityActualVote(state: SocialState, vote: RealityActualVoteInput
       acceptedPromiseTargetIds: vote.acceptedPromiseTargetIds,
     }
   )
-}
-
-function forEachProjectedPairInGroup(
-  actorIds: readonly string[],
-  projectedPairs: RelationshipPairSet,
-  visit: (sourceId: string, targetId: string) => void
-): void {
-  if (actorIds.length < 2) return
-  const participants = new Set(actorIds)
-  for (const sourceId of participants) {
-    const targets = projectedPairs.get(sourceId)
-    if (!targets) continue
-    for (const targetId of targets) {
-      if (sourceId !== targetId && participants.has(targetId)) visit(sourceId, targetId)
-    }
-  }
-}
-
-function createRealityProjectionIndex(
-  reality: RealityDomainState,
-  allianceRecords: RealityDomainState['alliances'][string][],
-  projectedPairs: RelationshipPairSet
-): RealityProjectionIndex {
-  const index: RealityProjectionIndex = {
-    formalAlliances: new Map(),
-    exitedSharedAlliances: new Map(),
-    betrayals: new Map(),
-    betrayedOthers: new Map(),
-    strainedRelationships: new Map(),
-    safetyPromises: new Map(),
-    allianceTargets: new Map(),
-    nemeses: new Map(),
-  }
-
-  for (const alliance of allianceRecords) {
-    const current = isCurrentAlliance(alliance)
-    const ended = alliance.status === 'FRACTURED' || alliance.status === 'DISSOLVED'
-    for (const sourceId of alliance.memberIds) {
-      for (const targetId of alliance.memberIds) {
-        if (sourceId === targetId || !hasRelationshipPair(projectedPairs, sourceId, targetId))
-          continue
-        let targets = index.formalAlliances.get(sourceId)
-        if (!targets) {
-          targets = new Map()
-          index.formalAlliances.set(sourceId, targets)
-        }
-        const pair = targets.get(targetId) ?? { current: false, ended: false }
-        pair.current ||= current
-        pair.ended ||= ended
-        targets.set(targetId, pair)
-      }
-    }
-  }
-
-  for (const alliance of allianceRecords) {
-    if (alliance.status !== 'ACTIVE' && alliance.status !== 'PROBATIONARY') continue
-    for (const sourceId of alliance.memberIds) {
-      for (const targetId of alliance.currentTargetIds) {
-        if (hasRelationshipPair(projectedPairs, sourceId, targetId))
-          addRelationshipPair(index.allianceTargets, sourceId, targetId)
-      }
-    }
-  }
-
-  for (const event of reality.events) {
-    if (EXITED_ALLIANCE_EVENT_TYPES.has(event.type)) {
-      forEachProjectedPairInGroup(event.participantIds, projectedPairs, (sourceId, targetId) => {
-        if (event.targetIds.includes(sourceId) || event.targetIds.includes(targetId))
-          addRelationshipPair(index.exitedSharedAlliances, sourceId, targetId)
-      })
-    }
-    if (
-      event.type === 'ALLIANCE_BETRAYAL' ||
-      event.actionId === 'betray' ||
-      event.tags.some((tag) => tag.toLowerCase() === 'betrayal')
-    ) {
-      if (event.actorId) {
-        for (const targetId of event.targetIds) {
-          if (hasRelationshipPair(projectedPairs, event.actorId, targetId))
-            addRelationshipPair(index.betrayedOthers, event.actorId, targetId)
-          if (hasRelationshipPair(projectedPairs, targetId, event.actorId))
-            addRelationshipPair(index.betrayals, targetId, event.actorId)
-        }
-      }
-    }
-  }
-
-  for (const grievance of Object.values(reality.grievances)) {
-    if (grievance.id.startsWith('grievance:alliance:')) {
-      addRelationshipPair(index.betrayals, grievance.holderId, grievance.againstId)
-      addRelationshipPair(index.betrayedOthers, grievance.againstId, grievance.holderId)
-    }
-    if (
-      grievance.status !== 'RESOLVED' &&
-      grievance.severity >= 65 &&
-      hasRelationshipPair(projectedPairs, grievance.holderId, grievance.againstId)
-    ) {
-      addRelationshipPair(index.strainedRelationships, grievance.holderId, grievance.againstId)
-    }
-  }
-  for (const promise of Object.values(reality.promises)) {
-    if (
-      promise.status !== 'ACTIVE' ||
-      (!promise.kind.toLowerCase().includes('protect') &&
-        !promise.kind.toLowerCase().includes('safety'))
-    ) {
-      continue
-    }
-    for (const targetId of promise.beneficiaryIds) {
-      if (hasRelationshipPair(projectedPairs, promise.promisorId, targetId))
-        addRelationshipPair(index.safetyPromises, promise.promisorId, targetId)
-    }
-  }
-  for (const nemesis of Object.values(reality.relationshipAutonomy.nemeses)) {
-    if (
-      nemesis.status === 'ACTIVE' &&
-      hasRelationshipPair(projectedPairs, nemesis.ownerId, nemesis.targetId)
-    ) {
-      addRelationshipPair(index.nemeses, nemesis.ownerId, nemesis.targetId)
-    }
-  }
-
-  return index
-}
-
-function projectRealityTags(
-  reality: RealityDomainState,
-  sourceId: string,
-  targetId: string,
-  existingTags: readonly string[],
-  projectionIndex?: RealityProjectionIndex
-): string[] {
-  const tags = existingTags.filter((tag) => !REALITY_PROJECTED_TAGS.has(tag))
-  const edge = reality.relationships[sourceId]?.[targetId]
-  const formalPair = projectionIndex?.formalAlliances.get(sourceId)?.get(targetId)
-  const formalPairAlliances = projectionIndex
-    ? undefined
-    : Object.values(reality.alliances).filter(
-        (alliance) => alliance.memberIds.includes(sourceId) && alliance.memberIds.includes(targetId)
-      )
-  const hasLiveFormalAlliance = projectionIndex
-    ? (formalPair?.current ?? false)
-    : (formalPairAlliances?.some((alliance) => isCurrentAlliance(alliance)) ?? false)
-  const exitedSharedAlliance = projectionIndex
-    ? hasRelationshipPair(projectionIndex.exitedSharedAlliances, sourceId, targetId)
-    : reality.events.some(
-        (event) =>
-          [
-            'ALLIANCE_MEMBER_LEFT',
-            'ALLIANCE_MEMBER_DEFECTED',
-            'ALLIANCE_MEMBER_EXPELLED',
-            'ALLIANCE_MEMBER_EVICTED',
-          ].includes(event.type) &&
-          event.participantIds.includes(sourceId) &&
-          event.participantIds.includes(targetId) &&
-          (event.targetIds.includes(sourceId) || event.targetIds.includes(targetId))
-      )
-  // Normal Mode pacts use the legacy tag. Preserve it only when the Reality
-  // domain has no formal history or departure event for this pair.
-  if (hasLiveFormalAlliance) {
-    tags.push('alliance')
-  }
-  if (
-    !hasLiveFormalAlliance &&
-    (exitedSharedAlliance ||
-      (projectionIndex
-        ? (formalPair?.ended ?? false)
-        : (formalPairAlliances?.some(
-            (alliance) => alliance.status === 'FRACTURED' || alliance.status === 'DISSOLVED'
-          ) ?? false)))
-  )
-    tags.push(getRealityFormerCommitmentTag(reality, sourceId, targetId) ?? 'ended_pact')
-  if (hasRealityRomanticBond(reality, sourceId, targetId)) {
-    tags.push('romance')
-  }
-  if (edge?.perceivedLabel === 'RIVAL' || edge?.perceivedLabel === 'ENEMY') tags.push('rivalry')
-  if ((edge?.suspicion ?? 0) >= 55) tags.push('suspicious')
-  if ((edge?.reliability ?? 0) <= -35) tags.push('unreliable')
-  // The index caches who harmed whom, not whether that harm is still unresolved.
-  // Repair can change during a batch even when the event history stays fixed.
-  const received =
-    !projectionIndex || hasRelationshipPair(projectionIndex.betrayals, sourceId, targetId)
-      ? getRealityBetrayalStatus(reality, sourceId, targetId)
-      : 'NONE'
-  const caused =
-    !projectionIndex || hasRelationshipPair(projectionIndex.betrayedOthers, sourceId, targetId)
-      ? getRealityBetrayalStatus(reality, targetId, sourceId)
-      : 'NONE'
-  if (received === 'UNRESOLVED') tags.push('betrayal')
-  if (caused === 'UNRESOLVED') tags.push('betrayed_them')
-  if (received === 'REPAIRED' || caused === 'REPAIRED') tags.push('repaired_betrayal')
-  if (
-    projectionIndex
-      ? hasRelationshipPair(projectionIndex.strainedRelationships, sourceId, targetId)
-      : Object.values(reality.grievances).some(
-          (grievance) =>
-            grievance.holderId === sourceId &&
-            grievance.againstId === targetId &&
-            grievance.status !== 'RESOLVED' &&
-            grievance.severity >= 65
-        )
-  ) {
-    tags.push('strained')
-  }
-  if (
-    projectionIndex
-      ? hasRelationshipPair(projectionIndex.safetyPromises, sourceId, targetId)
-      : Object.values(reality.promises).some(
-          (promise) =>
-            promise.status === 'ACTIVE' &&
-            promise.promisorId === sourceId &&
-            promise.beneficiaryIds.includes(targetId) &&
-            (promise.kind.toLowerCase().includes('protect') ||
-              promise.kind.toLowerCase().includes('safety'))
-        )
-  ) {
-    tags.push('safety_promise', 'protection')
-  }
-  if (
-    projectionIndex
-      ? hasRelationshipPair(projectionIndex.allianceTargets, sourceId, targetId)
-      : Object.values(reality.alliances).some(
-          (alliance) =>
-            (alliance.status === 'ACTIVE' || alliance.status === 'PROBATIONARY') &&
-            alliance.memberIds.includes(sourceId) &&
-            alliance.currentTargetIds.includes(targetId)
-        )
-  ) {
-    tags.push('target')
-  }
-  if (
-    projectionIndex
-      ? hasRelationshipPair(projectionIndex.nemeses, sourceId, targetId)
-      : Object.values(reality.relationshipAutonomy.nemeses).some(
-          (nemesis) =>
-            nemesis.status === 'ACTIVE' &&
-            nemesis.ownerId === sourceId &&
-            nemesis.targetId === targetId
-        )
-  ) {
-    tags.push('target', 'rivalry')
-  }
-  return [...new Set(tags)].filter(
-    (tag) => hasLiveFormalAlliance || !['primary_alliance', 'ride_or_die'].includes(tag)
-  )
-}
-
-function projectRealityEdgeIntoLegacy(
-  reality: RealityDomainState,
-  relationships: SocialState['relationships'],
-  sourceId: string,
-  targetId: string,
-  projectionIndex?: RealityProjectionIndex,
-  includeReciprocal = true
-): void {
-  const edge = reality.relationships[sourceId]?.[targetId]
-  if (sourceId === targetId) return
-  // Pair facts such as reconciliation and mutual romance can change when only
-  // one directed edge was touched. Keep the reverse compatibility read current.
-  if (!projectionIndex && includeReciprocal)
-    projectRealityEdgeIntoLegacy(reality, relationships, targetId, sourceId, undefined, false)
-  relationships[sourceId] ??= {}
-  const existing = relationships[sourceId][targetId]
-  const affinity = edge ? projectRealityAffinity(edge) : (existing?.affinity ?? 0)
-  const projectedTags = projectRealityTags(
-    reality,
-    sourceId,
-    targetId,
-    existing?.tags ?? [],
-    projectionIndex
-  )
-  const tagsUnchanged =
-    existing !== undefined &&
-    existing.tags.length === projectedTags.length &&
-    existing.tags.every((tag, index) => tag === projectedTags[index])
-  const romance = Object.values(reality.romances).find(
-    (entry) =>
-      ['ACTIVE', 'STRAINED'].includes(entry.status) &&
-      entry.participantIds.includes(sourceId) &&
-      entry.participantIds.includes(targetId)
-  )
-  const decisionRead = edge
-    ? {
-        trust: edge.trust,
-        loyalty: edge.loyalty,
-        resentment: edge.resentment,
-        suspicion: edge.suspicion,
-        fear: edge.fear,
-        ...(romance
-          ? {
-              romanticSincerity: romance.genuineIntent[sourceId] ?? 0,
-              romanticStrategy: romance.strategicIntent[sourceId] ?? 0,
-            }
-          : {}),
-      }
-    : undefined
-  const readUnchanged = decisionRead
-    ? existing?.reality !== undefined &&
-      Object.keys(existing.reality).length === Object.keys(decisionRead).length &&
-      Object.entries(decisionRead).every(
-        ([key, value]) => existing.reality?.[key as keyof typeof decisionRead] === value
-      )
-    : existing?.reality === undefined
-  if (existing && Object.is(existing.affinity, affinity) && tagsUnchanged && readUnchanged) return
-  relationships[sourceId][targetId] = {
-    affinity,
-    tags: existing && tagsUnchanged ? existing.tags : projectedTags,
-    ...(decisionRead ? { reality: readUnchanged ? existing?.reality : decisionRead } : {}),
-  }
-}
-
-export function projectRealityRelationshipsIntoLegacy(
-  reality: RealityDomainState,
-  relationships: SocialState['relationships']
-): void {
-  const allianceRecords = Object.values(reality.alliances)
-  const currentAlliances = allianceRecords.filter(isCurrentAlliance)
-  const projectedPairs: RelationshipPairSet = new Map()
-  const pairs: ProjectedRelationshipPair[] = []
-  const addProjectedPair = (sourceId: string, targetId: string) => {
-    if (sourceId === targetId) return
-    let targets = projectedPairs.get(sourceId)
-    if (!targets) {
-      targets = new Set<string>()
-      projectedPairs.set(sourceId, targets)
-    }
-    if (targets.has(targetId)) return
-    targets.add(targetId)
-    pairs.push({ sourceId, targetId })
-  }
-
-  // Membership projects independently of affinity and pre-existing relationship edges.
-  for (const alliance of currentAlliances) {
-    for (const sourceId of alliance.memberIds)
-      for (const targetId of alliance.memberIds) addProjectedPair(sourceId, targetId)
-  }
-  for (const [sourceId, targets] of Object.entries(reality.relationships)) {
-    relationships[sourceId] ??= {}
-    delete relationships[sourceId][sourceId]
-    for (const targetId of Object.keys(targets)) addProjectedPair(sourceId, targetId)
-  }
-
-  const projectionIndex = createRealityProjectionIndex(reality, allianceRecords, projectedPairs)
-  for (const { sourceId, targetId } of pairs) {
-    projectRealityEdgeIntoLegacy(reality, relationships, sourceId, targetId, projectionIndex)
-  }
-}
-
-/** Share the scans across a commit, and read its plain domain rather than an Immer proxy. */
-function projectRealityPairsIntoLegacy(
-  reality: RealityDomainState,
-  relationships: SocialState['relationships'],
-  pairs: readonly ProjectedRelationshipPair[]
-): void {
-  if (!pairs.length) return
-  const projectedPairs: RelationshipPairSet = new Map()
-  for (const { sourceId, targetId } of pairs) {
-    addRelationshipPair(projectedPairs, sourceId, targetId)
-    addRelationshipPair(projectedPairs, targetId, sourceId)
-  }
-  const index = createRealityProjectionIndex(
-    reality,
-    Object.values(reality.alliances),
-    projectedPairs
-  )
-  for (const [sourceId, targets] of projectedPairs) {
-    for (const targetId of targets) {
-      projectRealityEdgeIntoLegacy(reality, relationships, sourceId, targetId, index)
-    }
-  }
-}
-
-type WeekSeedRelationshipUpdate = {
-  source: string
-  target: string
-  delta: number
-  tags?: string[]
-  actionSource?: 'manual' | 'system'
-  realityMeaningful?: boolean
-}
-
-type WeekSeedAmbientRelationshipUpdate = {
-  sourceId: string
-  targetId: string
-  socialDelta: number
-  day: number
-  phase?: string
-}
-
-type WeekSeedMoodUpdate = {
-  actorId: string
-  valenceDelta: number
-  arousalDelta: number
-  stressDelta: number
-  socialEnergyDelta: number
-}
-
-export type WeekSeedOperation =
-  | { kind: 'relationship'; payload: WeekSeedRelationshipUpdate }
-  | { kind: 'ambientRelationship'; payload: WeekSeedAmbientRelationshipUpdate }
-
-export type WeekSeedBatch = {
-  operations: WeekSeedOperation[]
-  moods: WeekSeedMoodUpdate[]
 }
 
 function closeLinkedIncomingInteraction(
@@ -888,102 +433,17 @@ const socialSlice = createSlice({
       )
     },
     applyRealityAmbientMood(state, action: PayloadAction<WeekSeedMoodUpdate>) {
-      const { actorId, valenceDelta, arousalDelta, stressDelta, socialEnergyDelta } = action.payload
-      ensureRealityActors(state.reality as RealityDomainState, [actorId])
-      const contestant = state.reality.contestants[actorId]
-      const clamp = (value: number, minimum: number, maximum: number) =>
-        Math.max(minimum, Math.min(maximum, Number.isFinite(value) ? value : 0))
-      contestant.mood.valence = clamp(contestant.mood.valence + valenceDelta, -100, 100)
-      contestant.mood.arousal = clamp(contestant.mood.arousal + arousalDelta, -100, 100)
-      contestant.stress = clamp(contestant.stress + stressDelta, 0, 100)
-      contestant.socialEnergy = clamp(contestant.socialEnergy + socialEnergyDelta, -100, 100)
-      if (valenceDelta > 0) {
-        contestant.emotions.joy = clamp(contestant.emotions.joy + valenceDelta * 0.6, 0, 100)
-      } else if (valenceDelta < 0) {
-        contestant.emotions.anger = clamp(
-          contestant.emotions.anger + Math.abs(valenceDelta) * 0.35,
-          0,
-          100
-        )
-      }
+      applyWeekSeedAmbientMood(state, action.payload)
     },
     applyRealityAmbientRelationship(
       state,
       action: PayloadAction<WeekSeedAmbientRelationshipUpdate>
     ) {
-      const { sourceId, targetId, socialDelta, day, phase = 'week_start' } = action.payload
-      if (sourceId === targetId) return
-      ensureRealityActors(state.reality as RealityDomainState, [sourceId, targetId])
-      const magnitude = Math.min(3, Math.abs(socialDelta))
-      const cooling = socialDelta > 0
-      const edge = state.reality.relationships[sourceId]?.[targetId]
-      const familiarityDelta = (edge?.lastAmbientFamiliarityDay ?? -1) >= day ? 0 : 1
-      const hasUnresolvedGrievance =
-        (state.reality.relationships[sourceId]?.[targetId]?.unresolvedGrievanceIds.length ?? 0) > 0
-      applyRealityRelationshipChange(state.reality as RealityDomainState, {
-        sourceId,
-        targetId,
-        day,
-        phase,
-        eventId: `ambient:${day}:${phase}:${sourceId}:${targetId}`,
-        meaningful: false,
-        deltas: {
-          ...(socialDelta === 0
-            ? {}
-            : cooling
-              ? {
-                  warmth: magnitude,
-                  trust: magnitude * 0.6,
-                  resentment: hasUnresolvedGrievance ? 0 : -magnitude * 3,
-                  suspicion: hasUnresolvedGrievance ? 0 : -magnitude * 2.5,
-                  fear: hasUnresolvedGrievance ? 0 : -magnitude * 1.5,
-                  perceivedThreat: -magnitude,
-                }
-              : {
-                  warmth: -magnitude,
-                  trust: -magnitude * 0.7,
-                  resentment: magnitude * 6,
-                  suspicion: magnitude * 4,
-                  fear: magnitude * 2,
-                  perceivedThreat: magnitude * 2,
-                }),
-          familiarity: familiarityDelta,
-        },
-      })
-      const updatedEdge = state.reality.relationships[sourceId][targetId]
-      updatedEdge.lastAmbientFamiliarityDay = Math.max(
-        updatedEdge.lastAmbientFamiliarityDay ?? day,
-        day
-      )
-      projectRealityEdgeIntoLegacy(
-        state.reality as RealityDomainState,
-        state.relationships,
-        sourceId,
-        targetId
-      )
+      applyWeekSeedAmbientRelationship(state, action.payload)
     },
     /** Apply deterministic week-start relationship and mood changes in one store update. */
     applyWeekSeedBatch(state, action: PayloadAction<WeekSeedBatch>) {
-      for (const operation of action.payload.operations) {
-        if (operation.kind === 'relationship') {
-          socialSlice.caseReducers.updateRelationship(state, {
-            type: updateRelationship.type,
-            payload: operation.payload,
-          })
-        } else {
-          socialSlice.caseReducers.applyRealityAmbientRelationship(state, {
-            type: applyRealityAmbientRelationship.type,
-            payload: operation.payload,
-          })
-        }
-      }
-
-      for (const mood of action.payload.moods) {
-        socialSlice.caseReducers.applyRealityAmbientMood(state, {
-          type: applyRealityAmbientMood.type,
-          payload: mood,
-        })
-      }
+      applyWeekSeedBatchToSocialState(state, action.payload)
     },
     recordRealityFact(state, action: PayloadAction<RealityFact>) {
       addRealityFact(state.reality as RealityDomainState, action.payload)
@@ -1503,66 +963,8 @@ const socialSlice = createSlice({
       })
     },
     /** Update the affinity (and optionally tags) for a directed relationship. */
-    updateRelationship(
-      state,
-      action: PayloadAction<{
-        source: string
-        target: string
-        delta: number
-        tags?: string[]
-        /** Origin of the action that produced this relationship change. */
-        actionSource?: 'manual' | 'system'
-        /** Whether this projection represents a direct, meaningful interaction. */
-        realityMeaningful?: boolean
-        /**
-         * Compatibility-only writes can update the legacy relationship map
-         * without feeding the same consequence back into canonical Reality state.
-         */
-        skipRealityProjection?: boolean
-      }>
-    ) {
-      const { source, target, delta, tags, skipRealityProjection, realityMeaningful } =
-        action.payload
-      const safeDelta = Number.isFinite(delta) ? delta : 0
-      const preserveIncomingAlliance = tags?.includes(ALLIANCE_TAG) ?? false
-      if (!state.relationships[source]) {
-        state.relationships[source] = {}
-      }
-      const rel = state.relationships[source][target]
-      if (rel) {
-        rel.affinity = Math.max(-100, Math.min(100, rel.affinity + safeDelta))
-        if (tags) {
-          rel.tags = Array.from(new Set([...rel.tags, ...tags]))
-        }
-        rel.tags = tagsAfterAllianceDecay(rel.tags, rel.affinity, preserveIncomingAlliance)
-        if (safeDelta === 0 && tags && tags.length > 0) {
-          rel.affinity = enforceRelationshipTagAffinity(rel.affinity, rel.tags)
-        }
-      } else {
-        if (safeDelta === 0 && (!tags || tags.length === 0)) {
-          return
-        }
-        const relationshipTags = tags ?? []
-        state.relationships[source][target] = {
-          affinity:
-            safeDelta === 0
-              ? enforceRelationshipTagAffinity(safeDelta, relationshipTags)
-              : Math.max(-100, Math.min(100, safeDelta)),
-          tags: relationshipTags,
-        }
-      }
-      if (!skipRealityProjection) {
-        applyLegacyRelationshipUpdateToReality(
-          state.reality as RealityDomainState,
-          source,
-          target,
-          safeDelta,
-          tags,
-          0,
-          'legacy',
-          realityMeaningful
-        )
-      }
+    updateRelationship(state, action: PayloadAction<WeekSeedRelationshipUpdate>) {
+      applyWeekSeedLegacyRelationshipUpdate(state, action.payload)
     },
     /** Remove temporary relationship labels while preserving the history in affinity. */
     removeRelationshipTags(

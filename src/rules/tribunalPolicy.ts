@@ -1,4 +1,4 @@
-import type { Player } from '../types'
+import type { PlayerStatus } from '../types/playerStatus'
 
 export interface TribunalConfigLike {
   tribunalSize?: number
@@ -66,10 +66,12 @@ export function shouldJoinTribunal(
   return exitIndex >= preTribunalExitCount(startingCastSize, tribunalSize)
 }
 
-export function isTribunalEligiblePlayer(player: Player): boolean {
+export function isTribunalEligiblePlayer(player: { tribunalEligible?: boolean }): boolean {
   return player.tribunalEligible !== false
 }
 
-export function getTribunalMembers(players: readonly Player[]): Player[] {
+export function getTribunalMembers<P extends { status: PlayerStatus; tribunalEligible?: boolean }>(
+  players: readonly P[]
+): P[] {
   return players.filter((player) => player.status === 'jury' && isTribunalEligiblePlayer(player))
 }

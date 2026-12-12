@@ -100,7 +100,11 @@ import { recordSocialCeremony as recordCeremony } from './ceremonyRecorder'
 import { createIncomingInteraction } from './incomingInteractionFactory'
 import { getClassicEvictionTieBreakerId } from '../store/criticalGameRules'
 import { formatHistoricalIntel } from './intelligenceSystem'
-import { composePulseChronicle, getPulseChronicleIdentity } from './pulseChronicle'
+import {
+  composeCompletedPulseChronicleFromRead,
+  getPulseChronicleIdentity,
+  hasArchivedPulseEpisode,
+} from './pulseChronicle'
 import { getPulseChronicleTheme } from './pulseChronicleTheme'
 import { resolveWeatherDay } from '../weather/weatherEngine'
 import { getUnavailableRealityFactParticipantIds } from './intelligenceEligibility'
@@ -246,54 +250,23 @@ function archiveCompletedPulseEpisode(
   if (weekend?.debug) return
   const identity = getPulseChronicleIdentity(day, weekend)
   const episodes = state.game.pulseChronicles ?? []
-  const episodeKey = (entry: import('../types').PulseChronicle) =>
-    entry.episodeKey ?? `day:${entry.day}`
-  if (
-    episodes.some(
-      (entry) => entry.season === state.game.season && episodeKey(entry) === identity.key
-    )
-  )
-    return
+  if (hasArchivedPulseEpisode(episodes, state.game.season, identity.key)) return
   const human = state.game.players.find((player) => player.isUser)
   if (!human) return
-  const priorEpisodes = episodes.filter(
-    (entry) => entry.season === state.game.season && entry.day === day
-  )
-  const actionHistory = state.social.actionHistory ?? state.social.sessionLogs ?? []
-  const actionHistoryAfterTimestamp = priorEpisodes.reduce(
-    (latest, entry) => Math.max(latest, entry.capturedThroughTimestamp ?? 0),
-    0
-  )
-  const realityEventsAfterSequence = priorEpisodes.reduce(
-    (latest, entry) => Math.max(latest, entry.capturedThroughRealitySequence ?? -1),
-    -1
-  )
-  const chronicle = composePulseChronicle({
+  const chronicle = composeCompletedPulseChronicleFromRead({
     gameId: state.game.gameId,
     season: state.game.season,
     day,
     humanId: human.id,
     players: state.game.players.map((player) => ({ id: player.id, name: player.name ?? '' })),
     reality: state.social.reality,
-    actionHistory,
+    actionHistory: state.social.actionHistory ?? state.social.sessionLogs ?? [],
     weather: resolveWeatherDay(state.game.gameId, day).condition,
     theme: getPulseChronicleTheme(state.game, day),
-    complete: true,
-    episode: identity,
-    actionHistoryAfterTimestamp,
-    realityEventsAfterSequence,
+    episodes,
+    weekend,
   })
-  const capturedThroughTimestamp = actionHistory
-    .filter((entry) => entry.week === day && entry.timestamp > actionHistoryAfterTimestamp)
-    .reduce((latest, entry) => Math.max(latest, entry.timestamp), actionHistoryAfterTimestamp)
-  api.dispatch({
-    type: 'game/archivePulseChronicle',
-    payload: {
-      ...chronicle,
-      capturedThroughTimestamp,
-      capturedThroughRealitySequence: Math.max(-1, state.social.reality.nextSequence - 1),
-    },
-  })
+  if (chronicle) api.dispatch({ type: 'game/archivePulseChronicle', payload: chronicle })
 }
 
 function recordFinalThreeEviction(

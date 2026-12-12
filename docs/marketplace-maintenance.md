@@ -44,6 +44,45 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-12: Reviewed the shared Classic day reset, first-day participation,
+  Pulse archive, ambient social update and weather-generation extraction for the
+  disabled LIVE v5 prototype. The profile now reaches Day 2 `week_start` and stops
+  before the next LOH/social window; ordinary browser timing and existing offers
+  stay the same. No daily Energy or new paid allowance is granted at day start.
+  The season budget is retained. There is no new product, entitlement, purchase,
+  deployed access or store release, and actual service cost is still unmeasured.
+
+- 2026-12-12: Reviewed shared Classic ballot, tie-decision, tally and first-exit
+  helpers plus the restricted LIVE v4 voting prototype. Browser decision outputs
+  and rewards retain their existing rules. The disabled server path reaches a
+  confirmed Day 1 eviction; it introduces no paid access, product, entitlement,
+  deployment or store release. EUR 1.99 retail and EUR 0.60 service cost remain
+  planning targets; this increment makes no measured cost or full-season claim.
+
+- 2026-12-12: Reviewed the shared Safety decision/replacement, RPS result and
+  competition-season extraction plus the restricted LIVE v3 prototype. Browser
+  wrappers preserve existing gameplay and bundled rewards. The new server path
+  remains disabled and stops at the pre-vote social window; no selector, paid
+  entitlement, deployment, release or store offer is introduced. The EUR 1.99
+  planning target and unmeasured EUR 0.60 service target do not change the catalog.
+
+- 2026-12-12: Reviewed the shared Classic nomination-entry, scoring, LOH planning
+  and competition-perception extraction plus the restricted LIVE v2 nomination
+  prototype. Existing browser exports, equations, product access and offers are
+  preserved; parity fixtures cover the actual Classic nomination decisions and
+  ceremony consequences. LIVE remains disabled, with no paid selector, purchased
+  entitlement, deployment or store product. The EUR 1.99 planning target does not
+  change the Marketplace catalog or existing VIP/premium benefits.
+
+- 2026-12-12: Reviewed the isolated LIVE authority/persistence experiment and
+  extraction of shared relationship projection, nomination bias and state types.
+  The existing Social/Reality calculations and public module exports are
+  preserved. LIVE has no released selector, chat UI, paid entitlement or deployed
+  route; its request adapter defaults to disabled. The EUR 1.99 season price is a
+  planning target, not a catalog product introduced by this change. Existing
+  products, prices, VIP benefits, rewards and purchase access remain accurately
+  described by the current Marketplace catalog.
+
 - 2026-12-10: Reviewed the playable Classic welcome and Lia's personal pact.
   The premiere wheel uses scripted turns with Day 1 nomination and replacement
   protection for its winners. The event and Lia's pact are standard gameplay.

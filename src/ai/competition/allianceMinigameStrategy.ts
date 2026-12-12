@@ -1,5 +1,5 @@
 import type { RelationshipsMap } from '../../social/types'
-import type { StrategicAllianceSnapshot } from '../../types'
+import type { StrategicAllianceSnapshot } from '../strategicAllianceTypes'
 
 export interface StrategicAllianceDecisionRead {
   sharedProtection: number
