@@ -23,5 +23,6 @@
     "src/live/**/*.ts",
     "tests/live/**/*.ts",
     "vitest.live.config.ts"
-  ]
+  ],
+  "exclude": ["src/live/preview"]
 }

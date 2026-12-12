@@ -3,74 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#101619" />
+    <meta name="theme-color" content="#0d111a" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>The Big Eye · LIVE тест</title>
-    <link rel="stylesheet" href="/style.css" />
-    <script type="module" src="/app.js"></script>
+    <title>The Big Eye · LIVE</title>
   </head>
   <body>
-    <div class="ambient" aria-hidden="true"></div>
-    <header class="topbar">
-      <a class="brand" href="/" aria-label="The Big Eye, презареди теста">
-        <span class="brand-eye" aria-hidden="true"><i></i></span>
-        <span>THE BIG EYE<small>EVERY CHOICE HAS A WITNESS</small></span>
-      </a>
-      <div class="top-actions">
-        <span class="local-badge"><i></i> LIVE <span>· локален тест</span></span>
-        <button id="new-run-open" class="quiet compact" type="button">Нов тест</button>
-      </div>
-    </header>
-
-    <main id="app" aria-busy="true">
-      <section class="loading-card">
-        <div class="spinner"></div>
-        <h1>Влизаме в къщата…</h1>
-        <p>Зареждаме твоя локален сезон.</p>
-      </section>
-    </main>
-    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
-
-    <footer>
-      <span>Локален LIVE тест · разговори и игрови последствия</span>
-      <span>Сезонът се запазва, докато локалният сървър е достъпен.</span>
-    </footer>
-
-    <dialog id="new-run-dialog" aria-labelledby="new-run-title">
-      <form id="new-run-form">
-        <div class="dialog-head">
-          <span class="eyebrow">НАЧАЛОТО НА ДЕН 1</span
-          ><button class="icon-button" type="button" id="new-run-close" aria-label="Затвори">
-            ×
-          </button>
-        </div>
-        <h2 id="new-run-title">Избери началната си позиция.</h2>
-        <p>Всеки тест започва с осем участници и същите проверени правила.</p>
-        <label class="scenario-option"
-          ><input type="radio" name="scenario" value="ai-loh" checked /><span
-            ><strong>Лиа е LOH</strong
-            ><small>Пробвай социалните действия и виж кого номинира.</small></span
-          ></label
-        >
-        <label class="scenario-option"
-          ><input type="radio" name="scenario" value="human-loh" /><span
-            ><strong>Ти си LOH</strong
-            ><small>Избери номинациите и вземи решенията на лидера.</small></span
-          ></label
-        >
-        <label class="scenario-option"
-          ><input type="radio" name="scenario" value="human-out" /><span
-            ><strong>На блока</strong
-            ><small>Започваш като участник, който може да бъде номиниран и да отпадне.</small></span
-          ></label
-        >
-        <button type="submit" class="primary wide">
-          Започни нов тест <span aria-hidden="true">↗</span>
-        </button>
-        <p class="fine">
-          Ще се отвори нов локален сезон. Предишният няма да бъде продължен в този екран.
-        </p>
-      </form>
-    </dialog>
+    <div id="root"></div>
+    <script type="module" src="/src/live/preview/main.tsx"></script>
   </body>
 </html>

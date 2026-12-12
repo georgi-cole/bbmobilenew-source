@@ -1,0 +1,303 @@
+/* LIVE adds conversation content to the same Social sheet and roster. */
+.sp2-modal--live {
+  height: min(52rem, calc(94dvh - var(--sp2-top-clearance, 0px)));
+}
+
+.sp2-modal--live .sp2-live-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 7rem;
+  overflow: hidden;
+}
+
+.sp2-modal--live .sp2-hubmates {
+  flex: 0 0 auto;
+}
+
+.sp2-modal--live .sp2-hubmates .player-list {
+  max-height: none;
+}
+
+.sp2-live-quota {
+  margin-left: auto;
+  color: #d7c391;
+  font-size: 0.66rem;
+  white-space: nowrap;
+}
+
+.sp2-modal--live .sp2-live-focus {
+  flex: 0 0 auto;
+  min-height: 4.65rem;
+  padding: 0.45rem 0.65rem;
+}
+
+.sp2-live-focus .sp2-focus__portrait .pa--lg {
+  width: 3.3rem;
+  height: 3.3rem;
+}
+
+.sp2-live-focus .sp2-focus__copy p {
+  margin: 0.15rem 0 0;
+  font-size: 0.72rem;
+}
+
+.sp2-live-transcript {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 4rem;
+  padding: 0.55rem 0.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #67536d transparent;
+}
+
+.sp2-live-transcript:focus-visible {
+  outline: 1px solid #d5bc83;
+  outline-offset: -1px;
+  border-radius: 0.65rem;
+}
+
+.sp2-live-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  padding: 0.65rem;
+  color: #c9bcd6;
+  text-align: center;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.sp2-live-empty p {
+  margin: 0;
+}
+
+.sp2-live-empty small {
+  color: #a89bb8;
+  font-size: 0.7rem;
+}
+
+.sp2-live-empty__mark {
+  color: #d7c391;
+  font-size: 1.4rem;
+}
+
+.sp2-live-message {
+  width: fit-content;
+  max-width: 90%;
+  margin: 0 0 0.7rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid rgba(218, 196, 159, 0.15);
+  border-radius: 0.85rem 0.85rem 0.85rem 0.2rem;
+  background: linear-gradient(145deg, rgba(42, 28, 53, 0.85), rgba(23, 16, 29, 0.9));
+  color: #eee5f5;
+}
+
+.sp2-live-message--user {
+  margin-left: auto;
+  border-color: rgba(165, 133, 214, 0.28);
+  border-radius: 0.85rem 0.85rem 0.2rem 0.85rem;
+  background: rgba(92, 56, 125, 0.35);
+}
+
+.sp2-live-message > span {
+  color: #d7c391;
+  font-size: 0.63rem;
+  font-weight: 750;
+}
+
+.sp2-live-message--user > span {
+  color: #cfb8e4;
+}
+
+.sp2-live-message p {
+  margin: 0.2rem 0 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sp2-footer.sp2-live-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  max-height: 52%;
+  overflow-y: auto;
+  padding: 0.55rem 0.8rem max(0.65rem, env(safe-area-inset-bottom));
+}
+
+.sp2-live-disclosure,
+.sp2-live-notice,
+.sp2-live-error {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.sp2-live-disclosure {
+  color: #aa9eb9;
+}
+
+.sp2-live-notice {
+  color: #e6ca8d;
+}
+
+.sp2-live-error {
+  color: #ffb0ba;
+}
+
+.sp2-live-composer {
+  display: grid;
+  min-width: 0;
+  gap: 0.35rem;
+}
+
+.sp2-live-composer > label {
+  color: #d9cce6;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.sp2-live-composer textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 3.5rem;
+  max-height: 7rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid rgba(195, 164, 227, 0.32);
+  border-radius: 0.7rem;
+  background: rgba(13, 9, 19, 0.85);
+  color: #f4ecfa;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.sp2-live-composer textarea:focus-visible {
+  outline: 2px solid #d8be88;
+  outline-offset: 1px;
+}
+
+.sp2-live-composer textarea:disabled {
+  color: #8e829b;
+  opacity: 0.65;
+}
+
+.sp2-live-composer__controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.sp2-live-composer__controls > span {
+  margin-left: auto;
+  color: #a99bb8;
+  font-size: 0.64rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp2-live-composer__controls .sp2-execute {
+  min-height: 2.75rem;
+}
+
+.sp2-live-settings {
+  min-height: 2.75rem;
+  padding: 0.25rem 0;
+  border: 0;
+  background: transparent;
+  color: #cbb2e4;
+  font: inherit;
+  font-size: 0.72rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2rem;
+  cursor: pointer;
+}
+
+.sp2-live-actions {
+  border-top: 1px solid rgba(222, 190, 119, 0.13);
+  padding-top: 0.25rem;
+}
+
+.sp2-live-actions summary {
+  display: list-item;
+  min-height: 2.2rem;
+  align-content: center;
+  color: #cbb9da;
+  font-size: 0.72rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.sp2-live-actions p {
+  margin: 0.2rem 0 0.5rem;
+  color: #ac9cba;
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.sp2-live-actions > div,
+.sp2-live-retry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sp2-live-actions button,
+.sp2-live-retry button {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid rgba(207, 180, 132, 0.35);
+  border-radius: 0.65rem;
+  background: linear-gradient(145deg, rgba(42, 25, 57, 0.99), rgba(18, 11, 27, 0.99));
+  color: #e8d7f0;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sp2-live-retry > span {
+  color: #e6ca8d;
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.sp2-live-actions button:disabled,
+.sp2-live-retry button:disabled,
+.sp2-live-settings:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.sp2-live-settings:focus-visible,
+.sp2-live-actions button:focus-visible,
+.sp2-live-retry button:focus-visible,
+.sp2-live-actions summary:focus-visible {
+  outline: 2px solid #d8be88;
+  outline-offset: 2px;
+}
+
+@media (max-height: 650px) {
+  .sp2-modal--live .sp2-live-focus {
+    display: none;
+  }
+
+  .sp2-modal--live .sp2-live-body {
+    min-height: 3.5rem;
+  }
+
+  .sp2-modal--live .sp2-live-footer {
+    max-height: 65%;
+  }
+}

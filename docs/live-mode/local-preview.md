@@ -1,11 +1,19 @@
 # Local LIVE Day 1 chat and gameplay playtest
 
-This development harness exposes the completed LIVE prototype through a small
-interactive browser screen. It executes the existing `LiveSeasonService` and
-SQLite state transitions. It is not the production mobile UI or a deployed LIVE
-season. Its primary screen is a free-text conversation with a selected contestant.
-Real AI replies require an explicitly configured OpenAI API key; without one the
-screen explains the missing connection and does not invent a substitute reply.
+This local playtest now composes the actual game presentation: the shared TV
+cabinet, phase chips, HouseguestGrid, GameControlDock and Social panel shell. The
+standalone technical dashboard has been removed. Open Social or tap a contestant
+to reach the free-text conversation, then use Play to continue the implemented
+Day 1 sequence. The screen opens normally without an API key; configuration is
+inside the local Settings overlay. Real AI replies still require an explicitly
+configured OpenAI API key, and an unavailable connection never produces a fake
+reply.
+
+This remains a separate development entry connected to `LiveSeasonService` and
+SQLite. It does not mount the ordinary `App`, singleton game store or local
+gameplay controllers. Reusing the real presentation is not a production mobile
+LIVE release, a complete purchased season or a claim that every cinematic and
+minigame presentation is already integrated.
 
 ## Start
 
@@ -21,8 +29,10 @@ real game saves and production accounts. Keep the runner alive while testing.
 
 ## Connect the first real conversation
 
-Open **Свържи AI**, follow the official API key dashboard link, and paste a key
-into the password field in the local preview. The field clears immediately. The
+Open **More → Settings**, or **Настройки за AI** inside Social. Follow the official
+API key dashboard link and paste a key into the password field in Settings. There
+is no key field on the main game screen or inside the conversation. The field
+clears immediately. The
 key is sent only to this loopback server and remains in its process memory for
 the owning local browser session. It is not written to SQLite, a file, browser
 storage, logs or a response. An explicitly set `OPENAI_API_KEY` is also supported
@@ -80,11 +90,15 @@ No live provider call, response-quality evaluation, latency measurement or real
 usage-cost measurement has been performed in this environment without API access.
 Provider tests use a mocked HTTP transport and verify request/accounting behavior.
 
-## Existing gameplay below the chat
+## Existing gameplay through the game controls
 
-Start with **Лиа е LOH**. Day 1 begins at the first social window, after the LOH
-role has already been selected. Choose another contestant and try a compliment or
-protection action, then close the window and continue to nominations. Play the
+The default fixture starts with another contestant as LOH. Day 1 begins at the
+first social window, after the LOH role has already been selected. Open Social,
+choose another contestant and expand **Игрови действия** to try a compliment or
+protection action. These actions work independently of the AI connection. Close
+Social, press Play and confirm the end of the social window to continue to
+nominations. The actual game decision modals handle human nominations, Safety
+targets and ballots. Play the
 actual Rock–Paper–Scissors Safety competition using your own hand choices; advance
 the other rounds with the displayed controls. Continue through the Safety
 decision/replacement, second social window, eligible human vote, result reveal
@@ -95,8 +109,10 @@ The end-of-day controls archive Pulse and, if the human survives, reach Day 2
 competition and next social window are not enabled. If the human is eliminated,
 the prototype stops after the Day 1 wrap and archive.
 
-The other starting scenarios let you try the human LOH choices or a human who
-starts on the planned nomination path. These are fixed synthetic fixtures; the
+**More → Settings** also contains the new-run controls. The other starting
+scenarios let you try the human LOH choices or a human who starts on the planned
+nomination path; that fixture does not guarantee a human eviction. These are fixed
+synthetic fixtures; the
 game engine still resolves the actual competition, ballots and exit.
 
 Refreshing the page resumes the same browser session while the runner remains
@@ -107,32 +123,53 @@ refresh to its current state before choosing another action.
 
 ## Local boundary
 
-The screen labels the run as a local test. There is no store purchase or new Day 2
+Settings and the Home information sheet identify the local test. There is no store purchase or new Day 2
 chat allowance. Public player views drive the controls; private ballots, plans,
 canonical domain and reconstruction checkpoints are not sent to the browser.
 The fixture identity is local test identity, not a verified production account.
 Conversation history and the configured key are process-local and are lost when
 the temporary runner stops.
 
+An isolated presentation store projects only the public server envelope. Normal
+gameplay actions and thunks dispatched by shared components are inert; only an
+acknowledged envelope replacement changes the projection. No ordinary game
+reducers, persistence subscriber, authentication flow or automatic game advance
+are installed. LIVE hides inferred relationship/mood readings because the public
+DTO does not yet expose those values. The shared normal Social behavior remains
+unchanged.
+
 The preview routes use a separate session cookie, request token, bounded JSON
 bodies and loopback Host/Origin checks. They do not change the disabled production
-request adapter or its verified-account policy. The static server serves only the
-preview files and permitted public assets, never database or source paths.
+request adapter or its verified-account policy. The static server serves only
+emitted client files and permitted public media, never database or source paths.
+The isolated Vite build disables environment-file loading and environment-prefix
+injection, source maps and the normal Vite config. An import guard rejects runtime
+server/scripts/Node imports and the ordinary App/main/store. The normal production
+build entry is unchanged.
 
-## Verification recorded on 2026-12-12
+## Shared-game UI verification recorded on 2026-12-12
 
-- Dedicated Node LIVE suite: **421 tests in 26 files passed**, including 34 new
-  preview/session/provider/context cases.
+- Dedicated Node LIVE suite: **422 tests in 27 files passed**, including the
+  bidirectional browser/server public DTO contract.
+- Preview browser component/client suite: **37 tests in four files passed**.
+  Real game components mount without the ordinary singleton store or ambient
+  network requests. Checks cover portrait-selected chat, Settings-only key entry,
+  explicit Play confirmation, acknowledged resource updates, closed windows,
+  exact-body retries and stale same/old-season response guards.
+- Existing normal Social/PlayerCard regressions: **114 passed**. Existing TV
+  regressions after the shared cabinet extraction: **116 passed**.
 - Required `npm run check:pr` passed after the final code edit, including
   formatting, test hygiene, marketplace checks, zero-warning ESLint, TypeScript
-  and **563 core regressions in 48 files**.
-- Actual runner HTTP smoke passed in its own local process: HTML, script, style
-  and permitted portraits/background return 200; source paths are not served;
-  CSRF is required; malformed keys are rejected; an unconfigured chat returns the
-  explicit unavailable state. This smoke made **zero provider calls**.
-- Cloud Browser could not reach the workspace's isolated loopback listener
-  (`ERR_CONNECTION_REFUSED`). No browser visual verification is claimed. This
-  environment has no exposed development port, so the URL above must be opened
-  from a machine where the runner has actually been started.
+  and **563 core regressions in 48 files**. No dependencies changed.
+- Launcher tests: **12 passed**. The actual isolated React client build and
+  **30 same-process HTTP checks** passed for emitted HTML/JS/CSS, background
+  assets, actual dock/badge/portrait media, the public session, explicit
+  unconfigured chat, invalid-key rejection and Host/Origin/CSRF checks. Ordinary
+  source files, databases, metadata and the removed harness assets return 404.
+  This smoke made **zero provider calls**.
+- Cloud Browser cannot reach the workspace's isolated loopback listener
+  (`ERR_CONNECTION_REFUSED` in the earlier attempt). No browser visual verification
+  is claimed. The URL above must be opened from the machine where the runner has
+  actually been started.
 - Real AI access, Bulgarian/English reply quality, latency and measured provider
   spend remain unverified. No store build or production deployment was made.

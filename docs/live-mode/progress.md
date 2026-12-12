@@ -1,7 +1,7 @@
 # LIVE implementation progress
 
 Branch: `feature/live-mode`. Base: `d1acbc67f5b4877ed40bf7294492839846137da3`.
-Six gameplay/runtime increments and a separate local chat harness are present;
+Six gameplay/runtime increments and a local chat playtest using shared game UI are present;
 this is not a released LIVE mode.
 
 ## Product steering incorporated
@@ -16,21 +16,32 @@ this is not a released LIVE mode.
 
 ## What can be reproduced now
 
-An optional [local chat/playtest screen](local-preview.md) now places free-text
-NPC conversation above the implemented Day 1 commands. It includes a bounded
-OpenAI adapter and local memory-only key entry, but no real provider reply has
-been evaluated because API access is absent. Mock transport tests do not establish
-response quality, latency or actual season cost. Chat currently reads the NPC's
-character and permitted context; game actions still require the explicit buttons.
-The SQLite-backed fixture starts at `social_1` with a preselected LOH and stops at
-Day 2 `week_start` (or Day 1 wrap after a human exit). This is a separate development
-harness, not the production mobile LIVE selector.
+The [local chat/playtest screen](local-preview.md) now uses the real shared TV
+cabinet, phase chips, roster, control dock and Social panel shell. The standalone
+technical dashboard has been removed. Free-text chat opens from Social or a
+contestant portrait; API-key configuration lives only in local Settings. No key is
+required to enter or inspect the game UI. The normal Social controller keeps its
+existing behavior while both modes share presentation components.
+
+The isolated browser store contains only acknowledged public server state. It
+blocks ordinary game actions/thunks and does not start local game controllers,
+autosave, authentication, ads or an automatic advance. Keys are not stored in
+browser state/storage. Paid calls and game commands occur only after explicit
+user intent, with exact-body retries and stale-response guards.
+
+The bounded OpenAI adapter and local memory-only key entry are prepared, but no
+real provider reply has been evaluated because API access is absent. Mock
+transport tests do not establish response quality, latency or actual season cost.
+Chat reads the NPC's character and permitted context; game actions still require
+the explicit buttons. The SQLite-backed eight-player fixture starts at `social_1`
+with a preselected LOH and stops at Day 2 `week_start` (or Day 1 wrap after a human
+exit). This remains a separate development entry, not a production mobile LIVE
+selector or a full cinematic integration.
 
 The next product test is an actual free-text conversation after API activation.
-The harness is validated with mocked provider transport (421 LIVE tests total)
-and the required PR check (563 core regressions); paid behavior remains unmeasured.
 The workspace cannot expose its loopback listener to Cloud Browser, so the user
-must run the checked-out branch locally to use this preview URL.
+runs the checked-out branch locally. Component integration and same-process HTTP
+checks cover the UI/bridge; no browser visual verification is claimed.
 
 The existing shared Reality engine executes a real protection action with a
 commitment, resource debit/outcome effect and receipt in a plain backend process.
@@ -125,7 +136,7 @@ the newer no-weekend/allowance steering where it supersedes the v1.1 quota hypot
 | LIVE-013 | P1    | Един контролер за всяко NPC решение                      | Not started                                     |
 | LIVE-014 | P1    | Дневник, версии и повторяемо възстановяване на прототипа | Prototype persistence prepared                  |
 | LIVE-015 | P1    | Твърд AI лимит от 0,40 EUR и бюджетен дневник            | Durable core and bounded local provider         |
-| LIVE-016 | P1    | Мобилен свободен чат в Social                            | Local harness; Social integration pending       |
+| LIVE-016 | P1    | Мобилен свободен чат в Social                            | Shared game UI and Social prototype             |
 | LIVE-017 | P1    | Цял път на една разговорна реплика                       | Read-only local path; consequences pending      |
 | LIVE-018 | P1    | Предложения, обещания и съгласие                         | Not started                                     |
 | LIVE-019 | P1    | Дневни сцени, сезонна банка и социален баланс            | Not started                                     |

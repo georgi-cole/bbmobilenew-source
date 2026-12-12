@@ -20,6 +20,8 @@ import PlayerCard from './PlayerCard'
 
 interface PlayerListProps {
   players: Player[]
+  /** Hide relationship presentation when the caller has no authoritative read. */
+  showRelationshipRead?: boolean
   /** Human player's ID – used to derive affinity values from the relationships map. */
   humanPlayerId?: string
   /** Full social relationships map. Used to extract affinity toward the human. */
@@ -73,6 +75,7 @@ interface PlayerListProps {
  */
 export default function PlayerList({
   players,
+  showRelationshipRead = true,
   humanPlayerId,
   relationships,
   disabledIds = [],
@@ -251,6 +254,7 @@ export default function PlayerList({
           <div key={player.id}>
             <PlayerCard
               player={player}
+              showRelationshipRead={showRelationshipRead}
               selected={isSelected}
               disabled={disabled}
               onSelect={(id, additive, shiftKey) => {
