@@ -73,10 +73,39 @@ async function initialized(initial = session()) {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
 describe('local LIVE browser client', () => {
+  it('calls the default browser fetch without binding it to the client instance', async () => {
+    const receivers: unknown[] = []
+    // Native browser functions can reject a foreign receiver. Ordinary vi.fn
+    // responses and Node fetch do not exercise that boundary.
+    const browserFetch = vi.fn(function (
+      this: unknown,
+      _input: RequestInfo | URL,
+      _init?: RequestInit
+    ) {
+      receivers.push(this)
+      if (this !== undefined && this !== window && this !== globalThis)
+        throw new TypeError('Illegal invocation')
+      return Promise.resolve(response(session()))
+    })
+    vi.stubGlobal('fetch', browserFetch)
+    const client = new LivePreviewClient()
+
+    await expect(client.refresh()).resolves.toBeUndefined()
+    expect(receivers).not.toContain(client)
+    expect(browserFetch).toHaveBeenCalledTimes(1)
+    expect(browserFetch).toHaveBeenCalledWith(
+      '/preview/session',
+      expect.objectContaining({ method: 'GET', credentials: 'same-origin' })
+    )
+    expect(client.getSnapshot().session).toEqual(session())
+    expect(client.getSnapshot().error).toBeNull()
+  })
+
   it('initializes through GET only, without ambient commands, AI requests or profile writes', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response(session()))
     const saved = storage({ profile: 'PROFILE_SENTINEL' })

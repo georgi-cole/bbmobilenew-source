@@ -74,7 +74,9 @@ export class LivePreviewClient {
   private latestRefresh = 0
 
   constructor(options: { fetchImpl?: typeof fetch; storage?: PendingStorage } = {}) {
-    this.fetchImpl = options.fetchImpl ?? fetch
+    // Native browser fetch needs its global receiver. Storing it directly on
+    // this instance makes a method call fail before any request is sent.
+    this.fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args))
     this.storage = options.storage
     this.state = {
       session: null,
