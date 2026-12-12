@@ -5,8 +5,8 @@ cabinet, phase chips, HouseguestGrid, GameControlDock and Social panel shell. Th
 standalone technical dashboard has been removed. Open Social or tap a contestant
 to reach the free-text conversation, then use Play to continue the implemented
 Day 1 sequence. The screen opens normally without an API key; configuration is
-inside the local Settings overlay. Real AI replies still require an explicitly
-configured OpenAI API key, and an unavailable connection never produces a fake
+inside the local Settings overlay. Real AI replies require an explicitly
+configured Gemini or OpenAI API key, and an unavailable connection never produces a fake
 reply.
 
 This remains a separate development entry connected to `LiveSeasonService` and
@@ -29,23 +29,59 @@ real game saves and production accounts. Keep the runner alive while testing.
 
 ## Connect the first real conversation
 
-Open **More → Settings**, or **Настройки за AI** inside Social. Follow the official
-API key dashboard link and paste a key into the password field in Settings. There
+Open **More → Settings**, or **Настройки за AI** inside Social. Choose **Gemini**
+for the free-tier playtest, or **OpenAI** for the existing provider. Follow the
+selected provider's official API-key link and paste its key into the password field. There
 is no key field on the main game screen or inside the conversation. The field
-clears immediately. The
+clears immediately on submission and when changing the provider. The
 key is sent only to this loopback server and remains in its process memory for
 the owning local browser session. It is not written to SQLite, a file, browser
 storage, logs or a response. An explicitly set `OPENAI_API_KEY` is also supported
 for a developer-controlled local run. Merely configuring the key does not make an
 API call or verify billing; the first successful model response verifies access.
 
-API billing is separate from ChatGPT billing. Create and fund an API account if
-needed; this tool does not register accounts, purchase credit or enable automatic
-recharges. Official guidance:
+### Gemini free-tier setup
+
+1. Open [Google AI Studio API keys](https://aistudio.google.com/api-keys). Review
+   Google's onboarding terms and declarations yourself if this is your first use.
+2. Create or select a project showing **Free Tier**. Keep it separate from any
+   paid project. Leave **Set up billing**, prepaid credit and automatic recharge
+   unused for this test.
+3. If Google shows **Verification needed**, follow **Verify project → Verify
+   device** on your phone. Project verification has a free path; buying credit
+   is not required for it.
+4. Create/copy that project's Gemini key, select Gemini in local Settings, and
+   choose **Свържи AI**. Keep the key out of chat, Git, screenshots and logs.
+5. Open Social, select an NPC and send a message to verify the connection.
+
+The requested model is `gemini-3.1-flash-lite`. Google currently offers its text
+input/output on eligible free-tier projects, subject to project quota and
+availability. **The API key's project determines billing.** A key from a paid
+project can incur charges; choosing Gemini in the preview does not make that
+project free. The local adapter cannot verify the project's billing tier from
+the key or force a free-only request. It never enables billing, changes models,
+automatically retries, or switches to OpenAI when a quota is exhausted.
+
+Official Gemini setup references:
+
+- [API keys](https://aistudio.google.com/docs/api-key)
+- [Free and paid tiers](https://aistudio.google.com/docs/billing)
+- [Gemini 3.1 Flash-Lite pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite)
+- [Project verification](https://aistudio.google.com/docs/verification)
+- [Project rate limits](https://aistudio.google.com/docs/rate-limits)
+
+### Optional OpenAI setup
+
+The OpenAI option remains available. Its API billing is separate from ChatGPT
+billing, and eligible subscriptions may have an API-credit benefit that must be
+claimed. This preview does not register accounts, purchase credit or enable
+automatic recharges. Official guidance:
 
 - [API quickstart](https://developers.openai.com/api/docs/quickstart)
 - [Separate ChatGPT and API billing](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform)
 - [Prepaid API billing](https://help.openai.com/en/articles/8264644-setting-up-and-managing-prepaid-api-billing)
+
+### What to try
 
 Select Lia, Rae, Finn or another active NPC and write freely in Bulgarian or
 English. Try asking about their background, challenging their stated strategy,
@@ -63,24 +99,46 @@ long-season conversation memory remain later backlog work.
 
 ## Cost and retry boundary
 
-The provider is pinned to `gpt-5.4-mini-2026-03-17` through the OpenAI Responses
-API, with no tools, `store: false`, no reasoning effort and at most 320 output
-tokens. The published rates used here are USD 0.75 per million input tokens and
-USD 4.50 per million output tokens. See the
-[official model page](https://developers.openai.com/api/docs/models/gpt-5.4-mini).
+Both providers use fixed endpoints, no tools, a bounded prompt and at most 320
+output tokens. OpenAI uses `gpt-5.4-mini-2026-03-17` through the Responses API
+with `store: false` and no reasoning effort. Gemini uses
+`gemini-3.1-flash-lite:generateContent` with minimal thinking and no returned
+thought summaries. Gemini's token limit includes any thinking tokens, so a
+truncated or empty result is incomplete and is not automatically continued.
+
+The local estimate uses the selected provider's standard paid text rates even
+when Gemini runs on a free project. This is a conservative test-budget estimate,
+not an invoice or a claim that free-tier calls were charged.
+
+| Provider              | Input USD / million tokens | Output USD / million tokens |
+| --------------------- | -------------------------: | --------------------------: |
+| OpenAI GPT-5.4 mini   |                       0.75 |                        4.50 |
+| Gemini 3.1 Flash-Lite |                       0.25 |                        1.50 |
+
+Gemini output accounting includes candidate and thinking tokens. Cached input is
+counted at the full input rate conservatively. See the
+[OpenAI model page](https://developers.openai.com/api/docs/models/gpt-5.4-mini) and
+[Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite).
 The local estimate uses EUR 1.25 per USD as a conservative accounting assumption,
 not an exchange-rate quotation. It does not measure a purchased season's cost.
 
 Before each dispatch, the existing chat ledger reserves EUR 0.02. Reported usage
 settles that reservation; a timeout or unknown usage retains the full hold. A
 separate local ceiling of EUR 0.05 covers held and settled cost across all browser
-owners, API keys and newly created preview seasons in the current server process.
-New-season buttons and browser-cookie resets do not reset it. Up to six delivered
+owners, providers, API keys and newly created preview seasons in the current server process.
+Changing providers, new-season buttons and browser-cookie resets do not reset it. Up to six delivered
 Day 1 replies per season are allowed across all
 NPCs. The next request is refused if its reservation cannot fit; this can happen
 before the six-reply allowance is used. There is no automatic top-up or retry.
 
-These are local test controls, not an OpenAI account spending limit. Restarting
+Google documents received HTTP 4xx/5xx errors and blocked prompts without
+candidates as unbilled. Successfully parsed Gemini errors and recognized prompt
+blocks settle their reservation at zero while retaining the request receipt.
+An unknown transport outcome, malformed response or missing required usage retains its hold. A quota error is shown
+without an automatic retry or a paid fallback. A verification error directs the
+user to Google AI Studio's free project verification.
+
+These are local test controls, not a provider-account spending limit. Restarting
 the temporary server creates a new local test budget; use the API account's own
 settings for account-wide controls. Incomplete,
 failed or stale responses never appear as fabricated successful NPC replies.
@@ -173,3 +231,21 @@ build entry is unchanged.
   actually been started.
 - Real AI access, Bulgarian/English reply quality, latency and measured provider
   spend remain unverified. No store build or production deployment was made.
+
+## Gemini increment verification recorded on 2026-12-13
+
+- Provider bridge: **41 tests passed**, covering both providers, credential
+  containment, thinking-token accounting, known and unknown failures, quota
+  recovery, shared budget/reply limits and replay behavior. Transport is mocked.
+- Preview client and App: **23 tests passed**, including provider selection,
+  Gemini submission, cleared key drafts and quota handling without automatic
+  retry or paid-provider fallback.
+- Public session and browser/server DTO integration: **13 tests passed**.
+- The actual isolated client and backend builds plus **17 same-process HTTP
+  checks passed**. The built UI contains the Gemini selector; real configuration
+  routes preserve session state, support legacy OpenAI configuration, enforce
+  Origin/CSRF checks and keep credentials out of responses. No chat request was
+  dispatched: **zero real provider calls**.
+- Google account onboarding, any required free-project verification and the first
+  real NPC reply still need to be completed. These checks do not establish free
+  quota eligibility, reply quality, latency or actual provider cost.

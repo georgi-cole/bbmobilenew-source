@@ -399,43 +399,47 @@ describe('local LIVE browser client', () => {
     expect(fetcher.mock.calls[0][0]).toBe('/preview/session')
   })
 
-  it('configures a key only on explicit intent and never stores it, places it in state or sends chat', async () => {
-    const { client, fetcher, saved } = await initialized()
-    const result = deferred<Response>()
-    const configured = session()
-    configured.chat = { available: true, verified: false, messages: [] }
-    fetcher.mockReturnValueOnce(result.promise).mockResolvedValueOnce(response(configured))
-    const key = 'TEST_KEY_SENTINEL_NOT_A_REAL_CREDENTIAL'
-    const snapshots: string[] = []
-    client.subscribe(() => snapshots.push(JSON.stringify(client.getSnapshot())))
+  it.each(['openai', 'gemini'] as const)(
+    'configures %s only on explicit intent and never stores its key or sends chat',
+    async (provider) => {
+      const { client, fetcher, saved } = await initialized()
+      const result = deferred<Response>()
+      const configured = session()
+      configured.chat = { available: true, verified: false, provider, messages: [] }
+      fetcher.mockReturnValueOnce(result.promise).mockResolvedValueOnce(response(configured))
+      const key = 'TEST_KEY_SENTINEL_NOT_A_REAL_CREDENTIAL'
+      const snapshots: string[] = []
+      client.subscribe(() => snapshots.push(JSON.stringify(client.getSnapshot())))
 
-    const promise = client.configure(key)
-    expect(fetcher.mock.calls[1]).toEqual([
-      '/preview/chat/configure',
-      expect.objectContaining({
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Live-Preview-Token': 'csrf-local-session',
-        },
-        body: JSON.stringify({ apiKey: key }),
-      }),
-    ])
-    expect(client.getSnapshot()).toMatchObject({ busy: true, pending: null })
-    result.resolve(response({ status: 'configured' }))
-    await promise
+      const promise =
+        provider === 'openai' ? client.configure(key) : client.configure(key, provider)
+      expect(fetcher.mock.calls[1]).toEqual([
+        '/preview/chat/configure',
+        expect.objectContaining({
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Live-Preview-Token': 'csrf-local-session',
+          },
+          body: JSON.stringify({ provider, apiKey: key }),
+        }),
+      ])
+      expect(client.getSnapshot()).toMatchObject({ busy: true, pending: null })
+      result.resolve(response({ status: 'configured' }))
+      await promise
 
-    expect(snapshots.join('\n')).not.toContain(key)
-    expect(JSON.stringify([...saved.values.entries()])).not.toContain(key)
-    expect(saved.setItem).not.toHaveBeenCalled()
-    expect(client.getSnapshot().session?.chat).toEqual(configured.chat)
-    expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
-      '/preview/session',
-      '/preview/chat/configure',
-      '/preview/session',
-    ])
-  })
+      expect(snapshots.join('\n')).not.toContain(key)
+      expect(JSON.stringify([...saved.values.entries()])).not.toContain(key)
+      expect(saved.setItem).not.toHaveBeenCalled()
+      expect(client.getSnapshot().session?.chat).toEqual(configured.chat)
+      expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+        '/preview/session',
+        '/preview/chat/configure',
+        '/preview/session',
+      ])
+    }
+  )
 
   it('does not turn a confirmed command into an unknown or retriable intent when its refresh fails', async () => {
     const { client, fetcher } = await initialized()

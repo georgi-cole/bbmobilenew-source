@@ -1,4 +1,5 @@
 import type {
+  PreviewChatProvider,
   PreviewOperation,
   PreviewPendingRequest,
   PreviewResponse,
@@ -9,10 +10,20 @@ import type {
 const PENDING_KEY = 'big-eye-live-preview-pending-v1'
 const ERRORS: Record<string, string> = {
   provider_unconfigured: 'Свържи AI от настройките на локалния тест, за да започнеш разговор.',
-  invalid_api_key: 'Ключът не е приет. Провери го в своя OpenAI акаунт.',
-  provider_auth_error: 'OpenAI отхвърли ключа. Провери ключа и разрешенията му.',
+  invalid_api_key: 'Ключът не е приет. Провери избрания AI доставчик и неговия API ключ.',
+  provider_auth_error: 'AI доставчикът отхвърли ключа. Провери ключа и разрешенията му.',
   provider_billing_required: 'За този API акаунт е необходим наличен API кредит.',
   provider_rate_limited: 'Моделът временно ограничава заявките. Опитай отново по-късно.',
+  provider_quota_exhausted:
+    'Достигнат е лимитът за заявки на Gemini. Провери квотата в Google AI Studio и опитай по-късно. Няма автоматично преминаване към платен доставчик.',
+  provider_permission_denied:
+    'Ключът няма необходимия достъп. Провери разрешенията му и проекта при AI доставчика.',
+  provider_model_unavailable:
+    'Избраният модел не е достъпен за този проект. Провери достъпа при AI доставчика.',
+  provider_region_unavailable:
+    'Gemini не е достъпен от региона на тази заявка. Провери наличността за своя акаунт.',
+  provider_verification_required:
+    'Google изисква потвърждение на Free tier проекта. Отвори Google AI Studio и довърши проверката без да активираш платено таксуване.',
   provider_unavailable: 'AI услугата временно не е достъпна. Няма получен отговор.',
   provider_result_unknown:
     'Не е потвърден AI отговор. Разходът остава резервиран; няма автоматично повторно изпращане.',
@@ -252,12 +263,15 @@ export class LivePreviewClient {
     }
   }
 
-  async configure(apiKey: string): Promise<void> {
+  async configure(apiKey: string, provider: PreviewChatProvider = 'openai'): Promise<void> {
     this.ready()
     this.requestEpoch += 1
     this.update({ busy: true, error: null, notice: null })
     try {
-      const result = await this.request<PreviewResponse>('/preview/chat/configure', { apiKey })
+      const result = await this.request<PreviewResponse>('/preview/chat/configure', {
+        provider,
+        apiKey,
+      })
       if (result.status === 'rejected') {
         this.update({ error: previewErrorMessage(result.reason) })
         throw new Error(result.reason ?? 'invalid_api_key')

@@ -106,7 +106,7 @@ describe('LIVE preview in the actual game UI', () => {
     expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeInTheDocument()
     expect(screen.getByRole('toolbar', { name: 'Game actions' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Social' })).toBeEnabled()
-    expect(screen.queryByLabelText('OpenAI API ключ за локалния тест')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/API ключ за локалния тест/)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Social' }))
     const social = screen.getByRole('dialog', { name: 'LIVE Social' })
@@ -176,27 +176,51 @@ describe('LIVE preview in the actual game UI', () => {
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps key entry in Settings and configures only after explicit submission', async () => {
+  it('defaults unconfigured Settings to Gemini and keeps the key private until explicit submission', async () => {
     const { fetcher, initial, client } = await openApp()
     fireEvent.click(screen.getByRole('button', { name: 'Social' }))
     fireEvent.click(screen.getByRole('button', { name: 'Настройки за AI' }))
     expect(screen.queryByRole('dialog', { name: 'LIVE Social' })).not.toBeInTheDocument()
     const settings = screen.getByRole('dialog', { name: 'Settings · LIVE' })
-    const keyInput = within(settings).getByLabelText('OpenAI API ключ за локалния тест')
+    const keyInput = within(settings).getByLabelText('Gemini API ключ за локалния тест')
+    expect(within(settings).getByRole('combobox', { name: 'AI доставчик' })).toHaveValue('gemini')
+    expect(within(settings).getByRole('link', { name: /Google AI Studio/ })).toHaveAttribute(
+      'href',
+      'https://aistudio.google.com/api-keys'
+    )
+    expect(
+      within(settings).getByText(/За безплатен тест избери проект с Free tier/)
+    ).toBeInTheDocument()
+    expect(
+      within(settings).getByText(/Ключ от платен проект може да се таксува/)
+    ).toBeInTheDocument()
     expect(keyInput).toHaveAttribute('type', 'password')
     expect(keyInput).toHaveAttribute('autocomplete', 'off')
-    fireEvent.change(keyInput, { target: { value: 'sk-local-integration-placeholder' } })
+    expect(keyInput).toHaveAttribute('maxlength', '2048')
+    const key = 'AQ.local-integration-placeholder'
+    fireEvent.change(keyInput, { target: { value: key } })
     expect(fetcher).toHaveBeenCalledTimes(1)
 
     const configured = {
       ...initial,
-      chat: { ...initial.chat, available: true, reason: undefined, verified: false },
+      chat: {
+        ...initial.chat,
+        provider: 'gemini' as const,
+        available: true,
+        reason: undefined,
+        verified: false,
+      },
     }
     const pending = deferredResponse()
     fetcher.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(response(configured))
     fireEvent.click(within(settings).getByRole('button', { name: 'Свържи AI' }))
     expect(keyInput).toHaveValue('')
     expect(fetcher.mock.calls[1][0]).toBe('/preview/chat/configure')
+    expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toEqual({
+      provider: 'gemini',
+      apiKey: key,
+    })
+    expect(within(settings).getByRole('combobox', { name: 'AI доставчик' })).toBeDisabled()
     await act(async () =>
       pending.resolve(response({ status: 'configured', chat: configured.chat }))
     )
@@ -209,12 +233,97 @@ describe('LIVE preview in the actual game UI', () => {
     expect(
       within(settings).queryByText('Връзката е потвърдена с реален AI отговор.')
     ).not.toBeInTheDocument()
-    expect(JSON.stringify(client.getSnapshot())).not.toContain('sk-local-integration-placeholder')
+    expect(JSON.stringify(client.getSnapshot())).not.toContain(key)
+    expect(JSON.stringify(localStorage)).not.toContain(key)
     expect(sessionStorage.getItem('big-eye-live-preview-pending-v1')).toBeNull()
 
     fireEvent.click(within(settings).getByRole('button', { name: 'Назад към играта' }))
-    expect(screen.queryByLabelText('OpenAI API ключ за локалния тест')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/API ключ за локалния тест/)).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Game action zone' })).toBeInTheDocument()
+  })
+
+  it('clears a drafted key when switching provider and preserves configured OpenAI on reopening Settings', async () => {
+    const { fetcher, initial, client } = await openApp()
+    fireEvent.click(screen.getByRole('button', { name: 'Social' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Настройки за AI' }))
+    const settings = screen.getByRole('dialog', { name: 'Settings · LIVE' })
+    const selector = within(settings).getByRole('combobox', { name: 'AI доставчик' })
+    fireEvent.change(within(settings).getByLabelText('Gemini API ключ за локалния тест'), {
+      target: { value: 'AQ.never-send-to-another-provider' },
+    })
+    fireEvent.change(selector, { target: { value: 'openai' } })
+    const keyInput = within(settings).getByLabelText('OpenAI API ключ за локалния тест')
+    expect(keyInput).toHaveValue('')
+    expect(keyInput).toHaveAttribute('maxlength', '512')
+    expect(within(settings).getByRole('button', { name: 'Свържи AI' })).toBeDisabled()
+    expect(within(settings).getByRole('link', { name: /API ключове в OpenAI/ })).toHaveAttribute(
+      'href',
+      'https://platform.openai.com/api-keys'
+    )
+    expect(fetcher).toHaveBeenCalledTimes(1)
+
+    const configured = {
+      ...initial,
+      chat: { ...initial.chat, provider: 'openai' as const, available: true, reason: undefined },
+    }
+    fetcher
+      .mockResolvedValueOnce(response({ status: 'configured', chat: configured.chat }))
+      .mockResolvedValueOnce(response(configured))
+    fireEvent.change(keyInput, { target: { value: 'sk-local-openai-placeholder' } })
+    fireEvent.click(within(settings).getByRole('button', { name: 'Свържи AI' }))
+    await waitFor(() => expect(client.getSnapshot().busy).toBe(false))
+    expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toEqual({
+      provider: 'openai',
+      apiKey: 'sk-local-openai-placeholder',
+    })
+    expect(JSON.stringify(fetcher.mock.calls)).not.toContain('AQ.never-send-to-another-provider')
+    fireEvent.click(within(settings).getByRole('button', { name: 'Назад към играта' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Social' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Настройки за AI' }))
+    expect(screen.getByRole('combobox', { name: 'AI доставчик' })).toHaveValue('openai')
+    expect(screen.getByLabelText('OpenAI API ключ за локалния тест')).toHaveValue('')
+    expect(screen.getByText('Текуща връзка: OpenAI.')).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
+  it('shows Gemini quota exhaustion in the conversation without retrying or changing providers', async () => {
+    const initial = session()
+    initial.chat = {
+      ...initial.chat,
+      provider: 'gemini',
+      available: true,
+      reason: undefined,
+    }
+    const { fetcher, client } = await openApp(initial)
+    fireEvent.click(screen.getByRole('button', { name: 'Social' }))
+    const social = screen.getByRole('dialog', { name: 'LIVE Social' })
+    const input = within(social).getByRole('textbox', { name: 'Съобщение до Lia' })
+    fetcher.mockResolvedValueOnce(
+      response({
+        status: 'rejected',
+        reason: 'provider_quota_exhausted',
+        view: initial.view,
+        chat: { ...initial.chat, available: false, reason: 'provider_quota_exhausted' },
+      })
+    )
+    fireEvent.change(input, { target: { value: 'Как ще играем днес?' } })
+    fireEvent.click(within(social).getByRole('button', { name: 'Изпрати' }))
+    await waitFor(() => expect(client.getSnapshot().busy).toBe(false))
+    expect(within(social).getByRole('alert')).toHaveTextContent(
+      'Достигнат е лимитът за заявки на Gemini'
+    )
+    expect(within(social).getByRole('alert')).toHaveTextContent(
+      'Няма автоматично преминаване към платен доставчик'
+    )
+    expect(input).toBeDisabled()
+    expect(client.getSnapshot().session?.chat.provider).toBe('gemini')
+    expect(client.getSnapshot().pending).toBeNull()
+    await client.retry()
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/preview/session', '/preview/chat'])
+    expect(within(social).getByRole('log')).toHaveTextContent(
+      'Все още няма съобщения в този разговор.'
+    )
+    expect(client.getSnapshot().session?.chat.messages).toEqual([])
   })
 
   it('updates resources from the acknowledged backend action without local game execution', async () => {

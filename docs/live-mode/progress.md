@@ -29,8 +29,15 @@ autosave, authentication, ads or an automatic advance. Keys are not stored in
 browser state/storage. Paid calls and game commands occur only after explicit
 user intent, with exact-body retries and stale-response guards.
 
-The bounded OpenAI adapter and local memory-only key entry are prepared, but no
-real provider reply has been evaluated because API access is absent. Mock
+The bounded Gemini and OpenAI adapters and local memory-only key entry are prepared.
+Fresh unconfigured Settings offer Gemini for an eligible Free Tier project; the
+existing OpenAI option remains available. Provider switching preserves the shared
+process budget and reply allowance, and quota failures do not switch to a paid
+provider. The Gemini estimate conservatively includes candidate and thinking
+tokens at paid text rates, even if the user's Google project is free.
+
+No real provider reply has been evaluated because usable API access is still
+awaiting account setup. Mock
 transport tests do not establish response quality, latency or actual season cost.
 Chat reads the NPC's character and permitted context; game actions still require
 the explicit buttons. The SQLite-backed eight-player fixture starts at `social_1`

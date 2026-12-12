@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import PreviewSheet from './PreviewSheet'
-import type { PreviewScenario, PreviewSession } from './types'
+import type { PreviewChatProvider, PreviewScenario, PreviewSession } from './types'
 
 export default function LivePreviewSettings({
   session,
@@ -16,13 +16,17 @@ export default function LivePreviewSettings({
   error: string | null
   notice: string | null
   onClose: () => void
-  onConfigure: (apiKey: string) => Promise<void>
+  onConfigure: (apiKey: string, provider: PreviewChatProvider) => Promise<void>
   onNewSeason: (scenario: PreviewScenario) => Promise<void>
 }) {
   const [apiKey, setApiKey] = useState('')
   const [scenario, setScenario] = useState<PreviewScenario>(session.scenario)
   const [confirmNew, setConfirmNew] = useState(false)
   const { chat } = session
+  const [provider, setProvider] = useState<PreviewChatProvider>(
+    chat.reason === 'provider_unconfigured' ? 'gemini' : (chat.provider ?? 'openai')
+  )
+  const providerName = provider === 'gemini' ? 'Gemini' : 'OpenAI'
   const configured = !['provider_unconfigured', 'provider_auth_error'].includes(chat.reason ?? '')
   const amount = (micro: number) =>
     new Intl.NumberFormat('bg-BG', {
@@ -35,7 +39,7 @@ export default function LivePreviewSettings({
     if (busy || !apiKey.trim()) return
     const key = apiKey.trim()
     setApiKey('')
-    void onConfigure(key).catch(() => undefined)
+    void onConfigure(key, provider).catch(() => undefined)
   }
   return (
     <PreviewSheet title="Settings · LIVE" onClose={onClose}>
@@ -48,8 +52,26 @@ export default function LivePreviewSettings({
               ? 'Има зареден ключ. Връзката се проверява при изпращане на съобщение.'
               : 'Няма свързан AI модел. Можеш да разгледаш играта и Social без ключ.'}
         </p>
+        {configured && (
+          <p className="live-preview-caption">
+            Текуща връзка: {chat.provider === 'gemini' ? 'Google Gemini' : 'OpenAI'}.
+          </p>
+        )}
         <form onSubmit={configure} className="live-preview-settings-form">
-          <label htmlFor="live-preview-api-key">OpenAI API ключ за локалния тест</label>
+          <label htmlFor="live-preview-provider">AI доставчик</label>
+          <select
+            id="live-preview-provider"
+            value={provider}
+            disabled={busy}
+            onChange={(event) => {
+              setProvider(event.target.value as PreviewChatProvider)
+              setApiKey('')
+            }}
+          >
+            <option value="gemini">Google Gemini</option>
+            <option value="openai">OpenAI</option>
+          </select>
+          <label htmlFor="live-preview-api-key">{providerName} API ключ за локалния тест</label>
           <input
             id="live-preview-api-key"
             type="password"
@@ -57,8 +79,10 @@ export default function LivePreviewSettings({
             onChange={(event) => setApiKey(event.target.value)}
             autoComplete="off"
             spellCheck={false}
-            maxLength={512}
-            placeholder="sk-…"
+            required
+            minLength={16}
+            maxLength={provider === 'gemini' ? 2048 : 512}
+            placeholder={provider === 'gemini' ? 'Ключ от Google AI Studio' : 'sk-…'}
             disabled={busy}
           />
           <button type="submit" className="live-preview-button" disabled={busy || !apiKey.trim()}>
@@ -66,10 +90,29 @@ export default function LivePreviewSettings({
           </button>
         </form>
         <p>
-          <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">
-            Отвори управлението на API ключове в OpenAI
+          <a
+            href={
+              provider === 'gemini'
+                ? 'https://aistudio.google.com/api-keys'
+                : 'https://platform.openai.com/api-keys'
+            }
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {provider === 'gemini'
+              ? 'Отвори API ключовете в Google AI Studio'
+              : 'Отвори управлението на API ключове в OpenAI'}
           </a>
         </p>
+        {provider === 'gemini' ? (
+          <p className="live-preview-caption">
+            За безплатен тест избери проект с Free tier в Google AI Studio и пропусни Set up
+            billing. Ключ от платен проект може да се таксува. При изчерпана квота няма автоматично
+            преминаване към платен доставчик.
+          </p>
+        ) : (
+          <p className="live-preview-caption">API кредитите се управляват отделно от ChatGPT.</p>
+        )}
         <p className="live-preview-caption">
           Ключът остава в паметта на локалния сървър до спирането му. Това е настройка за
           разработката; играчите няма да въвеждат ключове.
@@ -78,13 +121,14 @@ export default function LivePreviewSettings({
           <p className="live-preview-budget">
             Остават {chat.limit.remainingReplies} от {chat.limit.dailyReplies} AI отговора за Ден 1.
             <br />
-            Използван и резервиран тестов бюджет:{' '}
+            Консервативна оценка с резервираните заявки:{' '}
             {amount(chat.limit.globalCommittedMicroEur ?? chat.limit.committedMicroEur)} /{' '}
             {amount(chat.limit.globalPreviewLimitMicroEur ?? chat.limit.previewLimitMicroEur)}.
           </p>
         )}
         <p className="live-preview-caption">
-          API заявките се заплащат отделно от ChatGPT. Свързването на ключ не изпраща съобщение.
+          Тестовият лимит използва оценка по платените тарифи дори при безплатна квота; това не е
+          фактура. Свързването на ключ не изпраща AI заявка.
         </p>
       </section>
       {error && (

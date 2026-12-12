@@ -145,10 +145,13 @@ export interface PreviewChatMessage {
   text: string
 }
 
+export type PreviewChatProvider = 'openai' | 'gemini'
+
 export interface PreviewChatStatus {
   available: boolean
   reason?: string
   verified?: boolean
+  provider?: PreviewChatProvider
   model?: string
   messages: PreviewChatMessage[]
   limit?: {

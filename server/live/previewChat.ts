@@ -1,7 +1,18 @@
 import { buildLivePreviewChatInput } from './previewChatContext'
+import {
+  isPreviewChatProvider,
+  LIVE_PREVIEW_CHAT_PROVIDERS,
+  LIVE_PREVIEW_CHAT_USD_TO_EUR_MULTIPLIER,
+  previewChatProviderRequest,
+  previewChatProviderResult,
+  validPreviewChatKey,
+  type LivePreviewChatProvider,
+} from './previewChatProviders'
 import type { LivePreviewChatAdapter, LivePreviewChatContext } from './previewSession'
 
-export const LIVE_PREVIEW_CHAT_MODEL = 'gpt-5.4-mini-2026-03-17'
+export const LIVE_PREVIEW_CHAT_MODEL = LIVE_PREVIEW_CHAT_PROVIDERS.openai.model
+export const LIVE_PREVIEW_GEMINI_MODEL = LIVE_PREVIEW_CHAT_PROVIDERS.gemini.model
+export type { LivePreviewChatProvider } from './previewChatProviders'
 export const LIVE_PREVIEW_CHAT_POLICY = Object.freeze({
   maxInputBytes: 16_000,
   maxTextCharacters: 800,
@@ -10,11 +21,10 @@ export const LIVE_PREVIEW_CHAT_POLICY = Object.freeze({
   ownerLimitMicroEur: 50_000,
   dailyReplies: 6,
   // Conservative accounting multiplier, not a quoted exchange rate.
-  usdToEurMultiplier: 1.25,
-  inputUsdPerMillion: 0.75,
-  outputUsdPerMillion: 4.5,
+  usdToEurMultiplier: LIVE_PREVIEW_CHAT_USD_TO_EUR_MULTIPLIER,
+  inputUsdPerMillion: LIVE_PREVIEW_CHAT_PROVIDERS.openai.inputUsdPerMillion,
+  outputUsdPerMillion: LIVE_PREVIEW_CHAT_PROVIDERS.openai.outputUsdPerMillion,
 })
-const ENDPOINT = 'https://api.openai.com/v1/responses'
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/
 const MAX_RESPONSE_BYTES = 131_072
 
@@ -45,6 +55,7 @@ interface ChatRecord {
   result?: ChatOutcome
 }
 interface OwnerState {
+  provider: LivePreviewChatProvider
   apiKey?: string
   verified: boolean
   frozen: boolean
@@ -73,10 +84,6 @@ function exact(value: unknown, keys: readonly string[]): value is Record<string,
     Object.keys(value).length === keys.length &&
     keys.every((key) => Object.hasOwn(value, key))
   )
-}
-
-function validKey(value: unknown): value is string {
-  return typeof value === 'string' && /^sk-[A-Za-z0-9_-]{16,512}$/.test(value)
 }
 
 function parseCommand(value: unknown): ChatCommand | null {
@@ -120,45 +127,6 @@ function delivered(owner: OwnerState, seasonId: string): number {
   ).length
 }
 
-function usageCost(value: unknown): number | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const usage = value as { input_tokens?: unknown; output_tokens?: unknown }
-  if (
-    !Number.isSafeInteger(usage.input_tokens) ||
-    Number(usage.input_tokens) < 0 ||
-    !Number.isSafeInteger(usage.output_tokens) ||
-    Number(usage.output_tokens) < 0
-  )
-    return null
-  const amount = Math.ceil(
-    (Number(usage.input_tokens) * LIVE_PREVIEW_CHAT_POLICY.inputUsdPerMillion +
-      Number(usage.output_tokens) * LIVE_PREVIEW_CHAT_POLICY.outputUsdPerMillion) *
-      LIVE_PREVIEW_CHAT_POLICY.usdToEurMultiplier
-  )
-  return Number.isSafeInteger(amount) && amount >= 0 ? amount : null
-}
-
-function replyText(value: unknown): string | null {
-  if (!Array.isArray(value)) return null
-  const parts: string[] = []
-  for (const item of value) {
-    if (
-      !item ||
-      typeof item !== 'object' ||
-      item.type !== 'message' ||
-      item.role !== 'assistant' ||
-      !Array.isArray(item.content)
-    )
-      continue
-    for (const content of item.content) {
-      if (content?.type === 'output_text' && typeof content.text === 'string')
-        parts.push(content.text)
-    }
-  }
-  const text = parts.join('\n').trim()
-  return text && text.length <= 8_000 ? text : null
-}
-
 async function boundedJson(response: Response): Promise<unknown> {
   if (!response.body) throw new Error('Empty provider response')
   const reader = response.body.getReader()
@@ -185,12 +153,17 @@ async function boundedJson(response: Response): Promise<unknown> {
 /** Local, opt-in conversational provider bridge. Text never commits game actions. */
 export function createLivePreviewChat(
   options: {
+    provider?: LivePreviewChatProvider
     apiKey?: string
     fetchImpl?: typeof fetch
     timeoutMs?: number
   } = {}
 ): LivePreviewChatAdapter {
-  const initialKey = validKey(options.apiKey) ? options.apiKey : undefined
+  const initialProvider = options.provider ?? 'openai'
+  if (!isPreviewChatProvider(initialProvider)) throw new Error('Invalid preview chat provider')
+  const initialKey = validPreviewChatKey(initialProvider, options.apiKey)
+    ? options.apiKey
+    : undefined
   const fetchImpl = options.fetchImpl ?? fetch
   const timeoutMs = options.timeoutMs ?? 20_000
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000)
@@ -206,6 +179,7 @@ export function createLivePreviewChat(
     let owner = owners.get(context.ownerAccountId)
     if (!owner) {
       owner = {
+        provider: initialProvider,
         apiKey: initialKey,
         verified: false,
         frozen: false,
@@ -255,7 +229,8 @@ export function createLivePreviewChat(
       available: reason === undefined,
       ...(reason ? { reason } : {}),
       verified: owner.verified,
-      model: LIVE_PREVIEW_CHAT_MODEL,
+      provider: owner.provider,
+      model: LIVE_PREVIEW_CHAT_PROVIDERS[owner.provider].model,
       messages: (owner.messages.get(context.seasonId) ?? []).map((entry) => ({ ...entry })),
       limit: {
         dailyReplies: LIVE_PREVIEW_CHAT_POLICY.dailyReplies,
@@ -316,6 +291,7 @@ export function createLivePreviewChat(
     owner: OwnerState,
     record: ChatRecord,
     prompt: { instructions: string; input: string },
+    provider: LivePreviewChatProvider,
     apiKey: string
   ): Promise<ChatOutcome> {
     const controller = new AbortController()
@@ -323,17 +299,16 @@ export function createLivePreviewChat(
     try {
       const result = await Promise.race([
         (async () => {
-          const response = await fetchImpl(ENDPOINT, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              model: LIVE_PREVIEW_CHAT_MODEL,
-              instructions: prompt.instructions,
-              input: prompt.input,
-              reasoning: { effort: 'none' },
-              max_output_tokens: LIVE_PREVIEW_CHAT_POLICY.maxOutputTokens,
-              store: false,
-            }),
+          const request = previewChatProviderRequest(
+            provider,
+            apiKey,
+            prompt,
+            LIVE_PREVIEW_CHAT_POLICY.maxOutputTokens
+          )
+          const response = await fetchImpl(request.endpoint, {
+            ...request.init,
+            // A redirect must never forward a provider credential elsewhere.
+            redirect: 'error',
             signal: controller.signal,
           })
           return { ok: response.ok, status: response.status, data: await boundedJson(response) }
@@ -345,35 +320,16 @@ export function createLivePreviewChat(
           }, timeoutMs)
         }),
       ])
-      const data = result.data as {
-        model?: unknown
-        status?: unknown
-        usage?: unknown
-        output?: unknown
-        error?: { code?: unknown }
-      } | null
-      if (!result.ok) {
-        const reason =
-          result.status === 401
-            ? 'provider_auth_error'
-            : result.status === 429 &&
-                ['insufficient_quota', 'billing_hard_limit_reached'].includes(
-                  String(data?.error?.code)
-                )
-              ? 'provider_billing_required'
-              : result.status === 429
-                ? 'provider_rate_limited'
-                : 'provider_unavailable'
-        if (result.status === 401) {
-          owner.apiKey = undefined
-          owner.verified = false
-          owner.lastUnavailableReason = reason
-        }
-        return uncertain(context, record, reason)
+      const parsed = previewChatProviderResult(provider, result)
+      if (parsed.invalidateKey) {
+        owner.apiKey = undefined
+        owner.verified = false
+        owner.lastUnavailableReason = parsed.reason
       }
-      const cost = data?.model === LIVE_PREVIEW_CHAT_MODEL ? usageCost(data.usage) : null
-      if (cost === null) return uncertain(context, record, 'provider_result_unknown')
-      const reply = data?.status === 'completed' ? replyText(data.output) : null
+      const cost = parsed.costMicroEur
+      if (cost === null)
+        return uncertain(context, record, parsed.reason ?? 'provider_result_unknown')
+      const reply = parsed.reply
       const view = current(context)
       const stale =
         !view ||
@@ -405,6 +361,7 @@ export function createLivePreviewChat(
         owner.frozen = true
         globallyFrozen = true
       }
+      if (parsed.reason) return { delivered: false, reason: parsed.reason }
       if (stale) return { delivered: false, reason: 'stale_reply' }
       if (!reply) return { delivered: false, reason: 'provider_result_incomplete' }
       owner.verified = true
@@ -438,10 +395,16 @@ export function createLivePreviewChat(
     status,
     configure(input, context) {
       const owner = ownerFor(context)
-      if (!exact(input, ['apiKey']) || !validKey(input.apiKey))
+      const legacy = exact(input, ['apiKey'])
+      if (!legacy && !exact(input, ['provider', 'apiKey']))
+        return reject(context, 'invalid_api_key', 422)
+      const configuration = input as Record<string, unknown>
+      const provider = legacy ? 'openai' : configuration.provider
+      if (!isPreviewChatProvider(provider) || !validPreviewChatKey(provider, configuration.apiKey))
         return reject(context, 'invalid_api_key', 422)
       if (owner.inFlight) return reject(context, 'chat_in_flight')
-      owner.apiKey = input.apiKey
+      owner.provider = provider
+      owner.apiKey = configuration.apiKey
       owner.verified = false
       owner.lastUnavailableReason = undefined
       return json({ status: 'configured', view: current(context), chat: status(context) })
@@ -511,7 +474,7 @@ export function createLivePreviewChat(
       }
       owner.records.set(command.requestId, record)
       owner.inFlight = command.requestId
-      record.pending = dispatch(context, owner, record, prompt, owner.apiKey)
+      record.pending = dispatch(context, owner, record, prompt, owner.provider, owner.apiKey)
         .then((outcome) => {
           record.result = outcome
           return outcome

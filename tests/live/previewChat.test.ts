@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLiveNominationFixture } from '../../server/live/nominationAuthority'
-import { createLivePreviewChat, LIVE_PREVIEW_CHAT_MODEL } from '../../server/live/previewChat'
+import {
+  createLivePreviewChat,
+  LIVE_PREVIEW_CHAT_MODEL,
+  LIVE_PREVIEW_GEMINI_MODEL,
+} from '../../server/live/previewChat'
 import type { LivePreviewChatContext } from '../../server/live/previewSession'
 import {
   createLiveNominationSeason,
@@ -13,6 +17,7 @@ import {
 import { SqliteLiveStore } from '../../server/live/sqliteStore'
 
 const KEY = 'sk-preview-test-only-not-a-real-credential'
+const GEMINI_KEY = 'AQ.preview-test-only-not-a-real-credential'
 const cleanup: Array<() => void> = []
 
 function fixture() {
@@ -73,6 +78,26 @@ function providerResponse(
   })
 }
 
+function geminiResponse(overrides: Record<string, unknown> = {}) {
+  return Response.json({
+    modelVersion: 'serving-version-reported-by-google',
+    candidates: [
+      {
+        finishReason: 'STOP',
+        content: { role: 'model', parts: [{ text: 'Радвам се, че дойде да поговорим.' }] },
+      },
+    ],
+    usageMetadata: {
+      promptTokenCount: 1000,
+      cachedContentTokenCount: 250,
+      candidatesTokenCount: 100,
+      thoughtsTokenCount: 50,
+      totalTokenCount: 1150,
+    },
+    ...overrides,
+  })
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((done) => {
@@ -120,6 +145,7 @@ describe('local real-provider chat adapter without network calls', () => {
     const before = state.store.readForOwner(context.seasonId, context.ownerAccountId)!
     const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
       expect(url).toBe('https://api.openai.com/v1/responses')
+      expect(init!.redirect).toBe('error')
       expect(new Headers(init!.headers).get('authorization')).toBe(`Bearer ${KEY}`)
       expect(JSON.parse(String(init!.body))).toMatchObject({
         model: LIVE_PREVIEW_CHAT_MODEL,
@@ -400,5 +426,395 @@ describe('local real-provider chat adapter without network calls', () => {
     expect(
       state.store.readForOwner(context.seasonId, context.ownerAccountId)!.budget.reservations
     ).toHaveLength(0)
+  })
+})
+
+describe('Gemini preview chat with bounded local accounting', () => {
+  it('accepts opaque Google keys without a provider call and rejects cross-provider credentials or extra fields', async () => {
+    const state = fixture()
+    const context = state.season()
+    const fetchImpl = vi.fn<typeof fetch>()
+    const chat = createLivePreviewChat({ fetchImpl })
+    for (const apiKey of [GEMINI_KEY, 'AIza-preview-test-only-not-real', 'A'.repeat(2048)]) {
+      const configured = await (
+        await chat.configure!({ provider: 'gemini', apiKey }, context)
+      ).json()
+      expect(configured).toMatchObject({
+        status: 'configured',
+        chat: {
+          provider: 'gemini',
+          model: LIVE_PREVIEW_GEMINI_MODEL,
+          available: true,
+          verified: false,
+        },
+      })
+      expect(JSON.stringify(configured)).not.toContain(apiKey)
+    }
+    for (const input of [
+      { provider: 'gemini', apiKey: KEY },
+      { provider: 'gemini', apiKey: 'short' },
+      { provider: 'gemini', apiKey: 'A'.repeat(2049) },
+      { provider: 'gemini', apiKey: `${GEMINI_KEY}\nInjected: true` },
+      { provider: 'gemini', apiKey: `${GEMINI_KEY} space` },
+      { provider: 'gemini', apiKey: GEMINI_KEY, model: 'some-paid-model' },
+      { provider: 'gemini', apiKey: GEMINI_KEY, endpoint: 'https://other.invalid' },
+      { provider: 'arbitrary', apiKey: GEMINI_KEY },
+      { provider: 'openai', apiKey: GEMINI_KEY },
+    ])
+      expect(await (await chat.configure!(input, context)).json()).toMatchObject({
+        reason: 'invalid_api_key',
+      })
+    expect(await (await chat.configure!({ apiKey: KEY }, context)).json()).toMatchObject({
+      chat: { provider: 'openai', model: LIVE_PREVIEW_CHAT_MODEL, verified: false },
+    })
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(
+      state.store.readForOwner(context.seasonId, context.ownerAccountId)!.budget.reservations
+    ).toHaveLength(0)
+    expect(
+      JSON.stringify(state.store.readForOwner(context.seasonId, context.ownerAccountId))
+    ).not.toContain(GEMINI_KEY)
+  })
+
+  it('uses the pinned Gemini endpoint and context, keeps keys out of URLs/bodies, and counts thought tokens conservatively', async () => {
+    const state = fixture()
+    const context = state.season()
+    const before = state.store.readForOwner(context.seasonId, context.ownerAccountId)!
+    const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+      expect(url).toBe(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent'
+      )
+      const headers = new Headers(init!.headers)
+      expect(init!.redirect).toBe('error')
+      expect(headers.get('x-goog-api-key')).toBe(GEMINI_KEY)
+      expect(headers.has('authorization')).toBe(false)
+      const body = JSON.parse(String(init!.body))
+      expect(body).toMatchObject({
+        systemInstruction: { parts: [{ text: expect.any(String) }] },
+        contents: [
+          { role: 'user', parts: [{ text: expect.stringContaining('Как се чувстваш днес?') }] },
+        ],
+        generationConfig: {
+          candidateCount: 1,
+          maxOutputTokens: 320,
+          responseMimeType: 'text/plain',
+          thinkingConfig: { thinkingLevel: 'MINIMAL', includeThoughts: false },
+        },
+      })
+      expect(body).not.toHaveProperty('tools')
+      expect(body).not.toHaveProperty('model')
+      expect(`${url}${String(init!.body)}`).not.toContain(GEMINI_KEY)
+      expect(
+        state.store.readForOwner(context.seasonId, context.ownerAccountId)!.budget.reservations
+      ).toMatchObject([{ status: 'reserved', request: { maxCostMicroEur: 20_000 } }])
+      return geminiResponse({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              role: 'model',
+              parts: [
+                { thought: true, text: 'PRIVATE_THOUGHT_MARKER' },
+                { text: 'Радвам се, че дойде да поговорим.' },
+              ],
+            },
+          },
+        ],
+      })
+    })
+    const chat = createLivePreviewChat({ provider: 'gemini', apiKey: GEMINI_KEY, fetchImpl })
+    const result = await (await chat.send(command(context), context)).json()
+    expect(result).toMatchObject({
+      status: 'applied',
+      reply: 'Радвам се, че дойде да поговорим.',
+      chat: {
+        provider: 'gemini',
+        model: LIVE_PREVIEW_GEMINI_MODEL,
+        verified: true,
+        limit: {
+          deliveredReplies: 1,
+          remainingReplies: 5,
+          committedMicroEur: 594,
+          globalCommittedMicroEur: 594,
+        },
+      },
+    })
+    expect(JSON.stringify(result)).not.toContain(GEMINI_KEY)
+    expect(JSON.stringify(result)).not.toContain('PRIVATE_THOUGHT_MARKER')
+    const after = state.store.readForOwner(context.seasonId, context.ownerAccountId)!
+    expect(after.authority).toEqual(before.authority)
+    expect(after.socialWindow).toEqual(before.socialWindow)
+    expect(after.budget.reservations[0]).toMatchObject({
+      status: 'settled',
+      actualCostMicroEur: 594,
+      outcome: 'delivered',
+    })
+  })
+
+  it.each([
+    [400, 'INVALID_ARGUMENT', 'API_KEY_INVALID', 'provider_auth_error'],
+    [401, 'UNAUTHENTICATED', '', 'provider_auth_error'],
+    [403, 'PERMISSION_DENIED', '', 'provider_permission_denied'],
+    [403, 'PERMISSION_DENIED', 'FREE_TIER_VERIFICATION_REQUIRED', 'provider_verification_required'],
+    [400, 'FAILED_PRECONDITION', '', 'provider_region_unavailable'],
+    [404, 'NOT_FOUND', '', 'provider_model_unavailable'],
+    [402, 'RESOURCE_EXHAUSTED', '', 'provider_billing_required'],
+    [429, 'RESOURCE_EXHAUSTED', '', 'provider_quota_exhausted'],
+    [503, 'UNAVAILABLE', '', 'provider_unavailable'],
+  ])(
+    'settles an explicit Gemini %s/%s rejection at zero and never retries or switches providers',
+    async (status, errorStatus, detailReason, reason) => {
+      const state = fixture()
+      const context = state.season()
+      const fetchImpl = vi.fn<typeof fetch>(async () =>
+        Response.json(
+          {
+            error: {
+              code: status,
+              status: errorStatus,
+              message: `Never expose ${GEMINI_KEY}; country unavailable`,
+              details: [{ reason: detailReason }],
+            },
+          },
+          { status: Number(status) }
+        )
+      )
+      const chat = createLivePreviewChat({ provider: 'gemini', apiKey: GEMINI_KEY, fetchImpl })
+      const input = command(context)
+      const result = await (await chat.send(input, context)).json()
+      expect(result).toMatchObject({
+        reason,
+        chat: {
+          provider: 'gemini',
+          verified: false,
+          limit: { deliveredReplies: 0, committedMicroEur: 0, globalCommittedMicroEur: 0 },
+        },
+      })
+      expect(JSON.stringify(result)).not.toContain(GEMINI_KEY)
+      expect(JSON.stringify(result)).not.toContain('Never expose')
+      await chat.send(input, context)
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      expect(
+        state.store.readForOwner(context.seasonId, context.ownerAccountId)!.budget.reservations[0]
+      ).toMatchObject({
+        status: 'settled',
+        actualCostMicroEur: 0,
+        outcome: 'failed',
+      })
+      if (reason === 'provider_auth_error')
+        expect(await (await chat.send(command(context, 'next'), context)).json()).toMatchObject({
+          reason: 'provider_auth_error',
+        })
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('allows an explicit later message after quota recovers without retaining a charge for the rejected request', async () => {
+    const state = fixture()
+    const context = state.season()
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ error: { status: 'RESOURCE_EXHAUSTED' } }, { status: 429 })
+      )
+      .mockResolvedValueOnce(geminiResponse())
+    const chat = createLivePreviewChat({ provider: 'gemini', apiKey: GEMINI_KEY, fetchImpl })
+    await chat.send(command(context, 'quota'), context)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(await (await chat.send(command(context, 'later'), context)).json()).toMatchObject({
+      status: 'applied',
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it('settles a documented blocked prompt with no candidates at zero without inventing a reply', async () => {
+    const state = fixture()
+    const context = state.season()
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      geminiResponse({
+        candidates: [],
+        usageMetadata: undefined,
+        promptFeedback: { blockReason: 'SAFETY' },
+      })
+    )
+    const chat = createLivePreviewChat({ provider: 'gemini', apiKey: GEMINI_KEY, fetchImpl })
+    expect(await (await chat.send(command(context), context)).json()).toMatchObject({
+      reason: 'provider_result_incomplete',
+      chat: { messages: [], limit: { committedMicroEur: 0 } },
+    })
+    expect(
+      state.store.readForOwner(context.seasonId, context.ownerAccountId)!.budget.reservations[0]
+    ).toMatchObject({
+      status: 'settled',
+      actualCostMicroEur: 0,
+      outcome: 'failed',
+    })
+  })
+
+  it.each(['MAX_TOKENS', 'SAFETY', 'OTHER', undefined])(
+    'accounts for work but withholds a nonterminal or unsafe %s candidate',
+    async (finishReason) => {
+      const state = fixture()
+      const context = state.season()
+      const chat = createLivePreviewChat({
+        provider: 'gemini',
+        apiKey: GEMINI_KEY,
+        fetchImpl: vi.fn<typeof fetch>(async () =>
+          geminiResponse({
+            candidates: [
+              { finishReason, content: { role: 'model', parts: [{ text: 'INCOMPLETE_REPLY' }] } },
+            ],
+          })
+        ),
+      })
+      const result = await (await chat.send(command(context), context)).json()
+      expect(result).toMatchObject({
+        reason: 'provider_result_incomplete',
+        chat: { messages: [], limit: { committedMicroEur: 594 } },
+      })
+      expect(JSON.stringify(result)).not.toContain('INCOMPLETE_REPLY')
+    }
+  )
+
+  it.each([
+    null,
+    { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0 },
+    { promptTokenCount: 1000, candidatesTokenCount: 0, totalTokenCount: 1000 },
+    { promptTokenCount: 1000, candidatesTokenCount: -1 },
+    { promptTokenCount: 1000, candidatesTokenCount: 1.5 },
+    { promptTokenCount: 1000, candidatesTokenCount: 100, thoughtsTokenCount: '50' },
+    { promptTokenCount: 1000, candidatesTokenCount: 100, totalTokenCount: 1150 },
+    { promptTokenCount: Number.MAX_SAFE_INTEGER, candidatesTokenCount: Number.MAX_SAFE_INTEGER },
+  ])('holds ambiguous usage without returning or redispatching a reply', async (usageMetadata) => {
+    const state = fixture()
+    const context = state.season()
+    const fetchImpl = vi.fn<typeof fetch>(async () => geminiResponse({ usageMetadata }))
+    const chat = createLivePreviewChat({ provider: 'gemini', apiKey: GEMINI_KEY, fetchImpl })
+    const input = command(context)
+    expect(await (await chat.send(input, context)).json()).toMatchObject({
+      reason: 'provider_result_unknown',
+      chat: { messages: [], limit: { committedMicroEur: 20_000 } },
+    })
+    await chat.send(input, context)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(
+      state.store.readForOwner(context.seasonId, context.ownerAccountId)!.budget.reservations[0]
+    ).toMatchObject({ status: 'uncertain' })
+  })
+
+  it('does not release a reservation for an unrecognized blocked-prompt enum', async () => {
+    const state = fixture()
+    const context = state.season()
+    const chat = createLivePreviewChat({
+      provider: 'gemini',
+      apiKey: GEMINI_KEY,
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        geminiResponse({
+          candidates: undefined,
+          usageMetadata: undefined,
+          promptFeedback: { blockReason: 'MALFORMED_UNKNOWN_SENTINEL' },
+        })
+      ),
+    })
+    expect(await (await chat.send(command(context), context)).json()).toMatchObject({
+      reason: 'provider_result_unknown',
+      chat: { messages: [], limit: { committedMicroEur: 20_000 } },
+    })
+    expect(
+      state.store.readForOwner(context.seasonId, context.ownerAccountId)!.budget.reservations[0]
+    ).toMatchObject({ status: 'uncertain' })
+  })
+
+  it('retains the request provider/key during flight and replays its result after switching', async () => {
+    const state = fixture()
+    const context = state.season()
+    const pending = deferred<Response>()
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(() => pending.promise)
+      .mockResolvedValueOnce(providerResponse())
+    const chat = createLivePreviewChat({ provider: 'gemini', apiKey: GEMINI_KEY, fetchImpl })
+    const input = command(context, 'gemini-first', 'lia', 'GEMINI_HISTORY_MARKER')
+    const request = chat.send(input, context)
+    expect(
+      await (await chat.configure!({ provider: 'openai', apiKey: KEY }, context)).json()
+    ).toMatchObject({ reason: 'chat_in_flight' })
+    expect(new Headers(fetchImpl.mock.calls[0][1]!.headers).get('x-goog-api-key')).toBe(GEMINI_KEY)
+    pending.resolve(geminiResponse())
+    expect(await (await request).json()).toMatchObject({ status: 'applied' })
+    await chat.configure!({ provider: 'openai', apiKey: KEY }, context)
+    expect(await (await chat.send(input, context)).json()).toMatchObject({ status: 'replayed' })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(await (await chat.send(command(context, 'openai-next'), context)).json()).toMatchObject({
+      status: 'applied',
+      chat: { provider: 'openai', limit: { deliveredReplies: 2, committedMicroEur: 2094 } },
+    })
+    expect(String(fetchImpl.mock.calls[1][1]!.body)).toContain('GEMINI_HISTORY_MARKER')
+    expect(fetchImpl.mock.calls[1][0]).toBe('https://api.openai.com/v1/responses')
+  })
+
+  it('keeps global holds and the delivered-reply limit across provider changes and owners', async () => {
+    const state = fixture()
+    const first = state.season('openai-owner')
+    const second = state.season('gemini-owner')
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(providerResponse('Ambiguous', null))
+      .mockResolvedValueOnce(geminiResponse({ usageMetadata: null }))
+    const chat = createLivePreviewChat({ apiKey: KEY, fetchImpl })
+    await chat.send(command(first, 'first'), first)
+    await chat.configure!({ provider: 'gemini', apiKey: GEMINI_KEY }, second)
+    await chat.send(command(second, 'second'), second)
+    await chat.configure!({ provider: 'openai', apiKey: KEY }, second)
+    const reset = state.season(second.ownerAccountId)
+    expect(await (await chat.send(command(reset, 'third'), reset)).json()).toMatchObject({
+      reason: 'preview_budget_limit',
+      chat: { limit: { committedMicroEur: 20_000, globalCommittedMicroEur: 40_000 } },
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+
+    const limited = createLivePreviewChat({
+      fetchImpl: vi.fn<typeof fetch>(async (url) =>
+        String(url).includes('googleapis') ? geminiResponse() : providerResponse()
+      ),
+    })
+    const counter = state.season('counter-owner')
+    for (let index = 0; index < 6; index += 1) {
+      const provider = index % 2 ? 'openai' : 'gemini'
+      await limited.configure!(
+        { provider, apiKey: provider === 'gemini' ? GEMINI_KEY : KEY },
+        counter
+      )
+      expect(
+        await (await limited.send(command(counter, `count-${index}`), counter)).json()
+      ).toMatchObject({ status: 'applied' })
+    }
+    await limited.configure!({ provider: 'gemini', apiKey: GEMINI_KEY }, counter)
+    expect(await (await limited.send(command(counter, 'seventh'), counter)).json()).toMatchObject({
+      reason: 'daily_limit',
+    })
+  })
+
+  it('keeps a timeout reserved and aborts Gemini without fallback or an automatic retry', async () => {
+    const state = fixture()
+    const context = state.season()
+    const fetchImpl = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}))
+    const chat = createLivePreviewChat({
+      provider: 'gemini',
+      apiKey: GEMINI_KEY,
+      fetchImpl,
+      timeoutMs: 5,
+    })
+    const input = command(context)
+    expect(await (await chat.send(input, context)).json()).toMatchObject({
+      reason: 'provider_result_unknown',
+    })
+    await chat.send(input, context)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(fetchImpl.mock.calls[0][1]!.signal!.aborted).toBe(true)
+    expect(chat.status!(context)).toMatchObject({
+      provider: 'gemini',
+      limit: { committedMicroEur: 20_000 },
+    })
   })
 })

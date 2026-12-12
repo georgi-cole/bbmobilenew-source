@@ -221,7 +221,7 @@ function LivePreviewGame({
               error={state.error}
               notice={state.notice}
               onClose={() => setSettingsOpen(false)}
-              onConfigure={(key) => client.configure(key)}
+              onConfigure={(key, provider) => client.configure(key, provider)}
               onNewSeason={(scenario) => client.newSeason(scenario)}
             />
           )}
