@@ -81,7 +81,8 @@ without losing visible credit. Paid NPC work cannot spend that protected chat po
 
 - Truth and a relayed rumor produce different actor beliefs and prompt visibility.
 - A repeated argument follows the real diminishing-effect/backfire adapter.
-- A submitted vote or nomination is committed once through canonical phase authority.
+- A submitted vote is committed once through canonical phase authority. Initial
+  nomination commits now have the separate restricted evidence below.
 - Temporary provider failure and uncertain reservations preserve unused reply rights.
 - A full no-weekend season reaches each final phase after budget exhaustion.
 - Prepared offline handoff survives an interrupted export and rejects an old controller.
@@ -89,3 +90,38 @@ without losing visible credit. Paid NPC work cannot spend that protected chat po
   two-process/single-database boundary.
 
 These are not marked passed by the current isolated function tests.
+
+## Initial-nomination increment
+
+See [nominations](nominations.md) for the exact fresh Day 1 profile. Node tests
+exercise AI and human LOH paths, promise resolution and betrayal, immutable input,
+plan preservation, role/status consistency, blocked decisions, explicit privacy
+projections, cross-operation idempotency, stale requests, owner isolation, restart
+and budget reconciliation after progression. The process harness adds simultaneous
+phase advances and human nominee submissions.
+
+`tests/nomination-runtime-parity.test.ts` compares both actual Classic advances,
+full AI plans, status/statistics, weekly records, broadcasts and the entire
+canonical ceremony domain for four AI seeds and a human pact-betrayal choice.
+`src/store/__tests__/nominationKernelParity.test.ts` pins scoring and full planning
+outputs captured before extraction. `criticalGameIntegrity.test.ts` also includes
+the shared entry and unsupported-path preservation in the mandatory PR gate.
+
+This proves the initial nomination slice under the explicit paused empty
+incoming/Drama policy. It does not prove a full unpaused browser middleware stack,
+AI prose, Safety, voting, a full no-weekend season or measured service cost.
+
+### Additional validation limits
+
+The optional competition foundation selection has one existing registry-completeness
+failure: metadata is absent for `boxedOut`, `percentagePanic`, `riskWheelAbyss`,
+`rockPaperScissors` and `lastLight`. Loading the pre-increment registry and all its
+dependencies directly from Git at `45fc0ad` reproduced the same five missing keys.
+The extraction preserved the moved function bodies and did not repair that separate
+registry issue. The selected competition behavior tests passed.
+
+An additional `tsconfig.test.json` run reports broad test-fixture type errors outside
+this increment; its baseline was not established. It is not claimed green. The
+required repository `check:pr` uses the application, tooling and strict LIVE projects,
+plus the mandatory core regression suite. Targeted runtime/parity tests provide the
+feature evidence; this is not a claim that every optional whole-suite check passes.

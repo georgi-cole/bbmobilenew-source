@@ -1,3 +1,5 @@
+import type { StrategicAllianceSnapshot } from '../ai/strategicAllianceTypes'
+export type { StrategicAllianceSnapshot } from '../ai/strategicAllianceTypes'
 // ─────────────────────────────────────────────────────────────────────────────
 // Core domain types for bbmobilenew
 // Add new fields here; consumers only break if they depend on removed fields.
@@ -703,21 +705,6 @@ export interface GameHistoryEvent {
   data: Record<string, unknown>
   /** Unix timestamp (ms) when the event was recorded. */
   timestamp: number
-}
-
-export interface StrategicAllianceSnapshot {
-  id: string
-  memberIds: string[]
-  leaderIds: string[]
-  status: import('../social/reality/types').RealityAllianceStatus
-  cohesion: number
-  fractureRisk: number
-  currentTargetIds: string[]
-  fallbackTargetIds: string[]
-  memberCommitment: Record<string, number>
-  memberPerceivedStatus: Record<string, 'CORE' | 'REGULAR' | 'PERIPHERAL'>
-  memberPlanBeliefs: Record<string, string[]>
-  infiltratorIds: string[]
 }
 
 export type WeekendEpisode = 'hub_says' | 'party' | 'season_so_far'

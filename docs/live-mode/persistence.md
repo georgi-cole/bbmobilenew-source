@@ -1,8 +1,9 @@
 # LIVE D0 — durable social window
 
 Status: isolated implementation on `feature/live-mode`, not a deployed or paid mode.
-This increment adds persistence and a bounded request boundary to the existing
-shared-engine experiment. It does not complete the general Classic phase adapter.
+The persistent service supports the original v1 social fixture and a distinct
+v2 canonical initial-nomination profile. See [nominations](nominations.md) for the
+new route and its limits. Neither completes the general Classic phase adapter.
 
 ## Canonical document and transaction
 
@@ -47,11 +48,13 @@ account verification against the deployment remains a separate gate.
 `server/live/httpHandler.ts` is a disabled-by-default Web Request/Response adapter.
 It creates no listener, network route, deployed service or paid entitlement.
 
-| Route                            | Request                                                             | Result                                    |
-| -------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
-| `GET /live/seasons/:id`          | Verified Bearer token                                               | Owner-only explicit player view           |
-| `POST /live/seasons/:id/actions` | Request ID, expected gameplay revision, supported action and target | Applied/replayed receipt and current view |
-| `POST /live/seasons/:id/close`   | Request ID and expected gameplay revision                           | Bounded closure receipt and current view  |
+| Route                             | Request                                                             | Result                                    |
+| --------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
+| `GET /live/seasons/:id`           | Verified Bearer token                                               | Owner-only explicit player view           |
+| `POST /live/seasons/:id/actions`  | Request ID, expected gameplay revision, supported action and target | Applied/replayed receipt and current view |
+| `POST /live/seasons/:id/close`    | Request ID and expected gameplay revision                           | Bounded closure receipt and current view  |
+| `POST /live/seasons/:id/advance`  | Request ID and expected gameplay revision                           | v2 supported nomination phase transition  |
+| `POST /live/seasons/:id/nominees` | Request ID, expected gameplay revision, two nominee IDs             | v2 human LOH nomination commit            |
 
 The public view excludes private relationships, beliefs, memories, seeds, traces,
 nomination weights and accounting. Historical receipts retain their original mode
@@ -66,7 +69,7 @@ access, reserving/settling money or switching controllers. An eventual listener
 still needs request/read deadlines, deployment limits, metrics and operational
 configuration. Purchase verification, quotas and model access remain pending.
 
-## Closure and its precise limit
+## Original v1 closure and its precise limit
 
 The restricted fixture opens a server-owned `social_1` window with an explicit NPC
 participant list and `weekendsEnabled: false`. Closing it calls the same relationship
@@ -91,6 +94,13 @@ middleware consequences under a single server writer. The current snapshot is no
 an arbitrary Classic-save importer: absent inbox/Drama fields do not prove that a
 running save has no unresolved work.
 
+The v2 profile consumes that handoff in its new `advance` operation. It retains a
+season-wide receipt ledger independent of the closed window, and permits budget
+reconciliation after progression. Old v1 rows cannot advance or import game state.
+The current v2 view omits the handoff once consumed; historical receipts still replay.
+See [nominations](nominations.md) for the exact shared rules and paused scheduler
+policy, including the distinction between preparation and initial nominee locking.
+
 ## Reproducible evidence
 
 ```bash
@@ -110,14 +120,19 @@ are sent. It asserts:
 - After closing/reopening the database, promises, relationships, RNG, receipts,
   closure and the uncertain charge survive; new closed-window work is refused.
 - A later synthetic failed-call charge can be reconciled after closure.
+- Fresh v2 seasons race identical and competing advances, persist one AI ceremony,
+  and race two human nominee submissions without writing a second block.
+- After progression/restart, social/close/advance/nomination receipts replay while
+  private planning remains excluded from the current player view.
 
 All money in this harness is synthetic. No AI provider is called and no infrastructure
 or season cost is measured. The EUR 0.60 service target remains unproven.
 
 ## Next implementation gate
 
-Complete the supported `social_1` to nominations transition with the real required
-decision/middleware consequences, then compare it against Classic fixtures. Only
-after that boundary is valid should a bounded model request be connected and the
-BG/EN quality/cost benchmark run. Full-season authority, reply entitlements, mobile
-chat, sold allowance, true local offline handoff and deployment remain open.
+The initial nomination route now has a restricted canonical adapter and paired
+Classic fixtures. Extend through post-nomination social/Safety with validated
+competition results and explicit scheduler ownership. Bounded model requests and
+the BG/EN quality/cost benchmark still need provider access and prompt filtering.
+Full-season authority, reply entitlements, mobile chat, sold allowance, true local
+offline handoff and deployment remain open.

@@ -85,6 +85,9 @@ jobs:
           - label: LIVE authority and persistence
             command: >-
               npx vitest run --config vitest.live.config.ts &&
+              npx vitest run tests/nomination-runtime-parity.test.ts
+              src/store/__tests__/nominationKernelParity.test.ts
+              src/social/__tests__/strategicModeContext.test.ts &&
               node scripts/run-live-mode-spike.mjs &&
               node scripts/run-live-mode-persistence.mjs
             fetch_depth: 1

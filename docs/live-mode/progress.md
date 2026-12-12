@@ -1,7 +1,7 @@
 # LIVE implementation progress
 
 Branch: `feature/live-mode`. Base: `d1acbc67f5b4877ed40bf7294492839846137da3`.
-Two isolated implementation increments are present; this is not a released LIVE mode.
+Three isolated implementation increments are present; this is not a released LIVE mode.
 
 ## Product steering incorporated
 
@@ -21,7 +21,9 @@ A transactional SQLite service now persists the authority, financial ledger and
 restricted social window. Independent processes cannot apply an action twice or
 reserve beyond the same pool. Restart recovery preserves promises, relationships,
 RNG, receipts and unknown charges. A closed window records private canonical
-nomination weights and rejects new actions; the next game phase remains a handoff.
+nomination weights and rejects new actions. A fresh v2 Day 1 profile now consumes
+that handoff through real nomination preparation and the initial nomination result,
+including the human LOH decision, promises, alliance consequences and public reveal.
 
 A disabled request adapter verifies tokens via Supabase getUser, restricts access
 to the owning allowlisted account and returns only explicit player views. Its tests
@@ -31,7 +33,8 @@ imports while preserving their existing public APIs. The backend now has its own
 strict TypeScript project, and CI runs the LIVE tests and both standalone scripts.
 
 See [architecture](architecture.md), [persistence](persistence.md),
-[acceptance](acceptance.md), and [product contract](product-contract.md).
+[nominations](nominations.md), [acceptance](acceptance.md), and
+[product contract](product-contract.md).
 
 ```bash
 npx vitest run --config vitest.live.config.ts
@@ -50,12 +53,13 @@ unverified. LIVE-007/014/015/022 now have prototype request, persistence, accoun
 simulation primitives. Prerequisite gates and production integration are not marked
 complete. No price, latency or season-capacity measurement has been fabricated.
 
-The transactional store and restricted social-window closure are implemented. The
-next substantive step is to consume the nominations handoff through a complete
-supported game transition, with its decision gates and existing middleware
-consequences. Then establish bounded provider access and perform the model comparison. Production
-season selection/chat UI follows those gates. A partial social fixture must not
-become a paid launch by simply setting a flag.
+The transactional store, restricted social-window closure and initial nomination
+route are implemented. The v2 runtime shares actual Classic scoring/planning and
+ceremony consequences; incoming/Drama schedulers are explicitly paused and empty.
+The next game increment is the post-nomination social/Safety boundary with validated
+competition results and required decisions. Bounded provider access and model
+comparison remain a separate gate. Production season selection/chat UI follows
+those gates; this Day 1 slice is not a complete purchased season.
 
 ## Backlog status
 
@@ -86,7 +90,7 @@ the newer no-weekend/allowance steering where it supersedes the v1.1 quota hypot
 | LIVE-018 | P1    | Предложения, обещания и съгласие                         | Not started                               |
 | LIVE-019 | P1    | Дневни сцени, сезонна банка и социален баланс            | Not started                               |
 | LIVE-020 | P1    | Първа самостоятелна инициатива и NPC разговор            | Not started                               |
-| LIVE-021 | P1    | Прототипен цикъл обещание → номинация → реакция → глас   | Not started                               |
+| LIVE-021 | P1    | Прототипен цикъл обещание → номинация → реакция → глас   | Nomination prototype; vote pending        |
 | LIVE-022 | P1    | Преход към симулация при лимит или отказ                 | Prototype online continuation prepared    |
 | LIVE-023 | P1    | Решение след играемия прототип                           | Not started                               |
 | LIVE-024 | A2    | Каноничен сървърен LIVE сезон                            | Not started                               |
@@ -96,7 +100,7 @@ the newer no-weekend/allowance steering where it supersedes the v1.1 quota hypot
 | LIVE-028 | A2    | Инициативи през Incoming                                 | Not started                               |
 | LIVE-029 | A2    | NPC–NPC и групови разговори с лични знания               | Not started                               |
 | LIVE-030 | A2    | Самостоятелни съюзи, прием и напускане                   | Not started                               |
-| LIVE-031 | A2    | Номинации, Safety и гласове през един LIVE път           | Not started                               |
+| LIVE-031 | A2    | Номинации, Safety и гласове през един LIVE път           | Initial nomination; Safety/votes pending  |
 | LIVE-032 | A2    | Слухове, лъжи и разкриване на тайни                      | Not started                               |
 | LIVE-033 | A2    | Дълги отношения и убедителни промени в поведението       | Not started                               |
 | LIVE-034 | A2    | Елиминация, връщане, жури и финал                        | Not started                               |

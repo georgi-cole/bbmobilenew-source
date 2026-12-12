@@ -52,8 +52,10 @@ insufficient to coordinate independently loaded snapshots.
 The limited experiment does not approximate the application's human repetition and
 backfire rules: repeated use of the same action in its current window is refused
 until that adapter is extracted. It does not cover group interactions, weekend
-wallets, remote runtime overrides, complete legacy middleware effects, nomination
-writes or vote/finale authority. Those remain explicit LIVE-003/012/024 work.
+wallets, remote runtime overrides, complete legacy middleware effects or
+vote/finale authority. A separate fresh v2 profile now implements initial
+nomination writes with shared Classic planning and canonical consequences; see
+[nominations](nominations.md). Full authority remains LIVE-003/012/024 work.
 
 Bundled contracts are used instead of the mutable Social Manager override map.
 New seasons eventually need a pinned configuration snapshot/hash; changing process
@@ -125,12 +127,15 @@ that instance once, then applies the shared phase transition. A signature valida
 provenance, not whether an untrusted device played honestly. Competitive integrity
 and paid entitlements must not rely on an arbitrary uploaded snapshot.
 
-The persistent experiment closes a restricted social window and stores its canonical
-nomination weights. It leaves the phase unchanged and emits a handoff requiring the
-game adapter. Next: extract one complete supported phase and commit its selected decision once,
-including middleware consequences. The integration map identifies the remaining
-independent writers. Estimate the full server port only after that exercise; the
-local social experiment does not validate the previous 51–95-day planning range.
+The v1 experiment closes a restricted social window and stores canonical
+nomination weights without changing phase. A distinct v2 Day 1 profile now consumes
+the handoff, enters preparation, then commits the actual AI block or waits for the
+human LOH. It shares the Classic entry/planning/scoring kernels and Reality ceremony
+engine, with explicitly paused empty incoming/Drama schedulers. Its durable operation
+ledger preserves replay across phases. See [the scope and parity evidence](nominations.md).
+Next is the post-nomination social/Safety boundary and validated competition results.
+The integration map still identifies independent writers for the remaining route.
+This limited experiment does not validate the previous 51–95-day planning range.
 
 ## Reproduce
 

@@ -1,8 +1,13 @@
 import type { LiveAuthResult } from './auth'
-import { LiveSeasonService, type LiveServiceRejection } from './seasonService'
+import {
+  LiveSeasonService,
+  type LiveCommandResponse,
+  type LiveServiceRejection,
+} from './seasonService'
 
 const MAX_BODY_BYTES = 16_384
-const route = /^\/live\/seasons\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,95})(?:\/(actions|close))?$/
+const route =
+  /^\/live\/seasons\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,95})(?:\/(actions|close|advance|nominees))?$/
 
 function jsonResponse(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -112,10 +117,23 @@ export function createLiveHttpHandler(options: {
       }
       const body = await readJsonBody(request)
       if (!body.ok) return jsonResponse({ error: body.reason }, body.status)
-      const result =
-        operation === 'actions'
-          ? options.service.act(seasonId, auth.access, body.value)
-          : options.service.closeWindow(seasonId, auth.access, body.value)
+      let result: LiveCommandResponse<unknown>
+      switch (operation) {
+        case 'actions':
+          result = options.service.act(seasonId, auth.access, body.value)
+          break
+        case 'close':
+          result = options.service.closeWindow(seasonId, auth.access, body.value)
+          break
+        case 'advance':
+          result = options.service.advance(seasonId, auth.access, body.value)
+          break
+        case 'nominees':
+          result = options.service.nominate(seasonId, auth.access, body.value)
+          break
+        default:
+          return jsonResponse({ error: 'not_found' }, 404)
+      }
       return jsonResponse(
         result,
         result.status === 'rejected' ? rejectionStatus(result.reason) : 200

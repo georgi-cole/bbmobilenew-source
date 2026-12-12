@@ -4,31 +4,40 @@ import type {
   StrategicModeContext,
 } from './strategicTypes'
 export type { StrategicModeContext } from './strategicTypes'
-import type { GameState, Player } from '../types'
+import type { GameMode, GameRunStatus } from '../modes/modeLifecycle'
+import type { Phase, CupidArrowStatus, VoxPopuliStatus } from '../types/gameLifecycle'
+import type { PlayerStatus } from '../types/playerStatus'
 
 /** Public inputs only. Never pass social graphs, ballots or audience profiles here. */
-export type StrategicGameRead = Readonly<
-  Pick<GameState, 'mode' | 'status' | 'phase' | 'week' | 'lohId' | 'posWinnerId'> & {
-    players: readonly Readonly<Pick<Player, 'id' | 'status'>>[]
-    nomineeIds: readonly string[]
-    coLohIds?: readonly string[] | null
-    publicModeEnabled?: boolean
-    voxPopuli?: Readonly<
-      Pick<NonNullable<GameState['voxPopuli']>, 'status' | 'immunityWinnerId' | 'autoNomineeId'>
-    >
-    cupidArrow?: Readonly<Pick<NonNullable<GameState['cupidArrow']>, 'status'>> & {
-      pairs?: readonly { memberIds: readonly string[] }[]
-    }
-    specialVeto?: Readonly<
-      Pick<NonNullable<GameState['specialVeto']>, 'activeType' | 'activatedWeek'>
-    >
-    doubleEviction?: Readonly<Pick<NonNullable<GameState['doubleEviction']>, 'weekActive'>>
-    povProtectedIds?: readonly string[]
-    publicSavedNomineeId?: string | null
-    nominationContext?: Readonly<{ autoNomineeId: string | null }> | null
-    weekendInterlude?: Readonly<{ active: true }> | null
+export type StrategicGameRead = Readonly<{
+  mode?: GameMode
+  status?: GameRunStatus
+  phase: Phase
+  week: number
+  lohId: string | null
+  posWinnerId: string | null
+  players: readonly Readonly<{ id: string; status: PlayerStatus }>[]
+  nomineeIds: readonly string[]
+  coLohIds?: readonly string[] | null
+  publicModeEnabled?: boolean
+  voxPopuli?: Readonly<{
+    status: VoxPopuliStatus
+    immunityWinnerId: string | null
+    autoNomineeId: string | null
+  }>
+  cupidArrow?: Readonly<{ status: CupidArrowStatus }> & {
+    pairs?: readonly { memberIds: readonly string[] }[]
   }
->
+  specialVeto?: Readonly<{
+    activeType: 'vip' | 'diamond' | 'coup' | 'spotlight' | null
+    activatedWeek: number | null
+  }>
+  doubleEviction?: Readonly<{ weekActive: boolean }>
+  povProtectedIds?: readonly string[]
+  publicSavedNomineeId?: string | null
+  nominationContext?: Readonly<{ autoNomineeId: string | null }> | null
+  weekendInterlude?: Readonly<{ active: true }> | null
+}>
 
 /** Pure diagnostic projection: no RNG, time, state writes, middleware or policy tuning. */
 export function resolveStrategicModeContext(game: StrategicGameRead): StrategicModeContext {

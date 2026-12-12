@@ -44,6 +44,14 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-12: Reviewed the shared Classic nomination-entry, scoring, LOH planning
+  and competition-perception extraction plus the restricted LIVE v2 nomination
+  prototype. Existing browser exports, equations, product access and offers are
+  preserved; parity fixtures cover the actual Classic nomination decisions and
+  ceremony consequences. LIVE remains disabled, with no paid selector, purchased
+  entitlement, deployment or store product. The EUR 1.99 planning target does not
+  change the Marketplace catalog or existing VIP/premium benefits.
+
 - 2026-12-12: Reviewed the isolated LIVE authority/persistence experiment and
   extraction of shared relationship projection, nomination bias and state types.
   The existing Social/Reality calculations and public module exports are

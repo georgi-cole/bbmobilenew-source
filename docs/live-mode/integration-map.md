@@ -68,6 +68,17 @@ Portability hazards to resolve in LIVE-003:
 3. `gameSlice.createInitialGameState` reads local profile/launch information, while `src/store/store.ts` initializes persistence, audio and cloud observers. Extract a data-only season constructor rather than import the application singleton.
 4. `src/social/realitySeasonSimulation.ts` is a synthetic social harness: it constructs actors/resources and selects ceremony participants for its own simulation. Its replay digest is useful for domain regressions, but it does not prove that the real Classic lifecycle reaches the finale.
 
+## Implemented nomination boundary (2026-12-12)
+
+A fresh v2 server profile now uses shared Classic phase-entry, nomination-scoring,
+LOH intent and competition-perception kernels. Existing browser exports delegate
+to those kernels. Its real initial block is committed with the canonical Reality
+ceremony, including promise and alliance consequences. Incoming/Drama scheduling
+is explicitly paused and empty; there is no arbitrary save import. See
+[nominations](nominations.md) for the supported matrix, actual Classic parity
+fixtures and durable replay behavior. The remaining writers above still need
+explicit ownership before expanding the route.
+
 ## Knowledge and visibility
 
 `src/social/reality/types.ts` distinguishes directed relationships, actor memories, facts/beliefs, promises, secrets, interactions and events. `knowledge.ts` supplies actor/human/public/jury visibility checks; `memory.ts` supplies per-owner retrieval. A LIVE prompt should be assembled from the actor's permitted projection and trusted legal actions, not the complete `GameState` or a client-supplied memory summary. A fact in the server's canonical store is not automatically known by every NPC.
