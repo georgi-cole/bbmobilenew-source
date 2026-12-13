@@ -23,6 +23,8 @@ import { addRealityFact } from '../../../social/reality/knowledge'
 import type { RealityFact } from '../../../social/reality/types'
 import { createRealityAlliance } from '../../../social/reality/relationshipForms'
 import IncomingInteractionsInbox from '../IncomingInteractionsInbox'
+import { selectRequiredIncomingDecision } from '../../../social/incomingDecisions'
+import { conversationTimeline } from '../../../live/season/conversationTimeline'
 
 const liveRuntime = vi.hoisted(() => ({ enabled: false }))
 vi.mock('../../../live/season/runtime', () => ({
@@ -69,7 +71,7 @@ function getNonUserPlayer(store: ReturnType<typeof makeStore>) {
 }
 
 describe('IncomingInteractionsInbox', () => {
-  it('opens the same LIVE conversation for an incoming offer without answering it twice', () => {
+  it('opens the required LIVE offer, puts the opener in chat, and lifts its Play gate without accepting it', () => {
     liveRuntime.enabled = true
     const game = createInitialGameState()
     game.phase = 'social_1'
@@ -92,6 +94,7 @@ describe('IncomingInteractionsInbox', () => {
     )
     store.dispatch(openIncomingInbox())
     renderInbox(store)
+    expect(selectRequiredIncomingDecision(store.getState())?.id).toBe('live-current-offer')
     expect(screen.queryByRole('button', { name: 'Compare your plans' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
     expect(store.getState().social.incomingInboxOpen).toBe(false)
@@ -105,6 +108,51 @@ describe('IncomingInteractionsInbox', () => {
         .getState()
         .social.incomingInteractions.find((entry) => entry.id === 'live-current-offer')
     ).toMatchObject({ read: true, resolved: false })
+    expect(selectRequiredIncomingDecision(store.getState())).toBeNull()
+    const lines = conversationTimeline(
+      [],
+      store.getState().game.liveSeason?.conversationEntries ?? [],
+      actor.id
+    )
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({
+      role: 'assistant',
+      targetId: actor.id,
+      text: 'Can we agree to protect each other?',
+    })
+    act(() => store.dispatch(openIncomingInbox()))
+    fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
+    expect(store.getState().game.liveSeason?.conversationEntries).toHaveLength(1)
+  })
+
+  it('moves an opened optional LIVE message out of Incoming', () => {
+    liveRuntime.enabled = true
+    const game = createInitialGameState()
+    game.phase = 'social_1'
+    game.liveSeason = { enabled: true, version: 1, weekendsEnabled: false, appliedReplyIds: [] }
+    const store = makeInboxStoreForGame(game)
+    store.dispatch(
+      pushIncomingInteraction({
+        id: 'optional-opener',
+        fromId: getNonUserPlayer(store).id,
+        type: 'compliment',
+        text: 'You found your feet quickly in here.',
+        createdAt: 1,
+        createdWeek: game.week,
+        expiresAtWeek: game.week,
+        requiresResponse: false,
+        read: false,
+        resolved: false,
+      })
+    )
+    store.dispatch(openIncomingInbox())
+    renderInbox(store)
+    fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
+    act(() => store.dispatch(openIncomingInbox()))
+    expect(screen.queryByText('You found your feet quickly in here.')).not.toBeInTheDocument()
+    expect(store.getState().game.liveSeason?.conversationEntries?.[0].reply).toBe(
+      'You found your feet quickly in here.'
+    )
   })
 
   it('shows an AI group invitation in Incoming after member approval and accepts it there', async () => {

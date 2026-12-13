@@ -83,6 +83,11 @@ import {
 import IncomingInteractionIcon from './IncomingInteractionIcon'
 import { isLiveSeasonRuntime } from '../../live/season/runtime'
 import { isLiveSeasonChatPhase } from '../../live/season/protocol'
+import {
+  liveIncomingEntryId,
+  recordLiveConversationEntry,
+} from '../../live/season/conversationState'
+import { liveSeasonFallbackReason, useLiveSeasonClient } from '../../live/season/client'
 import './IncomingInteractionsInbox.css'
 
 function formatResponseLabel(interaction: IncomingInteraction): string {
@@ -623,6 +628,19 @@ export default function IncomingInteractionsInbox() {
   const [, refreshContextualGuides] = useState(0)
 
   const players = game.players
+  const liveSeason = isLiveSeasonRuntime && game.liveSeason?.enabled === true
+  const liveClient = useLiveSeasonClient()
+  const liveThreadsAvailable =
+    liveSeason && !liveSeasonFallbackReason(liveClient, game.gameId, game.week)
+  const openedLiveEntries = useMemo(
+    () =>
+      new Set(
+        game.liveSeason?.conversationEntries
+          ?.filter((entry) => entry.source === 'incoming')
+          .map((entry) => entry.requestId)
+      ),
+    [game.liveSeason?.conversationEntries]
+  )
   const currentWeek = game.week ?? 1
   const humanPlayer = players.find((player) => player.isUser)
   const socialModuleAvailability = useMemo(() => getIncomingSocialModuleAvailability(game), [game])
@@ -672,9 +690,17 @@ export default function IncomingInteractionsInbox() {
   const visibleConversationInteractions = useMemo(
     () =>
       sortedInteractions.filter(
-        (entry) => !entry.interaction.resolved || recentlyResolvedIds.has(entry.interaction.id)
+        ({ interaction, policy }) =>
+          recentlyResolvedIds.has(interaction.id) ||
+          (!interaction.resolved &&
+            !(
+              liveThreadsAvailable &&
+              policy === 'optional' &&
+              interaction.read &&
+              openedLiveEntries.has(liveIncomingEntryId(interaction.id))
+            ))
       ),
-    [sortedInteractions, recentlyResolvedIds]
+    [sortedInteractions, recentlyResolvedIds, liveThreadsAvailable, openedLiveEntries]
   )
   const resolvedInteractions = useMemo(
     () =>
@@ -710,10 +736,13 @@ export default function IncomingInteractionsInbox() {
     [dramaNetwork.beliefs, humanPlayer]
   )
 
-  const openConversationCount = openInteractions.filter(
+  const visibleOpenInteractions = liveSeason
+    ? visibleConversationInteractions.filter(({ interaction }) => !interaction.resolved)
+    : openInteractions
+  const openConversationCount = visibleOpenInteractions.filter(
     ({ policy }) => policy !== 'readOnly'
   ).length
-  const houseUpdateCount = openInteractions.length - openConversationCount
+  const houseUpdateCount = visibleOpenInteractions.length - openConversationCount
   const headerSummary =
     [
       required ? 'Reply required' : null,
@@ -763,8 +792,7 @@ export default function IncomingInteractionsInbox() {
   const canOpenLiveThread = (actorId: string) => {
     const actor = playerById.get(actorId)
     return Boolean(
-      isLiveSeasonRuntime &&
-      game.liveSeason?.enabled &&
+      liveThreadsAvailable &&
       isLiveSeasonChatPhase(game.phase) &&
       actor &&
       !actor.isUser &&
@@ -775,13 +803,15 @@ export default function IncomingInteractionsInbox() {
     entryId: string,
     actorId: string,
     text: string,
-    interactionId?: string
+    interaction?: IncomingInteraction
   ) => {
     const actor = playerById.get(actorId)!
+    const requestId = liveIncomingEntryId(entryId)
+    const opened = openedLiveEntries.has(requestId)
     return (
       <article
         key={entryId}
-        className="inbox-item inbox-item--unread"
+        className={opened || interaction?.read ? 'inbox-item' : 'inbox-item inbox-item--unread'}
         role="listitem"
         data-interaction-id={entryId}
       >
@@ -798,7 +828,25 @@ export default function IncomingInteractionsInbox() {
             type="button"
             className="inbox-action inbox-action--positive"
             onClick={() => {
-              if (interactionId) dispatch(markIncomingInteractionRead(interactionId))
+              if (!opened)
+                dispatch(
+                  recordLiveConversationEntry({
+                    seasonId: game.gameId,
+                    entry: {
+                      id: requestId,
+                      requestId,
+                      targetId: actorId,
+                      day: interaction?.createdDay ?? interaction?.createdWeek ?? currentWeek,
+                      phase: interaction?.createdPhase ?? game.phase,
+                      createdAt: interaction?.createdAt ?? Date.now(),
+                      source: 'incoming',
+                      reply: text,
+                      replySpeaker: 'housemate',
+                      status: 'completed',
+                    },
+                  })
+                )
+              if (interaction) dispatch(markIncomingInteractionRead(interaction.id))
               dispatch(closeIncomingInbox())
               dispatch(openSocialPanel({ targetId: actorId, actionId: 'live_chat' }))
             }}
@@ -817,7 +865,7 @@ export default function IncomingInteractionsInbox() {
     showActions: boolean
   ) => {
     if (!interaction.resolved && policy !== 'readOnly' && canOpenLiveThread(interaction.fromId))
-      return liveThreadEntry(interaction.id, interaction.fromId, interaction.text, interaction.id)
+      return liveThreadEntry(interaction.id, interaction.fromId, interaction.text, interaction)
     const interactionDramaMode =
       getInteractionSocialMode(interaction, { game, settings, vip }) === 'drama'
     return (

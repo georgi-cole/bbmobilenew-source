@@ -184,6 +184,7 @@ describe('authoritative LIVE conversation commands', () => {
     ).toMatchObject({ disabled: false })
     const intent = { kind: 'social', actionId: 'ask_safety_plan' } as const
     const first = dispatch(executeLiveConversationCommand(command(intent, 'finn')))
+    expect(first.reply).toBe('I am closest to Nico, but I will make my decision at the ceremony.')
     const remaining = state().social.energyBank.human
     const second = dispatch(executeLiveConversationCommand(command(intent, 'finn')))
     expect(second.reply).toBe(first.reply)

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { LiveSeasonClient } from './client'
+import { LiveSeasonClient, liveSeasonFallbackReason } from './client'
 import {
   getLiveSeasonContextKey,
   type LiveSeasonChatRequest,
@@ -193,6 +193,7 @@ describe('full-season local AI client', () => {
     original.nomineeIds.push('nova')
     expect(client.getSnapshot().pending?.context.nomineeIds).toEqual([])
     expect(client.getSnapshot().pending?.text).toBe('What is your plan?')
+    expect(liveSeasonFallbackReason(client.getSnapshot(), 'season-1', 2)).toBe('network_unknown')
 
     const received = vi.fn()
     const retryFetch = vi.fn<typeof fetch>(async (url, options) => {
@@ -230,6 +231,26 @@ describe('full-season local AI client', () => {
     expect(received).toHaveBeenCalledTimes(1)
     expect(restored.getSnapshot().pending).toBeNull()
     expect(storage.contents.size).toBe(0)
+  })
+
+  it('automatically recovers one interrupted response using the original request body', async () => {
+    const bodies: string[] = []
+    const seenReceipt = vi.fn()
+    const fetchImpl = vi.fn<typeof fetch>(async (url, options) => {
+      if (String(url).startsWith('/live-season/session')) return response(status())
+      bodies.push(String(options?.body))
+      if (bodies.length === 1) throw new Error('connection lost after dispatch')
+      const request = JSON.parse(bodies[0]) as LiveSeasonChatRequest
+      return response({ status: 'ok', chat: status(), receipt: { requestId: request.requestId } })
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.onReceipt(seenReceipt)
+    client.setScope('season-1', 2)
+    await client.refresh()
+    await client.send(context(), 'Do you want her to use Safety?')
+    expect(bodies).toEqual([bodies[0], bodies[0]])
+    expect(seenReceipt).toHaveBeenCalledTimes(1)
+    expect(client.getSnapshot().pending).toBeNull()
   })
 
   it('waits for the previous bootstrap before a new season GET and never restores old scope', async () => {

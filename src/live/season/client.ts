@@ -128,6 +128,8 @@ export class LiveSeasonClient {
     const nextId = this.enabled() ? seasonId : null
     if (this.state.seasonId === nextId && this.state.day === day) return
     this.scopeEpoch += 1
+    if (nextId && this.state.pending && this.state.pending.context.seasonId !== nextId)
+      this.keepPending(null)
     this.update({
       seasonId: nextId,
       day,
@@ -260,19 +262,15 @@ export class LiveSeasonClient {
     }
   }
 
-  private ready(): LiveSeasonStatus {
+  private ready(allowPending = false): LiveSeasonStatus {
     if (!this.enabled() || !this.state.seasonId || !this.state.session)
       throw new Error('server_unavailable')
-    if (this.state.busy || this.state.pending) throw new Error('request_pending')
+    if (this.state.busy || (this.state.pending && !allowPending)) throw new Error('request_pending')
     return this.state.session
   }
 
   async configure(provider: LiveSeasonProvider, apiKey: string, remember = false): Promise<void> {
-    if (
-      (!this.state.session || this.state.error === 'server_unavailable') &&
-      !this.state.busy &&
-      !this.state.pending
-    ) {
+    if ((!this.state.session || this.state.error === 'server_unavailable') && !this.state.busy) {
       const epoch = this.scopeEpoch
       await this.refresh()
       if (epoch !== this.scopeEpoch) throw new Error('stale_context')
@@ -308,8 +306,8 @@ export class LiveSeasonClient {
     success: 'configured' | 'disconnected'
   ): Promise<void> {
     if (action === 'reconnect') {
-      if (this.state.busy || this.state.pending) throw new Error('request_pending')
-    } else this.ready()
+      if (this.state.busy) throw new Error('request_pending')
+    } else this.ready(action === 'configure' && !this.state.session?.configured)
     this.mutationSequence += 1
     this.update({ busy: true, error: null, notice: null })
     try {
@@ -351,7 +349,7 @@ export class LiveSeasonClient {
     )
       throw new Error('invalid_message')
     this.keepPending({ requestId, kind, text: text.trim(), context })
-    await this.retry()
+    await this.retry(kind === 'chat')
   }
 
   /** Private narration has an immediate local fallback, so it never enters the Social retry queue. */
@@ -403,7 +401,17 @@ export class LiveSeasonClient {
     }
   }
 
-  async retry(): Promise<void> {
+  private async requestChat(pending: LiveSeasonChatRequest): Promise<LiveSeasonChatResponse> {
+    const result = await this.request<LiveSeasonChatResponse>('/live-season/chat', pending)
+    if (
+      !['ok', 'rejected', 'fallback'].includes(result.status) ||
+      !this.validSession(result.chat, pending.context.seasonId)
+    )
+      throw new Error('invalid_response')
+    return result
+  }
+
+  async retry(recoverTransport = false): Promise<void> {
     const pending = this.state.pending
     if (!pending || this.state.busy || !this.state.session || !this.enabled()) return
     const epoch = this.scopeEpoch
@@ -413,12 +421,15 @@ export class LiveSeasonClient {
     try {
       let result: LiveSeasonChatResponse
       try {
-        result = await this.request<LiveSeasonChatResponse>('/live-season/chat', pending)
-        if (
-          !['ok', 'rejected', 'fallback'].includes(result.status) ||
-          !this.validSession(result.chat, pending.context.seasonId)
-        )
-          throw new Error('invalid_response')
+        try {
+          result = await this.requestChat(pending)
+        } catch (error) {
+          if (!recoverTransport || error instanceof LiveSeasonPreflightRejection) throw error
+          // Keep the composer blocked during one bounded, exact-ID transport recovery.
+          await new Promise<void>((resolve) => setTimeout(resolve, 750))
+          if (epoch !== this.scopeEpoch) throw error
+          result = await this.requestChat(pending)
+        }
       } catch (error) {
         if (error instanceof LiveSeasonPreflightRejection) {
           terminal = true
@@ -478,12 +489,13 @@ export function liveSeasonFallbackReason(
   seasonId: string,
   day: number
 ): string | null {
-  if (client.seasonId !== seasonId || client.day !== day || client.pending) return null
+  if (client.seasonId !== seasonId || client.day !== day || client.busy) return null
 
   if (
     client.error &&
     [
       'server_unavailable',
+      'network_unknown',
       'invalid_session',
       'session_mismatch',
       'saved_key_mismatch',
@@ -502,7 +514,7 @@ export function liveSeasonFallbackReason(
   if (client.session?.available === false && client.session.reason !== 'chat_in_flight')
     return client.session.reason ?? 'server_unavailable'
 
-  return null
+  return client.pending && !client.loading ? 'request_pending' : null
 }
 
 /** Stable reason codes stay in the transport; the surface owns the selected language. */

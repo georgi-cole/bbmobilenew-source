@@ -268,7 +268,7 @@ export default function SocialPanelV2() {
   const livePhase = liveSeasonEnabled && isLiveSeasonChatPhase(game.phase)
   const liveConversationMode =
     livePhase && !liveSeasonFallbackReason(liveClient, game.gameId, game.week)
-  const liveActionPending = livePhase && Boolean(liveClient.busy || liveClient.pending)
+  const liveActionPending = liveConversationMode && Boolean(liveClient.busy || liveClient.pending)
   const settings = useAppSelector((state) => state.settings, comparePanelState)
   const vip = useAppSelector((state) => state.vip, comparePanelState)
   const socialState = useAppSelector((state) => state.social, comparePanelState)
@@ -1761,10 +1761,13 @@ export default function SocialPanelV2() {
   )
 
   const handleExecute = useCallback(() => {
-    // A provider receipt may still change this same social state. Settle that
-    // exact request before accepting another action through the advanced surface.
     const pendingLiveRequest = liveSeasonClient.getSnapshot()
-    if (livePhase && (pendingLiveRequest.busy || pendingLiveRequest.pending)) {
+    const { gameId, week } = appStore.getState().game
+    if (
+      livePhase &&
+      (pendingLiveRequest.busy || pendingLiveRequest.pending) &&
+      !liveSeasonFallbackReason(pendingLiveRequest, gameId, week)
+    ) {
       setFeedbackMsg('Finish the pending LIVE reply before choosing another action.')
       return
     }

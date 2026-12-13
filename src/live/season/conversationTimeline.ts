@@ -12,7 +12,7 @@ export interface LiveConversationLine {
   role: 'user' | 'assistant' | 'system'
   text: string
   day: number
-  source: 'ai' | 'guided' | 'task'
+  source: LiveConversationEntry['source']
   targetId: string
   allianceId?: string
   audienceIds?: string[]
@@ -50,7 +50,7 @@ export function conversationTimeline(
     const turn = turns.get(message.requestId) ?? {
       order: turns.size,
       day: message.day,
-      time: 0,
+      time: message.createdAt ?? 0,
       messages: [],
     }
     turn.messages.push(message)
@@ -110,7 +110,9 @@ export function conversationTimeline(
           ? { allianceId: entry.allianceId, audienceIds: entry.audienceIds }
           : {}),
         status: recoveredReply ? 'completed' : entry.status,
-        initiative: turn.messages.some((message) => message.kind === 'initiative'),
+        initiative:
+          entry.source === 'incoming' ||
+          turn.messages.some((message) => message.kind === 'initiative'),
       })
       return lines
     })

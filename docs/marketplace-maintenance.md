@@ -44,6 +44,11 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-14: Reviewed the local LIVE playtest changes to the Faux TV Social
+  prompts and the required Incoming gate. Opening a required LIVE conversation
+  permits progression while its offer can still be answered. Existing
+  Marketplace prices, entitlements, and benefits continue to apply.
+
 - 2026-12-12: Reviewed the shared Classic day reset, first-day participation,
   Pulse archive, ambient social update and weather-generation extraction for the
   disabled LIVE v5 prototype. The profile now reaches Day 2 `week_start` and stops

@@ -1666,6 +1666,52 @@ describe('unified LIVE conversation contract', () => {
     ).toBeUndefined()
   })
 
+  it('treats a Safety opinion as dialogue and keeps its follow-up off the nomination route', () => {
+    const request = command(
+      'use-safety',
+      { phase: 'pos_results', safetyWinnerId: 'rae', language: 'en' },
+      'Do u want her to use thesafety?'
+    )
+    const wrongPlan = {
+      text: 'My target is nova.',
+      effect: ZERO,
+      intent: { kind: 'social' as const, actionId: 'ask_loh_target' },
+    }
+    expect(prepareLiveSeasonReply(request, wrongPlan)).toEqual({
+      text: 'It depends who would come off the block. I want to hear what rae is thinking first.',
+      effect: ZERO,
+    })
+    const correctOpinion = {
+      text: 'I would prefer Rae to keep Safety. I am comfortable with this block.',
+      effect: ZERO,
+    }
+    expect(prepareLiveSeasonReply(request, correctOpinion)).toEqual(correctOpinion)
+    expect(
+      prepareLiveSeasonReply({ ...request, text: 'what names?' }, wrongPlan, [
+        {
+          id: 'prior',
+          requestId: request.requestId,
+          targetId: request.context.actor.id,
+          role: 'user',
+          text: request.text,
+          day: request.context.day,
+          phase: request.context.phase,
+          kind: 'chat',
+        },
+      ])
+    ).toEqual({ text: 'I meant whether Safety will change the block.', effect: ZERO })
+    expect(
+      prepareLiveSeasonReply(
+        {
+          ...request,
+          context: { ...request.context, safetyWinnerId: request.context.actor.id },
+          text: 'not much here, u gonna use the veto or no?',
+        },
+        correctOpinion
+      ).intent
+    ).toEqual({ kind: 'social', actionId: 'ask_safety_plan' })
+  })
+
   it('guards undisclosed or invented own-plan claims while preserving an approved decoy', () => {
     const request = command('claim')
     request.context.actor.ownNominationPlan = {

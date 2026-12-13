@@ -768,6 +768,17 @@ function questionWithoutGreeting(value: string) {
     .toLocaleLowerCase()
     .replace(/^(?:hey|hi|hello)(?:\s+(?:guys|team|everyone))?[,!\s]+/u, '')
     .replace(/^whoa\s+re\b/u, 'who are')
+    .replace(/\bthe(?=safety\b)/gu, 'the ')
+}
+
+const safetyTopic = /\b(?:safety|veto|save|saving)\b|спасиш|спасяв|защит|вето/u
+const safetyUse = /\b(?:us(?:e|es|ing)|play(?:s|ing)?|hold|keep|sav(?:e|es|ing))\b|използва|запази/u
+const safetyPreference =
+  /\b(?:(?:you|u)\s+(?:want|hope|prefer|think|wish)|would you rather|should)\b|искаш ли|предпочиташ|според теб/u
+const ownSafetyQuestion = /\b(?:you|u)\s+(?:gonna|going to|intend to|planning to|using|use|play)\b/u
+
+function asksAboutSafetyPreference(text: string) {
+  return safetyTopic.test(text) && safetyUse.test(text) && safetyPreference.test(text)
 }
 
 function followedANominationQuestion(
@@ -799,7 +810,12 @@ function followedANominationQuestion(
   })
 }
 
-function hasUnconfirmedNominationNames(context: LiveSeasonContext, reply: string, userText = '') {
+function hasUnconfirmedNominationNames(
+  context: LiveSeasonContext,
+  reply: string,
+  userText = '',
+  knownTopicActors: readonly string[] = []
+) {
   if (context.actor.id !== context.lohId) return false
   const plan = context.actor.ownNominationPlan
   const question = questionWithoutGreeting(userText)
@@ -811,7 +827,11 @@ function hasUnconfirmedNominationNames(context: LiveSeasonContext, reply: string
     !(asksForNames && /\bgroup alliance\b/iu.test(reply))
   )
     return false
-  const allowed = new Set([disclosedTarget(context), ...revealedNominees(context)])
+  const allowed = new Set([
+    disclosedTarget(context),
+    ...revealedNominees(context),
+    ...knownTopicActors,
+  ])
   if (plan && context.actor.listenerDisclosure?.outcome === 'truthful' && !context.alliance)
     for (const id of [...plan.nomineeIds, plan.targetId, plan.replacementId, ...plan.pawnIds])
       allowed.add(id)
@@ -927,6 +947,7 @@ export function buildLiveSeasonChatInput(
       ? 'Use availableMoves for this thread. For social or shared alliance actions, a null entry addresses this conversation directly; a list requires a subjectId from the list. Only use listed vote targets, contacts and report topics. If no move fits, answer in character with intent null.'
       : `Social intents use kind social and an existing actionId: ${LIVE_CONVERSATION_SOCIAL_ACTIONS.join(', ')}. Use subjectId for the person discussed, never a made-up ID.`,
     'Use social ask_loh_target for questions about your current nominations, including requests for names or whether you would nominate the player. Use social ask_safety_plan for your intended Safety use. In either case supply no roster or subject. Speak in first person. Respect listenerDisclosure and deliberate decoys; never invent names or guarantee safety.',
+    'Only the Safety holder can give their own Safety plan. If asked whether you want someone else to use Safety, answer as an opinion with intent null. Stay on Safety rather than switching to nomination targets. Veto means Safety.',
     'To respond to an existing incoming offer use kind incoming with its exact interactionId and choiceId. Do not create a fresh duplicate deal. Group alliance intents use kind alliance: actionId found with name and participantIds; admit with allianceId and subjectId (the current group for an invitation discussed there, or a namedInvitationGroups ID and the current housemate ID for a private invitation to them); accept/decline with the exact currentAllianceOffers interactionId; leave/rename with a sharedAlliances allianceId (and name for rename). For open-ended actions untilDay is null. Ask for clarification about explicit duration or conditional terms. Do not promise consent on behalf of absent players.',
     'Further alliance management uses the existing roles and consent rules: appoint, transfer, remove or suggest_remove need allianceId and subjectId; clear_coleader, dissolve, renew and keep_name need allianceId; suggest_rename needs allianceId and name; withdraw needs the exact owned request interactionId. Names must be 2–28 characters. Accept may include leaveAllianceId only when the human explicitly chooses the existing group to leave. Never choose their departure, officer or member on their behalf.',
     'A clear human commitment to vote against someone uses kind vote_commitment and subjectId; it records the human’s vow, never your vow. A request that YOU vote against a nominee uses social rally_votes_against with that subjectId, which the game can accept or refuse. Discussing a possible vote is not committing. Social protect means the HUMAN offers protection to you; do not reverse who owes whom. Asking you to speak to the current leader or Safety holder uses kind investigate with that contact’s subjectId; actionId check_report asks for an already scheduled report and may omit subjectId. Never say you will perform an unrecorded task. Uncertain requests require a short clarifying question with intent null.',
@@ -1305,7 +1326,7 @@ function groundLiveSeasonReply(
     /\b(?:nominat\w*|nominees?|noms|targets?|block|pawn|replacement)\b|putting up|put on|want out|номин|мишен|цел|пешка/u.test(
       question
     )
-  const safetyTopic = /\b(?:safety|veto|save|saving)\b|спасиш|спасяв|защит/u.test(question)
+  const asksAboutSafety = safetyTopic.test(question)
   const groupVoteQuestion =
     /^(?:(?:who|which nominee) (?:are|should|will|do) we (?:vot(?:e|ing)|evict(?:ing)?|send(?:ing)? home)\b|(?:who|which nominee) gets our vote\b|(?:за кого|кого) (?:ще|да) (?:гласуваме|изгоним|изпратим)(?=$|[\s?!.]))/u.test(
       question
@@ -1319,6 +1340,60 @@ function groundLiveSeasonReply(
     effect: zero,
     intent,
   })
+  if (
+    request.kind === 'chat' &&
+    !c.alliance &&
+    c.safetyWinnerId &&
+    ['pos_results', 'pos_ceremony'].includes(c.phase)
+  ) {
+    const holdsSafety = c.actor.id === c.safetyWinnerId
+    const lastPlayerTurn = messages
+      .filter(
+        (message) =>
+          message.role === 'user' &&
+          message.targetId === c.actor.id &&
+          message.day === c.day &&
+          !message.allianceId
+      )
+      .at(-1)
+    const asksWhichNames =
+      !holdsSafety &&
+      namesRequest.test(question) &&
+      lastPlayerTurn &&
+      asksAboutSafetyPreference(questionWithoutGreeting(lastPlayerTurn.text))
+    if (!holdsSafety && (asksAboutSafetyPreference(question) || asksWhichNames)) {
+      const holder = c.cast.find(
+        (person) => person.id === c.safetyWinnerId && !person.isHuman
+      )?.name
+      if (
+        !asksWhichNames &&
+        !reply.intent &&
+        !hasUnconfirmedNominationNames(c, reply.text, request.text, [c.safetyWinnerId]) &&
+        /\b(?:safety|veto|use it|uses it|play it|block|nominations)\b|вето|номинаци/u.test(
+          reply.text.toLowerCase()
+        )
+      )
+        return reply
+      return {
+        text: asksWhichNames
+          ? c.language === 'bg'
+            ? 'Имах предвид дали Силата ще промени номинациите.'
+            : 'I meant whether Safety will change the block.'
+          : c.language === 'bg'
+            ? 'Зависи кой ще бъде спасен. Първо искам да чуя какво мисли човекът със Силата.'
+            : `It depends who would come off the block. I want to hear what ${holder ?? 'the Safety holder'} is thinking first.`,
+        effect: zero,
+      }
+    }
+    if (
+      holdsSafety &&
+      asksAboutSafety &&
+      ownSafetyQuestion.test(question) &&
+      !hypotheticalOrPast &&
+      (!reply.intent || reply.intent.actionId === 'ask_safety_plan')
+    )
+      return planInquiry({ kind: 'social', actionId: 'ask_safety_plan' })
+  }
   if (request.kind === 'chat' && c.alliance && groupVoteQuestion)
     return {
       ...reply,
@@ -1412,7 +1487,7 @@ function groundLiveSeasonReply(
     return { ...groundedReply, intent }
   }
   if (request.kind === 'chat' && directQuestion && !hypotheticalOrPast) {
-    if (c.alliance && (nominationTopic || safetyTopic))
+    if (c.alliance && (nominationTopic || asksAboutSafety))
       return {
         ...reply,
         effect: zero,
@@ -1421,7 +1496,7 @@ function groundLiveSeasonReply(
     if (
       c.actor.id === c.safetyWinnerId &&
       ['pos_results', 'pos_ceremony'].includes(c.phase) &&
-      safetyTopic
+      asksAboutSafety
     )
       return planInquiry({ kind: 'social', actionId: 'ask_safety_plan' })
   }

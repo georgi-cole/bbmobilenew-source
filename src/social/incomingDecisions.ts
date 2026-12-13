@@ -1,4 +1,5 @@
 import type { GameState } from '../types'
+import { isLiveSeasonRuntime } from '../live/season/runtime'
 import {
   compareIncomingClock,
   getIncomingDeadline,
@@ -66,9 +67,11 @@ export function selectRequiredIncomingDecision(
   ) {
     return null
   }
+  const live = isLiveSeasonRuntime && game.liveSeason?.enabled === true
   return (
-    social.incomingInteractions.find((interaction) =>
-      isRequiredIncomingDecision(state, interaction)
+    social.incomingInteractions.find(
+      (interaction) =>
+        (!live || !interaction.read) && isRequiredIncomingDecision(state, interaction)
     ) ?? null
   )
 }

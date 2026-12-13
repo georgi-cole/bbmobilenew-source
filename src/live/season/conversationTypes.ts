@@ -104,7 +104,7 @@ export interface LiveConversationEntry {
   day: number
   phase: string
   createdAt: number
-  source: 'ai' | 'guided' | 'task'
+  source: 'ai' | 'guided' | 'task' | 'incoming'
   userText?: string
   reply: string
   replySpeaker?: 'system' | 'housemate'
@@ -126,15 +126,28 @@ export function isLiveConversationSystemReply(entry: LiveConversationEntry): boo
   )
 }
 
-/** Translate known LOH receipt copy for dialogue, including turns saved by older builds. */
+/** Speak canonical inquiry outcomes in character, including receipts from older saves. */
 export function liveConversationReply(entry: LiveConversationEntry): string {
-  if (
-    entry.intent?.kind !== 'social' ||
-    entry.intent.actionId !== 'ask_loh_target' ||
-    isLiveConversationSystemReply(entry)
-  )
-    return entry.reply
+  if (entry.intent?.kind !== 'social' || isLiveConversationSystemReply(entry)) return entry.reply
   const reply = entry.reply.trim()
+  if (entry.intent.actionId === 'ask_safety_plan') {
+    if (reply.endsWith(' stayed vague and said everyone would learn the decision at the ceremony.'))
+      return 'I am keeping my decision to myself until the Safety ceremony.'
+    if (reply.endsWith(' said they have no real choice: they intend to use Safety on themselves.'))
+      return 'I am on the block. I intend to use Safety on myself.'
+    const preference =
+      /^.+? has not committed to a Safety choice\. (.+?) is the nominee they seem closest to, but the ceremony will decide\.$/u.exec(
+        reply
+      )
+    if (preference)
+      return `I am closest to ${preference[1]}, but I will make my decision at the ceremony.`
+    if (reply.endsWith(' You are the nominee they seem closest to, but the ceremony will decide.'))
+      return 'I am closest to you out of the nominees, but I will make my decision at the ceremony.'
+    if (reply.endsWith(' said they have not settled on a Safety choice.'))
+      return 'I have not decided whether to use Safety yet.'
+    return entry.reply
+  }
+  if (entry.intent.actionId !== 'ask_loh_target') return entry.reply
   if (reply.endsWith(' kept the opening nomination plan vague.'))
     return 'I am keeping my opening nominations to myself for now.'
   if (reply.endsWith(' kept the replacement plan vague.'))

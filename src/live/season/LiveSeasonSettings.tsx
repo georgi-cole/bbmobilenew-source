@@ -17,7 +17,7 @@ export default function LiveSeasonSettings() {
   const [remember, setRemember] = useState(true)
   const session = client.session
   const busy = client.busy || client.loading
-  const blocked = busy || Boolean(client.pending)
+  const blocked = busy || Boolean(client.pending && session?.configured)
   const amount = (micro: number) =>
     new Intl.NumberFormat(language, {
       style: 'currency',

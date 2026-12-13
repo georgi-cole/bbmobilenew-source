@@ -58,7 +58,7 @@ import {
   manageAlliance,
   type AllianceManagementContext,
 } from '../../../social/reality/allianceManagement'
-import type { LiveSeasonClientState } from '../../../live/season/client'
+import { liveSeasonClient, type LiveSeasonClientState } from '../../../live/season/client'
 import { markSocialTutorialHandled } from '../../../onboarding/tutorialGuidePreference'
 import type { WeekendInterludeState } from '../../../types'
 
@@ -334,6 +334,42 @@ describe('SocialPanelV2 – visibility', () => {
       expect(document.querySelector('[data-action-id][aria-pressed="true"]')).toBeNull()
     } finally {
       vi.useRealTimers()
+    }
+  })
+
+  it('lets the original Social cards execute during an outage with a pending LIVE message', () => {
+    liveRuntime.enabled = true
+    const store = makeStore({ phase: 'social_1', liveSeason: true })
+    const game = store.getState().game
+    const actor = game.players.find((player) => !player.isUser)!
+    liveRuntime.client = {
+      ...liveSeasonClient.getSnapshot(),
+      seasonId: game.gameId,
+      day: game.week,
+      error: 'server_unavailable',
+      pending: {
+        requestId: 'stuck',
+        kind: 'chat',
+        text: 'Hello',
+        context: { seasonId: game.gameId, day: game.week, actor: { id: actor.id } } as NonNullable<
+          LiveSeasonClientState['pending']
+        >['context'],
+      },
+    }
+    const snapshot = vi.spyOn(liveSeasonClient, 'getSnapshot').mockReturnValue(liveRuntime.client)
+    try {
+      initManeuvers(store)
+      store.dispatch(openSocialPanel())
+      renderPanel(store)
+      fireEvent.click(screen.getByRole('button', { name: /Lay Low/i }))
+      const execute = screen.getByRole('button', { name: 'Execute' })
+      expect(execute).toBeEnabled()
+      fireEvent.click(execute)
+      expect(
+        store.getState().social.actionHistory?.some((action) => action.actionId === 'idle')
+      ).toBe(true)
+    } finally {
+      snapshot.mockRestore()
     }
   })
 

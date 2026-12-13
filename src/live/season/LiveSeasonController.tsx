@@ -50,13 +50,12 @@ export default function LiveSeasonController({ active = true }: { active?: boole
       !active ||
       client.error !== 'server_unavailable' ||
       client.loading ||
-      client.busy ||
-      (client.pending && client.session)
+      client.busy
     )
       return
     const retry = window.setTimeout(() => void liveSeasonClient.refresh(), 2500)
     return () => window.clearTimeout(retry)
-  }, [enabled, active, client.error, client.loading, client.busy, client.pending, client.session])
+  }, [enabled, active, client.error, client.loading, client.busy])
 
   useEffect(
     () =>

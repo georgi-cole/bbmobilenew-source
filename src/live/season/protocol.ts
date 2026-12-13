@@ -201,6 +201,7 @@ export interface LiveSeasonMessage {
   day: number
   phase: string
   kind: LiveSeasonRequestKind
+  createdAt?: number
   allianceId?: string
   audienceIds?: string[]
 }

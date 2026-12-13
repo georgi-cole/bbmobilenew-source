@@ -381,7 +381,8 @@ describe('LIVE conversation within the normal Social panel', () => {
       context: {} as LiveSeasonContext,
     }
     render(<LiveSeasonConversation target={lia} />)
-    expect(screen.getByRole('button', { name: 'Изпрати' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Изпрати' })).not.toBeInTheDocument()
+    expect(screen.getByText('Можеш да продължиш с действията в Social.')).toBeInTheDocument()
     await act(async () =>
       fireEvent.click(screen.getByRole('button', { name: 'Провери същата заявка' }))
     )

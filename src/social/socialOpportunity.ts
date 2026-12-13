@@ -2,6 +2,7 @@ import type { RootState } from '../store/store'
 import { canCastClassicEvictionVote } from '../store/criticalGameRules'
 import type { Player } from '../types'
 import { hasPresentationEventClaim } from '../broadcasting/fauxTvPresentation'
+import { isLiveSeasonRuntime } from '../live/season/runtime'
 import { isCurrentIncomingConversation } from './incomingDecisions'
 import { isIncomingIntelLead } from './incomingIntelLead'
 import { getRuntimeSocialActionById } from './socialActionManager'
@@ -154,7 +155,7 @@ export function selectSocialOpportunity(
       if (label) return { kind: 'incoming', label, interactionId: interaction.id }
     }
   }
-  if (!canShowTip('social')) return null
+  if ((isLiveSeasonRuntime && game.liveSeason?.enabled) || !canShowTip('social')) return null
 
   const drama = getEffectiveSocialMode(state) === 'drama'
   const vox = game.voxPopuli?.status === 'active'

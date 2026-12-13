@@ -279,9 +279,11 @@ export function createLiveSeasonChat(options: {
   }
   function history(seasonId: string, targetId?: string): LiveSeasonMessage[] {
     const sql =
-      'SELECT request_id,target_id,role,text,day,phase,kind,alliance_id,audience_json FROM live_season_chat_messages WHERE season_id=?' +
-      (targetId ? ' AND target_id=?' : '') +
-      ' ORDER BY sequence'
+      `SELECT m.request_id,m.target_id,m.role,m.text,m.day,m.phase,m.kind,m.alliance_id,m.audience_json,r.created_at
+       FROM live_season_chat_messages m LEFT JOIN live_season_chat_requests r
+       ON r.season_id=m.season_id AND r.request_id=m.request_id WHERE m.season_id=?` +
+      (targetId ? ' AND m.target_id=?' : '') +
+      ' ORDER BY m.sequence'
     const found = targetId ? db.prepare(sql).all(seasonId, targetId) : db.prepare(sql).all(seasonId)
     return found.map((row) => ({
       id: `${String(row.request_id)}:${String(row.role)}`,
@@ -292,6 +294,7 @@ export function createLiveSeasonChat(options: {
       day: Number(row.day),
       phase: String(row.phase),
       kind: row.kind as 'chat' | 'initiative',
+      ...(typeof row.created_at === 'number' ? { createdAt: row.created_at } : {}),
       ...(row.alliance_id
         ? {
             allianceId: String(row.alliance_id),
