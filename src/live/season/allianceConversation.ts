@@ -201,20 +201,23 @@ export function getLiveAllianceManagementChoices(state: RootState, targetId: str
     costs = free,
     reason?: string | null
   ) => {
+    const resourceShortfall =
+      !closed &&
+      !reason &&
+      (balances.energy < costs.energy ||
+        balances.influence < costs.influence ||
+        balances.info < costs.info)
     const disabledReason = closed
       ? 'Alliance decisions are closed in this phase.'
       : (reason ??
-        (balances.energy < costs.energy ||
-        balances.influence < costs.influence ||
-        balances.info < costs.info
-          ? 'Not enough social resources for this proposal.'
-          : undefined))
+        (resourceShortfall ? 'Not enough social resources for this proposal.' : undefined))
     choices.push({
       id,
       label,
       intent,
       costs,
       disabled: Boolean(disabledReason),
+      resourceShortfall,
       ...(disabledReason ? { reason: disabledReason } : {}),
     })
   }

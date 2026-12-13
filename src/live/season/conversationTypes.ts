@@ -1,5 +1,49 @@
 export const LIVE_CONVERSATION_SYSTEM_SPEAKER = 'the-big-eye'
 
+/** Proposals may select these existing rules, never dispatch an arbitrary Redux action. */
+export const LIVE_CONVERSATION_SOCIAL_ACTIONS = [
+  'compliment',
+  'reassure',
+  'whisper',
+  'share_personal_story',
+  'build_quiet_bond',
+  'apologize',
+  'repair_bond',
+  'ask_loh_target',
+  'ask_safety_plan',
+  'ask_why_nominated',
+  'ask_nomination_advice',
+  'ask_player_opinion',
+  'pitch_target',
+  'suggest_replacement',
+  'ask_use_safety',
+  'ask_hold_safety',
+  'rally_votes_against',
+  'warn_about_danger',
+  'warn_about_player',
+  'protect',
+  'proposeAlliance',
+  'consult_alliance',
+  'ride_or_die',
+  'share_intel',
+  'trade_secrets',
+  'break_alliance',
+] as const
+
+/** Null uses the current interlocutor. A list requires one of those subject IDs. */
+export type LiveMoveSubjects = Record<string, string[] | null>
+
+export interface LiveConversationMoves {
+  social: LiveMoveSubjects
+  alliances: Record<string, LiveMoveSubjects>
+  incoming?: Record<string, string[]>
+  pact: boolean
+  found: boolean
+  voteTargets: string[]
+  investigationContacts: string[]
+  reportContacts: string[]
+}
+
 /** Shared, data-only commands. Every command is revalidated by the normal game rules. */
 export interface LiveConversationIntent {
   kind: 'social' | 'incoming' | 'alliance' | 'vote_commitment' | 'investigate'
@@ -114,6 +158,7 @@ export interface LiveConversationChoice {
   intent: LiveConversationIntent
   costs?: { energy: number; influence: number; info: number }
   disabled?: boolean
+  resourceShortfall?: boolean
   reason?: string
 }
 

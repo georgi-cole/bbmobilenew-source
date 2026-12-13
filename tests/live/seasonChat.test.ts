@@ -562,7 +562,23 @@ describe('full-season local LIVE chat service', () => {
     await app.get()
     const key = 'sk-full-season-test-not-a-real-credential'
     expect((await app.post('configure', { provider: 'openai', apiKey: key })).status).toBe(200)
-    const request = command()
+    const request = command('bounded-with-moves', {
+      moves: {
+        social: {
+          ask_loh_target: null,
+          compliment: null,
+          reassure: null,
+          ask_player_opinion: ['ali', 'nova', 'rae', 'finn', 'mimi', 'aria'],
+        },
+        alliances: {},
+        incoming: {},
+        pact: true,
+        found: true,
+        voteTargets: [],
+        investigationContacts: [],
+        reportContacts: [],
+      },
+    })
     request.context.actor.beliefs = Array.from({ length: 12 }, (_, i) => ({
       kind: `BELIEF_${i}`,
       about: ['human'],
@@ -580,6 +596,7 @@ describe('full-season local LIVE chat service', () => {
       ) + Buffer.byteLength(JSON.stringify(wire.text.format.schema), 'utf8')
     ).toBeLessThanOrEqual(16_000)
     expect(JSON.stringify(wire)).not.toContain(key)
+    expect(JSON.parse(wire.input).availableMoves).toEqual(request.context.moves)
     expect(result.chat.limit.committedMicroEur).toBe(207)
   })
 
@@ -1138,6 +1155,174 @@ describe('full-season local context and exact memory', () => {
 })
 
 describe('unified LIVE conversation contract', () => {
+  it('projects current moves into the prompt and keeps an unavailable proposal in dialogue', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      providerResponse(
+        JSON.stringify({
+          reply: 'I will use Safety to save Nova.',
+          effect: { warmth: 2, trust: 2, respect: 2, suspicion: -2 },
+          intent: { kind: 'social', actionId: 'ask_use_safety', subjectId: 'nova' },
+        })
+      )
+    )
+    const app = await connected(fetchImpl)
+    const request = command(
+      'different-holder',
+      {
+        language: 'en',
+        phase: 'pos_results',
+        safetyWinnerId: 'rae',
+        nomineeIds: ['nova', 'ali'],
+        moves: {
+          social: { ask_player_opinion: ['nova', 'ali'] },
+          alliances: {},
+          pact: true,
+          found: true,
+          voteTargets: [],
+          investigationContacts: ['rae'],
+          reportContacts: [],
+        },
+      },
+      'I want to talk through what happens next.'
+    )
+    const result = await app.chat(request)
+    expect(result.status).toBe('ok')
+    expect(result.receipt?.intent).toBeUndefined()
+    expect(result.receipt?.effect).toEqual(ZERO)
+    expect(result.receipt?.text).not.toContain('use Safety')
+    const wire = JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))
+    expect(JSON.parse(wire.contents[0].parts[0].text).availableMoves).toEqual(request.context.moves)
+  })
+
+  it('only takes a founding roster and name from the player’s side of the conversation', () => {
+    const request = command(
+      'found-from-chat',
+      {
+        language: 'en',
+        moves: {
+          social: {},
+          alliances: {},
+          pact: true,
+          found: true,
+          voteTargets: [],
+          investigationContacts: [],
+          reportContacts: [],
+        },
+      },
+      'I could use a few people I can rely on here.'
+    )
+    const draft = parseLiveSeasonReply(
+      JSON.stringify({
+        reply: 'We have a deal with Mimi.',
+        effect: ZERO,
+        intent: {
+          kind: 'alliance',
+          actionId: 'found',
+          name: 'The Watch',
+          participantIds: ['human', 'lia', 'mimi'],
+        },
+      })
+    )!
+    expect(prepareLiveSeasonReply(request, draft)).toMatchObject({
+      text: 'Who else would you want in the alliance, and what should we call it?',
+      effect: ZERO,
+    })
+    expect(prepareLiveSeasonReply(request, draft).intent).toBeUndefined()
+    expect(
+      prepareLiveSeasonReply(
+        { ...request, text: 'Let’s form The Watch together with Mimi.' },
+        draft
+      ).intent
+    ).toEqual(draft.intent)
+  })
+
+  it.each([
+    {
+      intent: {
+        kind: 'social',
+        actionId: 'ask_player_opinion',
+        subjectId: 'mimi',
+        participantIds: ['human', 'lia', 'mimi'],
+      },
+      expected: { kind: 'social', actionId: 'ask_player_opinion', subjectId: 'mimi' },
+    },
+    {
+      intent: { kind: 'social', actionId: 'ask_player_opinion', subjectId: 'nova' },
+      expected: undefined,
+    },
+    {
+      intent: { kind: 'incoming', interactionId: 'offer-1', choiceId: 'join' },
+      expected: { kind: 'incoming', interactionId: 'offer-1', choiceId: 'join' },
+    },
+    {
+      intent: { kind: 'incoming', interactionId: 'offer-1', choiceId: 'invented' },
+      expected: undefined,
+    },
+    {
+      intent: { kind: 'incoming', interactionId: 'offer-1', choiceId: 'archived' },
+      expected: undefined,
+    },
+    {
+      intent: { kind: 'vote_commitment', subjectId: 'ali', untilDay: 1 },
+      expected: { kind: 'vote_commitment', subjectId: 'ali', untilDay: 1 },
+    },
+    { intent: { kind: 'vote_commitment', subjectId: 'ali', untilDay: 2 }, expected: undefined },
+    {
+      intent: { kind: 'investigate', subjectId: 'rae' },
+      expected: { kind: 'investigate', subjectId: 'rae' },
+    },
+    { intent: { kind: 'investigate', subjectId: 'lia' }, expected: undefined },
+    {
+      intent: { kind: 'alliance', actionId: 'rename', allianceId: 'watch', name: 'The Plan' },
+      expected: { kind: 'alliance', actionId: 'rename', allianceId: 'watch', name: 'The Plan' },
+    },
+    {
+      intent: { kind: 'alliance', actionId: 'dissolve', allianceId: 'watch' },
+      expected: undefined,
+    },
+  ])('binds only the current options for a $intent.kind draft', ({ intent, expected }) => {
+    const request = command(
+      'bind-options',
+      {
+        moves: {
+          social: { ask_player_opinion: ['mimi'] },
+          alliances: { watch: { rename: null } },
+          incoming: { 'offer-1': ['join'] },
+          pact: true,
+          found: true,
+          voteTargets: ['ali'],
+          investigationContacts: ['rae'],
+          reportContacts: [],
+        },
+      },
+      'I would like to discuss this with you.'
+    )
+    request.context.actor.incomingOffers = [
+      {
+        id: 'offer-1',
+        kind: 'alliance',
+        text: 'Would you work with me?',
+        choices: [
+          { id: 'join', label: 'Join' },
+          { id: 'archived', label: 'Old choice' },
+        ],
+      },
+    ]
+    request.context.actor.sharedAlliances = [
+      {
+        id: 'watch',
+        name: 'The Watch',
+        status: 'ACTIVE',
+        kind: 'GROUP',
+        memberIds: ['human', 'lia', 'mimi'],
+      },
+    ]
+    const draft = parseLiveSeasonReply(
+      JSON.stringify({ reply: 'I hear you.', effect: ZERO, intent })
+    )!
+    expect(prepareLiveSeasonReply(request, draft).intent).toEqual(expected)
+  })
+
   it.each([
     {
       text: 'Let us make a pact.',

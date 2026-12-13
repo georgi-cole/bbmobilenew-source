@@ -18,6 +18,7 @@ const mocked = vi.hoisted(() => ({
   configure: vi.fn(),
   retry: vi.fn(),
   refresh: vi.fn(),
+  moves: vi.fn(),
 }))
 
 vi.mock('../../store/hooks', () => ({
@@ -32,6 +33,7 @@ vi.mock('./runtime', () => ({
     return mocked.local
   },
 }))
+vi.mock('./commands', () => ({ getLiveConversationMoves: mocked.moves }))
 vi.mock('./context', () => ({
   buildLiveSeasonContext: (
     state: RootState,
@@ -97,6 +99,15 @@ beforeEach(() => {
   mocked.configure.mockResolvedValue(undefined)
   mocked.retry.mockResolvedValue(undefined)
   mocked.refresh.mockResolvedValue(undefined)
+  mocked.moves.mockReturnValue({
+    social: {},
+    alliances: {},
+    pact: true,
+    found: true,
+    voteTargets: [],
+    investigationContacts: [],
+    reportContacts: [],
+  })
   mocked.state = {
     game: {
       gameId: 'live-run',
@@ -201,6 +212,7 @@ describe('LIVE conversation within the normal Social panel', () => {
   )
 
   it('takes fresh run and phase context when sending and clears only a confirmed draft', async () => {
+    mocked.moves.mockReturnValueOnce({ social: { ask_loh_target: null } })
     render(<LiveSeasonConversation target={lia} />)
     const input = screen.getByRole('textbox', { name: 'Твоето съобщение' })
     fireEvent.change(input, { target: { value: 'Нека обсъдим следващия вот.' } })
@@ -211,8 +223,13 @@ describe('LIVE conversation within the normal Social panel', () => {
         day: 7,
         phase: 'social_1',
         actor: { id: 'lia' },
+        moves: { social: { ask_loh_target: null } },
       }),
       'Нека обсъдим следващия вот.'
+    )
+    expect(mocked.moves).toHaveBeenCalledWith(
+      mocked.state,
+      expect.objectContaining({ actor: { id: 'lia' } })
     )
     expect(input).toHaveValue('')
   })

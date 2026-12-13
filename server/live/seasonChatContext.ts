@@ -9,6 +9,7 @@ import {
 import { getSocialPersonality } from '../../src/social/socialPersonalityBank'
 import { getLivePreviewChatProfile } from './previewChatCharacter'
 import {
+  LIVE_CONVERSATION_SOCIAL_ACTIONS,
   LIVE_CONVERSATION_SYSTEM_SPEAKER,
   normalizeLivePrivateIntent,
   type LiveConversationIntent,
@@ -20,6 +21,7 @@ import {
 } from '../../src/live/season/allianceInvitation'
 import { isUnrequestedSocialIntent } from '../../src/live/season/personalDisclosure'
 import { LIVE_CONVERSATION_ALLIANCE_ACTIONS } from '../../src/live/season/allianceActions'
+import { bindLiveConversationMove } from './seasonChatMoves'
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const PHASES = new Set([
@@ -99,6 +101,54 @@ function strings(value: unknown, limit = 64): value is string[] {
     value.length <= limit &&
     value.every(isLiveSeasonId) &&
     new Set(value).size === value.length
+  )
+}
+
+const socialMoveIds = new Set<string>(LIVE_CONVERSATION_SOCIAL_ACTIONS)
+const allianceMoveIds = new Set<string>(LIVE_CONVERSATION_ALLIANCE_ACTIONS)
+
+function validMoveSubjects(value: unknown, actionIds: ReadonlySet<string>) {
+  return (
+    object(value) &&
+    Object.entries(value).every(
+      ([id, subjects]) => actionIds.has(id) && (subjects === null || strings(subjects))
+    )
+  )
+}
+
+function validMoveProjection(value: unknown) {
+  return (
+    object(value) &&
+    fields(
+      value,
+      [
+        'social',
+        'alliances',
+        'pact',
+        'found',
+        'voteTargets',
+        'investigationContacts',
+        'reportContacts',
+      ],
+      ['incoming']
+    ) &&
+    validMoveSubjects(value.social, socialMoveIds) &&
+    object(value.alliances) &&
+    Object.keys(value.alliances).length <= 24 &&
+    Object.entries(value.alliances).every(
+      ([id, moves]) => isLiveSeasonId(id) && validMoveSubjects(moves, allianceMoveIds)
+    ) &&
+    (value.incoming === undefined ||
+      (object(value.incoming) &&
+        Object.keys(value.incoming).length <= 6 &&
+        Object.entries(value.incoming).every(
+          ([id, choices]) => isLiveSeasonId(id) && strings(choices, 12)
+        ))) &&
+    typeof value.pact === 'boolean' &&
+    typeof value.found === 'boolean' &&
+    strings(value.voteTargets) &&
+    strings(value.investigationContacts) &&
+    strings(value.reportContacts)
   )
 }
 
@@ -473,6 +523,7 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
         'socialAvailable',
         'socialRevision',
         'alliance',
+        'moves',
       ]
     ) ||
     !object(c) ||
@@ -486,6 +537,7 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
     ) ||
     (c.socialAvailable !== undefined && typeof c.socialAvailable !== 'boolean') ||
     (c.socialRevision !== undefined && !text(c.socialRevision, 32000)) ||
+    (c.moves !== undefined && !validMoveProjection(c.moves)) ||
     (c.alliance !== undefined &&
       !(
         fields(c.alliance, ['id', 'name', 'memberIds']) &&
@@ -871,7 +923,9 @@ export function buildLiveSeasonChatInput(
     'Use intent null when the player shares feelings, seeks support, asks about pacts, or discusses hypotheticals. Use reassure only when the player offers reassurance to you.',
     'Infer intent from context. A clear proposal to make a private pact or assent to that proposal uses kind alliance, actionId pact, all other fields null. Use found only for a named group with at least three chosen members including the player. Never invent names or members.',
     'For a supported action or plan question, return one typed intent and zero effects. The game validates it and supplies the actual outcome. Do not claim the move already happened.',
-    'Social intents use kind social and an existing actionId: compliment, reassure, whisper, share_personal_story, build_quiet_bond, apologize, repair_bond, ask_loh_target, ask_safety_plan, ask_why_nominated, ask_nomination_advice, ask_player_opinion, pitch_target, suggest_replacement, ask_use_safety, ask_hold_safety, rally_votes_against, warn_about_danger, warn_about_player, protect, consult_alliance, ride_or_die, share_intel, trade_secrets, break_alliance. Use subjectId for the person discussed, never a made-up ID.',
+    c.moves
+      ? 'Use availableMoves for this thread. For social or shared alliance actions, a null entry addresses this conversation directly; a list requires a subjectId from the list. Only use listed vote targets, contacts and report topics. If no move fits, answer in character with intent null.'
+      : `Social intents use kind social and an existing actionId: ${LIVE_CONVERSATION_SOCIAL_ACTIONS.join(', ')}. Use subjectId for the person discussed, never a made-up ID.`,
     'Use social ask_loh_target for questions about your current nominations, including requests for names or whether you would nominate the player. Use social ask_safety_plan for your intended Safety use. In either case supply no roster or subject. Speak in first person. Respect listenerDisclosure and deliberate decoys; never invent names or guarantee safety.',
     'To respond to an existing incoming offer use kind incoming with its exact interactionId and choiceId. Do not create a fresh duplicate deal. Group alliance intents use kind alliance: actionId found with name and participantIds; admit with allianceId and subjectId (the current group for an invitation discussed there, or a namedInvitationGroups ID and the current housemate ID for a private invitation to them); accept/decline with the exact currentAllianceOffers interactionId; leave/rename with a sharedAlliances allianceId (and name for rename). For open-ended actions untilDay is null. Ask for clarification about explicit duration or conditional terms. Do not promise consent on behalf of absent players.',
     'Further alliance management uses the existing roles and consent rules: appoint, transfer, remove or suggest_remove need allianceId and subjectId; clear_coleader, dissolve, renew and keep_name need allianceId; suggest_rename needs allianceId and name; withdraw needs the exact owned request interactionId. Names must be 2–28 characters. Accept may include leaveAllianceId only when the human explicitly chooses the existing group to leave. Never choose their departure, officer or member on their behalf.',
@@ -1041,6 +1095,7 @@ export function buildLiveSeasonChatInput(
       doubleEviction: c.doubleEviction ?? false,
     },
     gameRules: rules(c),
+    ...(c.moves ? { availableMoves: c.moves } : {}),
     conversation: c.alliance
       ? {
           channel: 'alliance',
@@ -1056,7 +1111,20 @@ export function buildLiveSeasonChatInput(
     listenerDisclosure: c.actor.listenerDisclosure
       ? { ...c.actor.listenerDisclosure, targetId: disclosedTarget(c) }
       : null,
-    currentIncomingOffers: (c.actor.incomingOffers ?? []).map((offer) => ({ ...offer })),
+    currentIncomingOffers: (c.actor.incomingOffers ?? []).flatMap((offer) => {
+      if (!c.moves?.incoming) return [offer]
+      const options = c.moves.incoming[offer.id]
+      return options?.length
+        ? [
+            {
+              ...offer,
+              choices: options.map(
+                (id) => offer.choices.find((choice) => choice.id === id) ?? { id, label: id }
+              ),
+            },
+          ]
+        : []
+    }),
     sharedAlliances: (c.actor.sharedAlliances ?? []).map((alliance) => ({ ...alliance })),
     namedInvitationGroups: c.alliance ? [] : (c.actor.namedInvitationGroups ?? []),
     currentAllianceOffers: (c.actor.allianceOffers ?? []).map((offer) => ({ ...offer })),
@@ -1218,7 +1286,7 @@ function resolveLiveAllianceInvitation(
 }
 
 /** Ground explicit invitations and plan questions without a second paid request. */
-export function prepareLiveSeasonReply(
+function groundLiveSeasonReply(
   request: LiveSeasonChatRequest,
   reply: NonNullable<ReturnType<typeof parseLiveSeasonReply>>,
   messages: readonly LiveSeasonMessage[] = []
@@ -1358,4 +1426,54 @@ export function prepareLiveSeasonReply(
       return planInquiry({ kind: 'social', actionId: 'ask_safety_plan' })
   }
   return groundedReply
+}
+
+/** A model can describe a request only in a shape currently offered by the game. */
+export function prepareLiveSeasonReply(
+  request: LiveSeasonChatRequest,
+  reply: NonNullable<ReturnType<typeof parseLiveSeasonReply>>,
+  messages: readonly LiveSeasonMessage[] = []
+): NonNullable<ReturnType<typeof parseLiveSeasonReply>> {
+  const grounded = groundLiveSeasonReply(request, reply, messages)
+  if (!grounded.intent || !request.context.moves) return grounded
+  const intent = bindLiveConversationMove(request.context, grounded.intent)
+  if (intent?.kind === 'alliance' && intent.actionId === 'found') {
+    const c = request.context
+    const playerTurns = messages
+      .filter(
+        (message) =>
+          message.role === 'user' &&
+          message.targetId === c.actor.id &&
+          message.day === c.day &&
+          !message.allianceId
+      )
+      .slice(-5)
+      .map((message) => message.text)
+    const proposal = [...playerTurns, request.text].join('\n')
+    const selected = (intent.participantIds ?? []).filter(
+      (id) => id !== c.humanId && id !== c.actor.id
+    )
+    const namedRoster = selected.every((id) => {
+      const player = c.cast.find((member) => member.id === id)
+      return (
+        player && [player.name, player.id].some((name) => mentionsLiveAllianceName(proposal, name))
+      )
+    })
+    if (!intent.name || !mentionsLiveAllianceName(proposal, intent.name) || !namedRoster)
+      return {
+        text:
+          c.language === 'bg'
+            ? 'С кого още искаш да се съюзим и как да наречем групата?'
+            : 'Who else would you want in the alliance, and what should we call it?',
+        effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
+      }
+  }
+  if (intent) return { ...grounded, intent }
+  return {
+    text:
+      request.context.language === 'bg'
+        ? 'Мога да поговоря с теб за това. Какво точно искаш да направя?'
+        : 'I can talk that through with you. What would you like me to do about it?',
+    effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
+  }
 }

@@ -30,7 +30,9 @@ import { buildLiveSeasonContext, getLiveSeasonContextKey } from '../src/live/sea
 import {
   executeLiveConversationCommand,
   getLiveConversationChoices,
+  getLiveConversationMoves,
 } from '../src/live/season/commands'
+import { bindLiveConversationMove } from '../server/live/seasonChatMoves'
 import { selectRequiredIncomingDecision } from '../src/social/incomingDecisions'
 import { respondToIncomingInteraction } from '../src/social/incomingInteractions'
 import {
@@ -558,6 +560,13 @@ async function runOneSeason(
                     choice.intent.actionId === 'compliment'
                 )
                 if (guided) {
+                  const intent = bindLiveConversationMove(
+                    { ...context, moves: getLiveConversationMoves(current, context) },
+                    guided.intent
+                  )
+                  expect(intent).toEqual(guided.intent)
+                  if (!intent)
+                    throw new Error('A valid Social action was missing from the LIVE moves.')
                   const result = store.dispatch(
                     executeLiveConversationCommand({
                       requestId: `headless-guided:${current.game.week}:${current.game.phase}:${target.id}`,
@@ -567,7 +576,7 @@ async function runOneSeason(
                       targetId: target.id,
                       source: 'guided',
                       userText: guided.label,
-                      intent: guided.intent,
+                      intent,
                     })
                   )
                   expect(['completed', 'declined']).toContain(result.status)

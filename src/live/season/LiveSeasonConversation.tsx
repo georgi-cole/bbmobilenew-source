@@ -13,6 +13,7 @@ import {
   useLiveSeasonClient,
 } from './client'
 import { buildLiveSeasonContext } from './context'
+import { getLiveConversationMoves } from './commands'
 import { conversationTimeline } from './conversationTimeline'
 import { getLiveAllianceScope } from './groupScope'
 import { isLiveSeasonChatPhase, LIVE_SEASON_TEST_POLICY } from './protocol'
@@ -222,15 +223,14 @@ export default function LiveSeasonConversation({
       !canConverse(appStore.getState(), target.id, selectedAlliance?.id)
     )
       return
-    const context = buildLiveSeasonContext(
-      appStore.getState(),
-      target.id,
-      draft,
-      selectedAlliance?.id
-    )
+    const state = appStore.getState()
+    const context = buildLiveSeasonContext(state, target.id, draft, selectedAlliance?.id)
     if (!context || !isLiveSeasonChatPhase(context.phase)) return
     try {
-      await liveSeasonClient.send(context, draft)
+      await liveSeasonClient.send(
+        { ...context, moves: getLiveConversationMoves(state, context) },
+        draft
+      )
       setThreadNotice(null)
       if (
         context.alliance &&

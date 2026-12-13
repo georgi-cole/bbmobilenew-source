@@ -1,4 +1,4 @@
-import type { LiveConversationIntent } from './conversationTypes'
+import type { LiveConversationIntent, LiveConversationMoves } from './conversationTypes'
 
 /** Shared transport for the opt-in, loopback full-season playtest. No credentials in saves. */
 export type LiveSeasonProvider = 'gemini' | 'openai'
@@ -39,6 +39,8 @@ export interface LiveSeasonContext {
   socialRevision?: string
   /** One selected NPC speaks to this original, currently active group audience. */
   alliance?: { id: string; name: string; memberIds: string[] }
+  /** Move shapes from the current game. Payment and availability are checked again on execution. */
+  moves?: LiveConversationMoves
   cast: LiveSeasonCastMember[]
   activeIds: string[]
   lohId: string | null

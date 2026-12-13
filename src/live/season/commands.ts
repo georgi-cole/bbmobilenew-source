@@ -15,7 +15,10 @@ import { resolveStrategicModeContext } from '../../social/strategicModeContext'
 import { normalizeActionCosts } from '../../social/smExecNormalize'
 import { getDynamicInquiryCosts } from '../../social/socialInquiry'
 import { resolveActionTargetMode } from '../../social/socialActions'
-import { executeAllianceManagementCommand } from '../../social/allianceManagementActions'
+import {
+  allianceManagementContext,
+  executeAllianceManagementCommand,
+} from '../../social/allianceManagementActions'
 import { isPendingAllianceRequest } from '../../social/reality/allianceManagement'
 import { respondToIncomingInteraction } from '../../social/incomingInteractions'
 import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
@@ -35,12 +38,15 @@ import {
   recordLiveConversationEntry,
 } from './conversationState'
 import {
+  LIVE_CONVERSATION_SOCIAL_ACTIONS,
   liveConversationReply,
   normalizeLivePrivateIntent,
   type LiveConversationChoice,
   type LiveConversationCommand,
   type LiveConversationEntry,
   type LiveConversationIntent,
+  type LiveConversationMoves,
+  type LiveMoveSubjects,
 } from './conversationTypes'
 import { scheduleLiveConversationInvestigation } from './tasks'
 import { reconsiderLiveNominationTarget } from './strategy'
@@ -50,36 +56,9 @@ import {
   toLiveAllianceManagementCommand as allianceCommand,
 } from './allianceConversation'
 import { getLiveAllianceScope } from './groupScope'
+import type { LiveSeasonContext } from './protocol'
 
-/** Proposals may select these existing rules, never dispatch an arbitrary Redux action. */
-export const LIVE_CONVERSATION_SOCIAL_ACTIONS = [
-  'compliment',
-  'reassure',
-  'whisper',
-  'share_personal_story',
-  'build_quiet_bond',
-  'apologize',
-  'repair_bond',
-  'ask_loh_target',
-  'ask_safety_plan',
-  'ask_why_nominated',
-  'ask_nomination_advice',
-  'ask_player_opinion',
-  'pitch_target',
-  'suggest_replacement',
-  'ask_use_safety',
-  'ask_hold_safety',
-  'rally_votes_against',
-  'warn_about_danger',
-  'warn_about_player',
-  'protect',
-  'proposeAlliance',
-  'consult_alliance',
-  'ride_or_die',
-  'share_intel',
-  'trade_secrets',
-  'break_alliance',
-] as const
+export { LIVE_CONVERSATION_SOCIAL_ACTIONS } from './conversationTypes'
 const allowedSocialActions = new Set<string>(LIVE_CONVERSATION_SOCIAL_ACTIONS)
 const zeroCost = { energy: 0, influence: 0, info: 0 }
 const active = (status: string) => !['evicted', 'jury'].includes(status)
@@ -264,7 +243,7 @@ function socialAvailability(
   targetId: string,
   intent: LiveConversationIntent,
   groupAllianceId?: string
-) {
+): { reason: string | null; costs: typeof zeroCost; resourceShortfall?: boolean } {
   const actionId = intent.actionId ?? ''
   const action = allowedSocialActions.has(actionId) && getRuntimeSocialActionById(actionId)
   const human = state.game.players.find((player) => player.isUser)
@@ -310,12 +289,15 @@ function socialAvailability(
         influence: state.social.influenceBank[human.id] ?? 0,
         info: state.social.infoBank[human.id] ?? 0,
       }
+  const resourceShortfall =
+    eligibility.eligible &&
+    Object.entries(costs).some(([key, cost]) => balances[key as keyof typeof costs] < cost)
   const reason = !eligibility.eligible
     ? eligibility.reason
-    : Object.entries(costs).some(([key, cost]) => balances[key as keyof typeof costs] < cost)
+    : resourceShortfall
       ? 'Not enough social resources for this action.'
       : null
-  return { reason, costs }
+  return { reason, costs, resourceShortfall }
 }
 
 function incomingOptions(state: RootState, interaction: IncomingInteraction) {
@@ -763,7 +745,12 @@ export function getLiveConversationChoices(
       actionId: 'consult_alliance',
       allianceId: group.id,
     }
-    const { reason, costs } = socialAvailability(state, targetId, intent, group.id)
+    const { reason, costs, resourceShortfall } = socialAvailability(
+      state,
+      targetId,
+      intent,
+      group.id
+    )
     return [
       {
         id: `social:consult_alliance:${group.id}`,
@@ -771,6 +758,7 @@ export function getLiveConversationChoices(
         intent,
         costs,
         disabled: Boolean(reason),
+        resourceShortfall,
         ...(reason ? { reason } : {}),
       },
       ...choices.filter(
@@ -799,7 +787,9 @@ export function getLiveConversationChoices(
   for (const actionId of LIVE_CONVERSATION_SOCIAL_ACTIONS) {
     const action = getRuntimeSocialActionById(actionId)
     if (!action) continue
-    const hasSubject = resolveActionTargetMode(action, true) === 'primaryPlusSubject'
+    const hasSubject =
+      resolveActionTargetMode(action, getEffectiveSocialMode(state) === 'drama') ===
+      'primaryPlusSubject'
     const subjects = hasSubject
       ? state.game.players.filter((p) => active(p.status) && p.id !== targetId)
       : [undefined]
@@ -809,16 +799,16 @@ export function getLiveConversationChoices(
         actionId,
         ...(subject ? { subjectId: subject.id } : {}),
       }
-      const { reason, costs } = socialAvailability(state, targetId, intent)
+      const { reason, costs, resourceShortfall } = socialAvailability(state, targetId, intent)
       // Do not overwhelm the guided menu with impossible target/role combinations.
-      if (hasSubject && reason && reason !== 'Not enough social resources for this action.')
-        continue
+      if (hasSubject && reason && !resourceShortfall) continue
       choices.push({
         id: `social:${actionId}:${subject?.id ?? ''}`,
         label: subject ? `${action.title}: ${subject.name}` : action.title,
         intent,
         costs,
         disabled: Boolean(reason),
+        resourceShortfall,
         ...(reason ? { reason } : {}),
       })
     }
@@ -860,4 +850,68 @@ export function getLiveConversationChoices(
       costs: zeroCost,
     })
   return choices
+}
+
+function addMoveSubject(actions: LiveMoveSubjects, actionId: string, subjectId?: string) {
+  actions[actionId] = subjectId ? [...(actions[actionId] ?? []), subjectId] : null
+}
+
+/** Derive what the model can propose from the same choices the Social engine exposes. */
+export function getLiveConversationMoves(
+  state: RootState,
+  context: Pick<LiveSeasonContext, 'actor' | 'alliance'>
+): LiveConversationMoves {
+  const { actor, alliance } = context
+  const incoming: Record<string, string[]> = {}
+  const moves: LiveConversationMoves = {
+    social: {},
+    alliances: {},
+    incoming,
+    pact: false,
+    found: false,
+    voteTargets: [],
+    investigationContacts: [],
+    reportContacts: [],
+  }
+  if (conversationAvailability(state, actor.id)) return moves
+  const governance = allianceManagementContext(state)
+  const alliancesOpen = !governance.disabled && !governance.terminal
+  const visibleAlliances = new Map(actor.sharedAlliances?.map((group) => [group.id, group]))
+  const visibleOffers = new Set(actor.incomingOffers?.map((offer) => offer.id))
+  moves.pact = alliancesOpen && !alliance
+  for (const { intent, disabled, resourceShortfall } of getLiveConversationChoices(
+    state,
+    actor.id,
+    alliance?.id
+  )) {
+    if (disabled && !resourceShortfall) continue
+    const { actionId, subjectId, interactionId, choiceId } = intent
+    if (intent.kind === 'social' && actionId && actionId !== 'proposeAlliance')
+      addMoveSubject(moves.social, actionId, subjectId)
+    else if (
+      intent.kind === 'incoming' &&
+      interactionId &&
+      choiceId &&
+      visibleOffers.has(interactionId)
+    )
+      (incoming[interactionId] ??= []).push(choiceId)
+    else if (intent.kind === 'alliance' && alliancesOpen && actionId && !intent.interactionId) {
+      if (actionId === 'found') moves.found = true
+      else if (intent.allianceId) {
+        const group = visibleAlliances.get(intent.allianceId)
+        if (group && (!subjectId || actionId === 'admit' || group.memberIds.includes(subjectId)))
+          addMoveSubject((moves.alliances[group.id] ??= {}), actionId, subjectId)
+      }
+    } else if (intent.kind === 'vote_commitment' && subjectId) moves.voteTargets.push(subjectId)
+    else if (intent.kind === 'investigate' && subjectId) moves.investigationContacts.push(subjectId)
+  }
+  if (!alliance)
+    moves.reportContacts = [
+      ...new Set(
+        (state.game.liveSeason?.tasks ?? [])
+          .filter((task) => task.actorId === actor.id)
+          .map((task) => task.contactId)
+      ),
+    ]
+  return moves
 }
