@@ -1,3 +1,5 @@
+import type { LiveConversationIntent } from './conversationTypes'
+
 /** Shared transport for the opt-in, loopback full-season playtest. No credentials in saves. */
 export type LiveSeasonProvider = 'gemini' | 'openai'
 export type LiveSeasonRequestKind = 'chat' | 'initiative'
@@ -31,6 +33,12 @@ export interface LiveSeasonContext {
   humanId: string
   humanActive: boolean
   gameOver: boolean
+  /** Mirrors the ordinary social module's active/ceremony availability. */
+  socialAvailable?: boolean
+  /** Actor-scoped canonical revision, independent of message relevance selection. */
+  socialRevision?: string
+  /** One selected NPC speaks to this original, currently active group audience. */
+  alliance?: { id: string; name: string; memberIds: string[] }
   cast: LiveSeasonCastMember[]
   activeIds: string[]
   lohId: string | null
@@ -71,6 +79,9 @@ export interface LiveSeasonContext {
       promisorId: string
       beneficiaryIds: string[]
       status: string
+      id?: string
+      terms?: Record<string, string | number | boolean>
+      deadline?: { day: number; phase: string }
     }>
     events: Array<{
       day: number
@@ -79,6 +90,7 @@ export interface LiveSeasonContext {
       actorId: string
       targetIds: string[]
       outcome: string
+      detail?: string
     }>
     memories: Array<{
       day: number
@@ -87,7 +99,70 @@ export interface LiveSeasonContext {
       targetIds: string[]
       source: string
       confidence: number
+      detail?: string
     }>
+    ownNominationPlan?: {
+      revision: number
+      status: string
+      strategy: 'direct' | 'backdoor'
+      nomineeIds: string[]
+      targetId: string
+      replacementId: string | null
+      pawnIds: string[]
+    }
+    listenerDisclosure?: {
+      outcome: 'undisclosed' | 'truthful' | 'partial' | 'vague' | 'false'
+      targetId: string | null
+      askCount: number
+    }
+    incomingOffers?: Array<{
+      id: string
+      kind: string
+      text: string
+      choices: Array<{ id: string; label: string }>
+      deadline?: { day: number; phase: string }
+    }>
+    sharedAlliances?: Array<{
+      id: string
+      name: string
+      kind: string
+      status: string
+      memberIds: string[]
+      leaderId?: string
+      coLeaderId?: string
+    }>
+    allianceOffers?: Array<{
+      id: string
+      kind: string
+      name?: string
+      allianceId?: string
+      candidateId?: string
+      memberIds: string[]
+      purpose: string
+      deadline: { day: number; phase: string }
+      proposerId?: string
+      availableActions?: string[]
+    }>
+    canonicalConversation?: Array<{
+      requestId: string
+      day: number
+      phase: string
+      userText?: string
+      reply: string
+      status: string
+      speakerId?: string
+      allianceId?: string
+      audienceIds?: string[]
+    }>
+    tasks?: Array<{
+      id: string
+      contactId: string
+      topic: string
+      status: string
+      result?: string
+    }>
+    boundaries?: Array<{ kind: string; targetId: string }>
+    objectives?: Array<{ kind: string; targetId: string; detail?: string }>
   }
 }
 
@@ -108,6 +183,9 @@ export interface LiveSeasonReplyReceipt {
   kind: LiveSeasonRequestKind
   text: string
   effect: LiveSeasonReplyEffect
+  intent?: LiveConversationIntent
+  allianceId?: string
+  audienceIds?: string[]
 }
 
 export interface LiveSeasonMessage {
@@ -119,6 +197,8 @@ export interface LiveSeasonMessage {
   day: number
   phase: string
   kind: LiveSeasonRequestKind
+  allianceId?: string
+  audienceIds?: string[]
 }
 
 export interface LiveSeasonStatus {
@@ -159,9 +239,40 @@ export interface LiveSeasonChatResponse {
   receipt?: LiveSeasonReplyReceipt
 }
 
-/** Chat is possible between competitions/ceremonies, including the last strategic decision. */
+/** Dialogue follows ordinary Social availability; actions retain their phase-specific gates. */
+const LIVE_CONVERSATION_PHASES = new Set([
+  'season_start',
+  'week_start',
+  'loh_comp_announcement',
+  'loh_comp',
+  'loh_results',
+  'democracia_vote',
+  'democracia_results',
+  'social_1',
+  'nominations',
+  'nomination_results',
+  'pre_veto_public_save',
+  'pos_comp_announcement',
+  'pos_comp',
+  'pos_results',
+  'pos_ceremony',
+  'pos_ceremony_results',
+  'social_2',
+  'live_vote',
+  'eviction_results',
+  'week_end',
+  'final4_eviction',
+  'final3',
+  'final3_comp1',
+  'final3_comp1_minigame',
+  'final3_comp2',
+  'final3_comp2_minigame',
+  'final3_comp3',
+  'final3_comp3_minigame',
+  'final3_decision',
+])
 export function isLiveSeasonChatPhase(phase: string): boolean {
-  return ['social_1', 'social_2', 'final3', 'final3_decision'].includes(phase)
+  return LIVE_CONVERSATION_PHASES.has(phase)
 }
 
 /** Exact public decision scope; no hashing collisions or browser/server clocks involved. */
@@ -187,5 +298,10 @@ export function getLiveSeasonContextKey(context: LiveSeasonContext): string {
     context.coLohIds ?? [],
     context.specialSafety ?? null,
     context.doubleEviction ?? false,
+    context.socialAvailable ?? true,
+    context.socialRevision ?? JSON.stringify(context.actor),
+    context.alliance
+      ? [context.alliance.id, context.alliance.name, [...context.alliance.memberIds].sort()]
+      : null,
   ])
 }

@@ -35,6 +35,8 @@ import {
   isLiveSeasonId,
   parseLiveSeasonChatRequest,
   parseLiveSeasonReply,
+  prepareLiveSeasonReply,
+  LIVE_SEASON_REPLY_SCHEMA,
 } from './seasonChatContext'
 
 const COOKIE = 'big_eye_live_season'
@@ -155,7 +157,7 @@ export function createLiveSeasonChat(options: {
   const controllers = new Set<AbortController>()
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS live_season_chat_meta(name TEXT PRIMARY KEY,value TEXT NOT NULL) STRICT;
-    INSERT INTO live_season_chat_meta(name,value) VALUES('schema','1') ON CONFLICT(name) DO NOTHING;
+    INSERT INTO live_season_chat_meta(name,value) VALUES('schema','2') ON CONFLICT(name) DO NOTHING;
     CREATE TABLE IF NOT EXISTS live_season_chat_sessions(token_hash TEXT PRIMARY KEY,owner_id TEXT UNIQUE NOT NULL,csrf_token TEXT NOT NULL,provider TEXT NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS live_season_chat_runs(season_id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,budget_json TEXT NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS live_season_chat_requests(
@@ -165,14 +167,29 @@ export function createLiveSeasonChat(options: {
     CREATE TABLE IF NOT EXISTS live_season_chat_messages(
       sequence INTEGER PRIMARY KEY AUTOINCREMENT,season_id TEXT NOT NULL,request_id TEXT NOT NULL,target_id TEXT NOT NULL,
       role TEXT NOT NULL,text TEXT NOT NULL,day INTEGER NOT NULL,phase TEXT NOT NULL,kind TEXT NOT NULL,
+      alliance_id TEXT,audience_json TEXT,
       UNIQUE(season_id,request_id,role)) STRICT;
     CREATE INDEX IF NOT EXISTS live_season_chat_rate ON live_season_chat_requests(created_at);
   `)
-  if (
-    db.prepare("SELECT value FROM live_season_chat_meta WHERE name='schema'").get()?.value !== '1'
-  ) {
+  const schema = db
+    .prepare("SELECT value FROM live_season_chat_meta WHERE name='schema'")
+    .get()?.value
+  if (schema !== '1' && schema !== '2') {
     db.close()
     throw new Error('Unsupported chat database schema')
+  }
+  if (schema === '1') {
+    transaction(() => {
+      const columns = db
+        .prepare('PRAGMA table_info(live_season_chat_messages)')
+        .all()
+        .map((row) => row.name)
+      if (!columns.includes('alliance_id'))
+        db.exec('ALTER TABLE live_season_chat_messages ADD COLUMN alliance_id TEXT')
+      if (!columns.includes('audience_json'))
+        db.exec('ALTER TABLE live_season_chat_messages ADD COLUMN audience_json TEXT')
+      db.prepare("UPDATE live_season_chat_meta SET value='2' WHERE name='schema'").run()
+    })
   }
 
   function transaction<T>(work: () => T): T {
@@ -244,7 +261,7 @@ export function createLiveSeasonChat(options: {
   }
   function history(seasonId: string, targetId?: string): LiveSeasonMessage[] {
     const sql =
-      'SELECT request_id,target_id,role,text,day,phase,kind FROM live_season_chat_messages WHERE season_id=?' +
+      'SELECT request_id,target_id,role,text,day,phase,kind,alliance_id,audience_json FROM live_season_chat_messages WHERE season_id=?' +
       (targetId ? ' AND target_id=?' : '') +
       ' ORDER BY sequence'
     const found = targetId ? db.prepare(sql).all(seasonId, targetId) : db.prepare(sql).all(seasonId)
@@ -257,6 +274,14 @@ export function createLiveSeasonChat(options: {
       day: Number(row.day),
       phase: String(row.phase),
       kind: row.kind as 'chat' | 'initiative',
+      ...(row.alliance_id
+        ? {
+            allianceId: String(row.alliance_id),
+            audienceIds: row.audience_json
+              ? (JSON.parse(String(row.audience_json)) as string[])
+              : [],
+          }
+        : {}),
     }))
   }
   function counts(seasonId: string, day: number) {
@@ -423,7 +448,13 @@ export function createLiveSeasonChat(options: {
     try {
       const result = await Promise.race([
         (async () => {
-          const wire = previewChatProviderRequest(provider, key, prompt, LIMIT.maxOutputTokens)
+          const wire = previewChatProviderRequest(
+            provider,
+            key,
+            prompt,
+            LIMIT.maxOutputTokens,
+            LIVE_SEASON_REPLY_SCHEMA
+          )
           const received = await fetchImpl(wire.endpoint, {
             ...wire.init,
             redirect: 'error',
@@ -462,9 +493,10 @@ export function createLiveSeasonChat(options: {
           request.requestId,
           parsed.reason ?? 'provider_result_unknown'
         )
-      const reply = parsed.reply
+      const parsedReply = parsed.reply
         ? parseLiveSeasonReply(parsed.reply, request.kind === 'initiative')
         : null
+      const reply = parsedReply ? prepareLiveSeasonReply(request, parsedReply) : null
       return transaction(() => {
         const c = request.context
         const row = rowFor(c.seasonId, request.requestId)
@@ -494,9 +526,13 @@ export function createLiveSeasonChat(options: {
             kind: request.kind,
             text: reply.text,
             effect: reply.effect,
+            ...(reply.intent ? { intent: reply.intent } : {}),
+            ...(c.alliance
+              ? { allianceId: c.alliance.id, audienceIds: [...c.alliance.memberIds] }
+              : {}),
           }
           const insert = db.prepare(
-            'INSERT INTO live_season_chat_messages(season_id,request_id,target_id,role,text,day,phase,kind) VALUES(?,?,?,?,?,?,?,?)'
+            'INSERT INTO live_season_chat_messages(season_id,request_id,target_id,role,text,day,phase,kind,alliance_id,audience_json) VALUES(?,?,?,?,?,?,?,?,?,?)'
           )
           if (request.kind === 'chat')
             insert.run(
@@ -507,7 +543,9 @@ export function createLiveSeasonChat(options: {
               request.text,
               c.day,
               c.phase,
-              request.kind
+              request.kind,
+              c.alliance?.id ?? null,
+              c.alliance ? JSON.stringify(c.alliance.memberIds) : null
             )
           insert.run(
             c.seasonId,
@@ -517,7 +555,9 @@ export function createLiveSeasonChat(options: {
             reply.text,
             c.day,
             c.phase,
-            request.kind
+            request.kind,
+            c.alliance?.id ?? null,
+            c.alliance ? JSON.stringify(c.alliance.memberIds) : null
           )
           outcome = { status: 'ok', receipt }
           const configured = credentials.get(session.owner_id)
@@ -563,17 +603,23 @@ export function createLiveSeasonChat(options: {
       return reject('invalid_actor')
     if (!c.activeIds.includes(c.actor.id) || c.actor.id === c.humanId)
       return reject('invalid_target', 422)
-    if (!isLiveSeasonChatPhase(c.phase)) return reject('closed_window')
+    if (c.socialAvailable === false || !isLiveSeasonChatPhase(c.phase))
+      return reject('closed_window')
     let prompt: { instructions: string; input: string }
     try {
       // At the configured rates 24 KB can exceed the 20k-microEUR hold for
       // OpenAI's worst-case token/byte ratio; 16 KB leaves output/overhead room.
-      prompt = buildLiveSeasonChatInput(
-        request,
-        history(c.seasonId, c.actor.id),
+      // Structured-output schema is provider input too, so share that same
+      // existing ceiling rather than adding schema tokens above the reservation.
+      const inputBudget =
         (credentials.get(session.owner_id)?.provider ?? session.provider) === 'openai'
           ? 16_000
           : LIMIT.maxInputBytes
+      const schemaBytes = Buffer.byteLength(JSON.stringify(LIVE_SEASON_REPLY_SCHEMA), 'utf8')
+      prompt = buildLiveSeasonChatInput(
+        request,
+        history(c.seasonId, c.alliance ? undefined : c.actor.id),
+        inputBudget - schemaBytes
       )
     } catch {
       return reject('context_limit', 422)

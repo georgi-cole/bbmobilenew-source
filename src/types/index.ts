@@ -861,6 +861,10 @@ export interface GameState {
     weekendsEnabled: false
     /** Receipt IDs remain for the whole run so a resumed/retried reply cannot apply twice. */
     appliedReplyIds: string[]
+    /** Same command ledger for generated dialogue and guided conversation. */
+    commandIds?: string[]
+    conversationEntries?: import('../live/season/conversationTypes').LiveConversationEntry[]
+    tasks?: import('../live/season/conversationTypes').LiveConversationTask[]
   }
   /** Optional experimental juror presentation; does not change season rules. */
   tribunalViewingMode?: 'highlights' | 'full'

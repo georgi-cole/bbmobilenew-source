@@ -25,7 +25,12 @@ import { mulberry32 } from '../src/store/rng'
 import { store } from '../src/store/store'
 import type { GameState, Player } from '../src/types'
 import { withLiveSeasonLaunch } from '../src/modes/seasonLaunchIntent'
-import { applyLiveSeasonReplyEffect } from '../src/live/season/effects'
+import { applyLiveConversationReceipt } from '../src/live/season/coordinator'
+import { buildLiveSeasonContext, getLiveSeasonContextKey } from '../src/live/season/context'
+import {
+  executeLiveConversationCommand,
+  getLiveConversationChoices,
+} from '../src/live/season/commands'
 import { selectRequiredIncomingDecision } from '../src/social/incomingDecisions'
 import { respondToIncomingInteraction } from '../src/social/incomingInteractions'
 import {
@@ -46,7 +51,7 @@ import type {
 vi.mock('../src/live/season/runtime', () => ({ isLiveSeasonRuntime: true }))
 
 /** Use the same offered choices as the inbox; never clear a required-decision flag. */
-function resolveRequiredSimulationConversation(): void {
+function resolveRequiredSimulationConversation(live = false): void {
   for (let remaining = 20; remaining > 0; remaining--) {
     const state = store.getState()
     const interaction = selectRequiredIncomingDecision(state)
@@ -73,9 +78,33 @@ function resolveRequiredSimulationConversation(): void {
     )
     const choice = choices.find((option) => option.responseType === 'decline') ?? choices[0]
     if (!choice) throw new Error(`No legal choice for required Incoming ${interaction.id}`)
-    store.dispatch(
-      respondToIncomingInteraction({ interactionId: interaction.id, choiceId: choice.id })
-    )
+    const liveChoice = live
+      ? getLiveConversationChoices(state, interaction.fromId).find(
+          (entry) =>
+            !entry.disabled &&
+            entry.intent.kind === 'incoming' &&
+            entry.intent.interactionId === interaction.id &&
+            entry.intent.choiceId === choice.id
+        )
+      : undefined
+    if (liveChoice) {
+      store.dispatch(
+        executeLiveConversationCommand({
+          requestId: crypto.randomUUID(),
+          seasonId: state.game.gameId,
+          day: state.game.week,
+          phase: state.game.phase,
+          targetId: interaction.fromId,
+          source: 'guided',
+          userText: liveChoice.label,
+          intent: liveChoice.intent,
+        })
+      )
+    } else {
+      store.dispatch(
+        respondToIncomingInteraction({ interactionId: interaction.id, choiceId: choice.id })
+      )
+    }
     if (selectRequiredIncomingDecision(store.getState())?.id === interaction.id)
       throw new Error(`Required Incoming ${interaction.id} rejected its offered choice`)
   }
@@ -444,7 +473,7 @@ async function runOneSeason(
     if (resolvingIncoming) return
     resolvingIncoming = true
     try {
-      resolveRequiredSimulationConversation()
+      resolveRequiredSimulationConversation(live)
     } finally {
       resolvingIncoming = false
     }
@@ -498,14 +527,51 @@ async function runOneSeason(
               )
               const human = game.players.find((player) => player.isUser)
               if (target && human && human.status !== 'evicted' && human.status !== 'jury') {
-                applyLiveSeasonReplyEffect(store.dispatch, store.getState, {
-                  requestId: `headless-live:${game.week}:${game.phase}:${target.id}`,
-                  seasonId: game.gameId,
-                  day: game.week,
-                  phase: game.phase,
-                  targetId: target.id,
-                  effect: { warmth: 1, trust: 1, respect: 0, suspicion: 0 },
-                })
+                const userText = 'How are you feeling after the competition?'
+                const context = buildLiveSeasonContext(store.getState(), target.id, userText)
+                expect(context).not.toBeNull()
+                if (!context) throw new Error('An active LIVE social phase needs a context.')
+                // A finite fake response exercises real receipt coordination and
+                // relationships without a network request or provider budget.
+                const receipt = applyLiveConversationReceipt(
+                  store.dispatch,
+                  store.getState,
+                  {
+                    requestId: `headless-live:${game.week}:${game.phase}:${target.id}`,
+                    seasonId: context.seasonId,
+                    day: context.day,
+                    phase: context.phase,
+                    targetId: context.actor.id,
+                    contextKey: getLiveSeasonContextKey(context),
+                    kind: 'chat',
+                    text: 'I appreciate you checking in. Let’s keep talking.',
+                    effect: { warmth: 1, trust: 1, respect: 0, suspicion: 0 },
+                  },
+                  userText
+                )
+                expect(receipt?.status).toBe('completed')
+                const current = store.getState()
+                const guided = getLiveConversationChoices(current, target.id).find(
+                  (choice) =>
+                    !choice.disabled &&
+                    choice.intent.kind === 'social' &&
+                    choice.intent.actionId === 'compliment'
+                )
+                if (guided) {
+                  const result = store.dispatch(
+                    executeLiveConversationCommand({
+                      requestId: `headless-guided:${current.game.week}:${current.game.phase}:${target.id}`,
+                      seasonId: current.game.gameId,
+                      day: current.game.week,
+                      phase: current.game.phase,
+                      targetId: target.id,
+                      source: 'guided',
+                      userText: guided.label,
+                      intent: guided.intent,
+                    })
+                  )
+                  expect(['completed', 'declined']).toContain(result.status)
+                }
               }
             }
           }
@@ -686,6 +752,16 @@ test('completes a full LIVE Classic season with real social effects, autonomous 
     const game = store.getState().game
     expect(game.liveSeason).toMatchObject({ version: 1, enabled: true, weekendsEnabled: false })
     expect(game.liveSeason?.appliedReplyIds.length).toBeGreaterThan(0)
+    const conversations = game.liveSeason?.conversationEntries ?? []
+    expect(
+      conversations.some((entry) => entry.source === 'ai' && entry.status === 'completed')
+    ).toBe(true)
+    expect(
+      conversations.some((entry) => entry.source === 'guided' && entry.intent?.kind === 'social')
+    ).toBe(true)
+    expect(
+      conversations.some((entry) => entry.source === 'guided' && entry.intent?.kind === 'incoming')
+    ).toBe(true)
     expect(game.week).toBeGreaterThan(1)
     expect(report.outcome?.winnerId).toBeTruthy()
     expect(report.outcome?.resolved).toBe(true)

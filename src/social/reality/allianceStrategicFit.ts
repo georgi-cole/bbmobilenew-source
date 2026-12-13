@@ -2,6 +2,7 @@ import { getSocialMotivePreferences } from '../socialDecisionPreferences'
 import { getSocialPersonality } from '../socialPersonalityBank'
 import type { AllianceManagementContext } from './allianceManagement'
 import type { RealityDomainState } from './types'
+import { isRealityPromiseOutcomeKnownTo } from './promiseKnowledge'
 
 const clamp = (value: number, min = 0, max = 1) => Math.max(min, Math.min(max, value))
 
@@ -39,6 +40,7 @@ export function evaluateAllianceStrategicFit(
   const promises = Object.values(state.promises).filter(
     (promise) =>
       partners.includes(promise.promisorId) &&
+      isRealityPromiseOutcomeKnownTo(promise, actorId) &&
       (promise.beneficiaryIds.includes(actorId) ||
         promise.witnessIds.includes(actorId) ||
         promise.visibility === 'HOUSE_PUBLIC' ||

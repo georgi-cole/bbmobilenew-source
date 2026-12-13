@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from 'react-redux'
 import { useI18n } from '../../i18n'
 import { openSocialPanel } from '../../social/socialSlice'
+import { getStatus as getSocialDriverStatus } from '../../social/socialAIDriver'
+import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
+import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntimeConfig'
 import { useAppSelector } from '../../store/hooks'
-import type { RootState } from '../../store/store'
+import type { AppDispatch, RootState } from '../../store/store'
 import { liveSeasonClient, useLiveSeasonClient } from './client'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
-import { applyLiveSeasonReplyEffect } from './effects'
+import { applyLiveConversationReceipt } from './coordinator'
+import { scheduleSettledLiveInitiative } from './initiativeScheduling'
 import { isLiveSeasonRuntime } from './runtime'
 import './LiveSeason.css'
 
@@ -42,12 +46,15 @@ export default function LiveSeasonController({ active = true }: { active?: boole
 
   useEffect(
     () =>
-      liveSeasonClient.onReceipt((receipt) => {
+      liveSeasonClient.onReceipt((receipt, request) => {
         const state = appStore.getState()
         if (!isLiveSeasonRuntime || state.game.liveSeason?.enabled !== true) return
-        const current = buildLiveSeasonContext(state, receipt.targetId)
-        if (!current || getLiveSeasonContextKey(current) !== receipt.contextKey) return
-        applyLiveSeasonReplyEffect(appStore.dispatch, () => appStore.getState(), receipt)
+        applyLiveConversationReceipt(
+          appStore.dispatch as AppDispatch,
+          () => appStore.getState(),
+          receipt,
+          request?.text
+        )
       }),
     [appStore]
   )
@@ -76,18 +83,63 @@ export default function LiveSeasonController({ active = true }: { active?: boole
       )
     )
       return
-    const state = appStore.getState()
-    const available = state.game.players.filter(
-      (player) => !player.isUser && player.status !== 'evicted' && player.status !== 'jury'
-    )
-    const actor = available[(day - 1) % available.length]
-    if (!actor) return
-    const context = buildLiveSeasonContext(state, actor.id)
-    if (!context?.humanActive || context.gameOver || context.phase !== 'social_1') return
-    // Both this lifetime guard and the server's persistent day key prevent
-    // repeated automatic requests on rendering, refresh or restored seasons.
-    attemptedInitiatives.current.add(requestId)
-    void liveSeasonClient.send(context, '', 'initiative', requestId).catch(() => undefined)
+    return scheduleSettledLiveInitiative({
+      subscribe: appStore.subscribe,
+      driverRunning: () => getSocialDriverStatus().running,
+      read: () => {
+        const state = appStore.getState()
+        const currentClient = liveSeasonClient.getSnapshot()
+        if (
+          !state.game.liveSeason?.enabled ||
+          state.game.gameId !== seasonId ||
+          state.game.week !== day ||
+          state.game.phase !== 'social_1' ||
+          currentClient.loading ||
+          currentClient.busy ||
+          currentClient.pending ||
+          currentClient.seasonId !== seasonId ||
+          currentClient.day !== day ||
+          currentClient.session?.seasonId !== seasonId ||
+          !currentClient.session.configured ||
+          !currentClient.session.available ||
+          attemptedInitiatives.current.has(requestId) ||
+          currentClient.session.messages.some(
+            (message) => message.kind === 'initiative' && message.day === day
+          )
+        )
+          return null
+        // Existing, still-actionable offers already invite the player into this
+        // conversation. Expired offers and legacy createdWeek fields are respected.
+        if (
+          state.social.incomingInteractions?.some(
+            (interaction) =>
+              getIncomingInteractionResponsePolicy(interaction) === 'required' &&
+              isCurrentIncomingConversation(state, interaction)
+          )
+        )
+          return null
+        const available = state.game.players.filter(
+          (player) => !player.isUser && player.status !== 'evicted' && player.status !== 'jury'
+        )
+        const actor = available[(day - 1) % available.length]
+        if (!actor) return null
+        const context = buildLiveSeasonContext(state, actor.id)
+        if (
+          !context?.humanActive ||
+          context.gameOver ||
+          context.socialAvailable === false ||
+          context.phase !== 'social_1'
+        )
+          return null
+        return { key: getLiveSeasonContextKey(context), value: context }
+      },
+      start: (context) => {
+        // Both this lifetime guard and the server's persistent day key prevent
+        // repeated automatic requests on rendering, refresh or restored seasons.
+        attemptedInitiatives.current.add(requestId)
+        void liveSeasonClient.send(context, '', 'initiative', requestId).catch(() => undefined)
+      },
+    })
   }, [enabled, active, canParticipate, seasonId, day, phase, client, appStore])
 
   const initiative =

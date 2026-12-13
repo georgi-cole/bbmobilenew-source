@@ -37,6 +37,7 @@ import gameReducer, { setPhase } from '../../../store/gameSlice'
 import socialReducer, {
   setEnergyBankEntry,
   setInfluenceBankEntry,
+  setInfoBankEntry,
   openSocialPanel,
   replaceRealityDomain,
 } from '../../../social/socialSlice'
@@ -60,6 +61,16 @@ import {
 import { markSocialTutorialHandled } from '../../../onboarding/tutorialGuidePreference'
 import type { WeekendInterludeState } from '../../../types'
 
+const liveRuntime = vi.hoisted(() => ({ enabled: false }))
+vi.mock('../../../live/season/runtime', () => ({
+  get isLiveSeasonRuntime() {
+    return liveRuntime.enabled
+  },
+}))
+afterEach(() => {
+  liveRuntime.enabled = false
+})
+
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function makeStore(overrides?: {
@@ -75,6 +86,7 @@ function makeStore(overrides?: {
   posWinnerId?: string | null
   povSavedId?: string | null
   nomineeIds?: string[]
+  liveSeason?: boolean
 }) {
   const base = configureStore({
     reducer: { game: gameReducer, social: socialReducer, settings: settingsReducer },
@@ -110,6 +122,16 @@ function makeStore(overrides?: {
       povSavedId: overrides?.povSavedId ?? defaultState.game.povSavedId,
       nomineeIds: overrides?.nomineeIds ?? defaultState.game.nomineeIds,
       weekendInterlude: overrides?.weekendInterlude ?? defaultState.game.weekendInterlude,
+      ...(overrides?.liveSeason
+        ? {
+            liveSeason: {
+              enabled: true as const,
+              version: 1 as const,
+              weekendsEnabled: false as const,
+              appliedReplyIds: [],
+            },
+          }
+        : {}),
     },
     social: defaultState.social,
     settings: {
@@ -168,6 +190,72 @@ function allianceContextForStore(
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 describe('SocialPanelV2 – visibility', () => {
+  it('uses the LIVE thread by default and retains the old controls only behind advanced actions', () => {
+    liveRuntime.enabled = true
+    const store = makeStore({ phase: 'social_1', liveSeason: true })
+    const actor = store.getState().game.players.find((player) => !player.isUser)!
+    act(() => store.dispatch(openSocialPanel({ actionId: 'live_chat', targetId: actor.id })))
+    renderPanel(store)
+    expect(screen.queryByRole('button', { name: 'Execute' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Recent Activity log')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced game actions' }))
+    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled()
+    expect(screen.getByLabelText('Recent Activity log')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide advanced game actions' }))
+    expect(screen.queryByRole('button', { name: 'Execute' })).not.toBeInTheDocument()
+  })
+
+  it('records an advanced LIVE target pitch through the same conversation command exactly once', () => {
+    liveRuntime.enabled = true
+    const candidates = makeStore()
+      .getState()
+      .game.players.filter((player) => !player.isUser)
+    const [loh, subject] = candidates
+    const store = makeStore({
+      phase: 'social_1',
+      liveSeason: true,
+      dramaMode: true,
+      lohId: loh.id,
+      playerStatusOverrides: { [loh.id]: 'loh' },
+    })
+    const human = store.getState().game.players.find((player) => player.isUser)!
+    store.dispatch(setEnergyBankEntry({ playerId: human.id, value: 20 }))
+    store.dispatch(setInfluenceBankEntry({ playerId: human.id, value: 100 }))
+    store.dispatch(setInfoBankEntry({ playerId: human.id, value: 100 }))
+    initManeuvers(store)
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+    try {
+      store.dispatch(
+        openSocialPanel({
+          actionId: 'pitch_target',
+          targetId: loh.id,
+          subjectId: subject.id,
+        })
+      )
+      renderPanel(store)
+      act(() => vi.advanceTimersToNextFrame())
+      act(() => vi.advanceTimersToNextFrame())
+      const execute = screen.getByRole('button', { name: 'Execute' })
+      expect(execute).toBeEnabled()
+      fireEvent.click(execute)
+      fireEvent.click(execute)
+      const receipts = store.getState().game.liveSeason?.conversationEntries ?? []
+      expect(receipts).toHaveLength(1)
+      expect(receipts[0]).toMatchObject({
+        targetId: loh.id,
+        source: 'guided',
+        intent: { kind: 'social', actionId: 'pitch_target', subjectId: subject.id },
+      })
+      expect(
+        within(screen.getByRole('log', { name: 'Conversation history' })).getByText(
+          receipts[0].reply
+        )
+      ).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('opens a LIVE invitation on its housemate without selecting or executing any social action', () => {
     const store = makeStore({ phase: 'social_1' })
     const actor = store.getState().game.players.find((player) => !player.isUser)!

@@ -4,6 +4,46 @@ Branch: `feature/live-mode`. Base: `d1acbc67f5b4877ed40bf7294492839846137da3`.
 The full local LIVE season now mounts the ordinary game, alongside the earlier
 isolated authority prototype. This is a development playtest, not a store release.
 
+## Unified LIVE conversations — 13 December 2026
+
+The full-season path now uses one social command flow for typed AI proposals,
+guided fallback choices and supported Advanced actions. The default LIVE Social
+surface contains one conversation and the existing offers; the duplicate action
+grid is behind an Advanced control. Ordinary modes retain their normal UI.
+
+LOH questions use the stored nomination plan and per-listener disclosure. Repeated
+questions reuse the answer until its decision changes. Accepted target pitches
+update the plan revision consumed by the actual ceremony. Relationship context,
+shared alliance identities, terms, incoming choices, canonical action results and
+delegated tasks are supplied to the model. Provider prose cannot independently
+declare success; the validated command's receipt is what the player sees.
+
+Pacts, groups, exact incoming replies, vote commitments and information tasks
+produce normal game records and consequences. Meaningful LIVE conversations
+count toward social participation. Private ballots settle the human's own vow
+without revealing its outcome to other contestants or affecting their promise
+reliability scores prematurely. Positive free-chat relationship gains diminish
+per NPC/day; actions retain their normal costs and rule checks.
+
+Conversation availability follows the ordinary Social module across active
+competition, results, voting and Final Three phases. Replies target 20–45 words
+and cannot exceed 60. At provider/quota/budget failure, the same thread exposes
+local guided actions without fabricated token usage or a second strategy model.
+Conversation records, action IDs and tasks survive the existing LIVE checkpoint.
+
+The follow-up alliance increment exposes native management operations in LIVE,
+including officer/member changes, withdrawals, renewals and explicit group swaps.
+Alliance group threads use one NPC reply per turn under the existing allowance.
+They retain original audiences and shared memories while keeping private threads,
+personal commitments and earlier messages from new members separate. Group action
+requests use existing consent and authority checks. The additive SQLite migration
+preserves old private transcripts and budget records.
+
+The [playtest guide](full-season-playtest.md) includes the screenshot-derived
+retest cases. The original local budget ceilings and production release gates
+remain in effect. Real Gemini wording and a complete visual playthrough require
+the local playtest; automated fixtures do not establish model quality or bill.
+
 ## Full-season local integration — 13 December 2026
 
 Start with `Start-LIVE-Season.cmd`, or follow the
@@ -17,8 +57,9 @@ The existing game engine owns nominations, Safety, ballots and other formal
 actions. The local AI service adds selected-NPC conversations and at most one
 NPC-initiated conversation per game day. Validated, bounded replies can change
 that NPC's relationship toward the human; the normal strategic engine consumes
-those relationships. Text cannot directly commit an alliance, promise,
-nomination or vote. Existing explicit game actions remain available.
+those relationships. The unified conversation increment above now translates
+supported requests into validated social commands. Formal ceremonies and ballots
+remain owned by the normal game engine.
 
 The local gateway persists per-NPC dialogue, exact request receipts and budget
 reservations in SQLite outside the repository. Profiles use their normal saves;

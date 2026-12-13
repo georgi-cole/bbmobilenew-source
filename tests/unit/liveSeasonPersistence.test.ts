@@ -6,6 +6,11 @@ import {
   LIVE_GUEST_PROFILE_ID,
 } from '../../src/live/season/persistence'
 import { applyLiveSeasonReplyEffect } from '../../src/live/season/effects'
+import {
+  markLiveConversationCommandPending,
+  recordLiveConversationEntry,
+  upsertLiveConversationTask,
+} from '../../src/live/season/conversationState'
 import gameReducer, {
   createInitialGameState,
   hydrateGame,
@@ -104,11 +109,52 @@ describe('local LIVE Guest campaign persistence', () => {
       effect: { warmth: 2, trust: 1, respect: 0, suspicion: 0 },
     }
     expect(applyLiveSeasonReplyEffect(store.dispatch, store.getState, receipt)).toBe(true)
+    store.dispatch(
+      markLiveConversationCommandPending({
+        seasonId: 'guest-live-season',
+        requestId: 'saved-action',
+      })
+    )
+    store.dispatch(
+      recordLiveConversationEntry({
+        seasonId: 'guest-live-season',
+        entry: {
+          id: 'saved-action',
+          requestId: 'saved-action',
+          targetId: actorId,
+          day: 3,
+          phase: 'social_1',
+          createdAt: 1,
+          source: 'guided',
+          reply: 'The current plan is recorded.',
+          status: 'completed',
+          intent: { kind: 'social', actionId: 'ask_loh_target' },
+          decisionKey: 'saved-decision',
+        },
+      })
+    )
+    store.dispatch(
+      upsertLiveConversationTask({
+        seasonId: 'guest-live-season',
+        task: {
+          id: 'saved-task',
+          requesterId: humanId,
+          actorId,
+          contactId: 'dex',
+          topic: 'nomination_plan',
+          day: 3,
+          phase: 'social_1',
+          status: 'scheduled',
+          decisionKey: 'saved-decision',
+        },
+      })
+    )
     await Promise.resolve()
     const snapshot = loadSeasonSnapshot(LIVE_GUEST_CHECKPOINT_KEY)!
     expect(snapshot.profileId).toBe(LIVE_GUEST_PROFILE_ID)
     expect(snapshot.game).toMatchObject({ gameId: 'guest-live-season', week: 3, phase: 'social_1' })
     expect(snapshot.game.liveSeason?.appliedReplyIds).toEqual([receipt.requestId])
+    expect(snapshot.game.liveSeason?.commandIds).toEqual(['saved-action'])
     expect(JSON.stringify(snapshot)).not.toContain('TEST_SECRET_MUST_NOT_BE_SAVED')
     dispose()
 
@@ -121,6 +167,11 @@ describe('local LIVE Guest campaign persistence', () => {
       weekendsEnabledForSeason: false,
     })
     expect(restored.getState().social.energyBank[humanId]).toBe(7)
+    expect(restored.getState().game.liveSeason?.conversationEntries).toEqual(
+      snapshot.game.liveSeason?.conversationEntries
+    )
+    expect(restored.getState().game.liveSeason?.tasks).toEqual(snapshot.game.liveSeason?.tasks)
+    expect(restored.getState().game.liveSeason?.commandIds).toEqual(['saved-action'])
     expect(restored.getState().challenge.nextNonce).toBe(13)
     expect(restored.getState().publicOpinion.lastUpdatedWeek).toBe(3)
     expect(restored.getState().finale.juryScorecards).toEqual({ [actorId]: { [humanId]: 5 } })

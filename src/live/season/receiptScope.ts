@@ -1,4 +1,5 @@
 import type { GameState } from '../../types'
+import { getSocialModuleAvailability } from '../../social/socialModuleAvailability'
 import { isLiveSeasonChatPhase } from './protocol'
 
 export interface LiveSeasonReplyScope {
@@ -18,6 +19,8 @@ export function canApplyLiveSeasonReply(game: GameState, receipt: LiveSeasonRepl
     game.week !== receipt.day ||
     game.phase !== receipt.phase ||
     !isLiveSeasonChatPhase(game.phase) ||
+    !getSocialModuleAvailability(game).canOpen ||
+    game.players.some((player) => player.isWinner === true) ||
     typeof receipt.requestId !== 'string' ||
     receipt.requestId.trim().length === 0 ||
     receipt.requestId.length > 160 ||

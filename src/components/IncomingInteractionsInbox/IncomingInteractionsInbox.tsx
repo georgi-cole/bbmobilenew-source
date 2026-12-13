@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import {
   closeIncomingInbox,
+  openSocialPanel,
   markIncomingInteractionRead,
   selectDramaNetwork,
   selectIncomingInboxOpen,
@@ -80,6 +81,8 @@ import {
   markContextualGuideSeen,
 } from '../../onboarding/contextualGuidePreference'
 import IncomingInteractionIcon from './IncomingInteractionIcon'
+import { isLiveSeasonRuntime } from '../../live/season/runtime'
+import { isLiveSeasonChatPhase } from '../../live/season/protocol'
 import './IncomingInteractionsInbox.css'
 
 function formatResponseLabel(interaction: IncomingInteraction): string {
@@ -757,12 +760,64 @@ export default function IncomingInteractionsInbox() {
 
   if (!open || !socialModuleAvailability.canOpen || !humanPlayer) return null
 
+  const canOpenLiveThread = (actorId: string) => {
+    const actor = playerById.get(actorId)
+    return Boolean(
+      isLiveSeasonRuntime &&
+      game.liveSeason?.enabled &&
+      isLiveSeasonChatPhase(game.phase) &&
+      actor &&
+      !actor.isUser &&
+      !['evicted', 'jury'].includes(actor.status)
+    )
+  }
+  const liveThreadEntry = (
+    entryId: string,
+    actorId: string,
+    text: string,
+    interactionId?: string
+  ) => {
+    const actor = playerById.get(actorId)!
+    return (
+      <article
+        key={entryId}
+        className="inbox-item inbox-item--unread"
+        role="listitem"
+        data-interaction-id={entryId}
+      >
+        <div className="inbox-item__header">
+          <PlayerAvatar player={actor} size="sm" showRelationshipOutline={false} />
+          <div className="inbox-item__title">
+            <span className="inbox-item__from">{actor.name}</span>
+            <span className="inbox-item__type">LIVE</span>
+          </div>
+        </div>
+        <p className="inbox-item__text">{text}</p>
+        <div className="inbox-item__actions">
+          <button
+            type="button"
+            className="inbox-action inbox-action--positive"
+            onClick={() => {
+              if (interactionId) dispatch(markIncomingInteractionRead(interactionId))
+              dispatch(closeIncomingInbox())
+              dispatch(openSocialPanel({ targetId: actorId, actionId: 'live_chat' }))
+            }}
+          >
+            {language.startsWith('bg') ? 'Отвори разговора' : 'Open conversation'}
+          </button>
+        </div>
+      </article>
+    )
+  }
+
   const renderInteraction = (
     interaction: IncomingInteraction,
     priority: IncomingInteractionPriority,
     policy: IncomingInteractionResponsePolicy,
     showActions: boolean
   ) => {
+    if (!interaction.resolved && policy !== 'readOnly' && canOpenLiveThread(interaction.fromId))
+      return liveThreadEntry(interaction.id, interaction.fromId, interaction.text, interaction.id)
     const interactionDramaMode =
       getInteractionSocialMode(interaction, { game, settings, vip }) === 'drama'
     return (
@@ -934,6 +989,14 @@ export default function IncomingInteractionsInbox() {
                         ? 'Accept and switch alliances'
                         : defaultAcceptLabel
                       const departureChoice = allianceDepartureChoices[request.id] ?? ''
+                      // The opening cinematic owns its transition; ordinary
+                      // decisions, including alliance swaps, share the LIVE thread.
+                      if (!openingOffer && canOpenLiveThread(request.proposerId))
+                        return liveThreadEntry(
+                          request.id,
+                          request.proposerId,
+                          allianceDecisionCopy(request, allianceName, roster, candidateName)
+                        )
                       return (
                         <article
                           className="inbox-item inbox-item--alliance inbox-item--unread"

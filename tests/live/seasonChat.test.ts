@@ -1,12 +1,15 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLiveSeasonChat } from '../../server/live/seasonChat'
 import {
   buildLiveSeasonChatInput,
   parseLiveSeasonChatRequest,
   parseLiveSeasonReply,
+  prepareLiveSeasonReply,
+  LIVE_SEASON_REPLY_SCHEMA,
 } from '../../server/live/seasonChatContext'
 import {
   getLiveSeasonContextKey,
@@ -172,6 +175,22 @@ function exchange(id: string, day: number, human: string, reply: string, targetI
   )
 }
 
+function groupCommand(id = 'group-turn', actorId = 'lia', memberIds = ['human', 'lia', 'ali']) {
+  const request = command(id, {}, 'What do we think of the house today?')
+  request.context.actor.id = actorId
+  request.context.alliance = { id: 'circle', name: 'Circle', memberIds }
+  request.context.actor.sharedAlliances = [
+    {
+      id: 'circle',
+      name: 'Circle',
+      kind: 'GROUP',
+      status: 'ACTIVE',
+      memberIds,
+    },
+  ]
+  return request
+}
+
 describe('full-season local LIVE chat service', () => {
   it('configures without a provider call and rejects unauthorized or expanded requests', async () => {
     const app = service()
@@ -229,6 +248,8 @@ describe('full-season local LIVE chat service', () => {
     expect(prompt.character).toMatchObject({ id: 'lia', sex: 'Female', pronouns: 'she/her' })
     expect(prompt.knownRelationships[0]).toMatchObject({ participantIds: ['lia', 'ali'] })
     expect(wire.generationConfig.maxOutputTokens).toBe(480)
+    expect(wire.generationConfig.responseMimeType).toBe('application/json')
+    expect(wire.generationConfig.responseJsonSchema).toEqual(LIVE_SEASON_REPLY_SCHEMA)
     expect(JSON.stringify(wire)).not.toContain(TEST_KEY)
     expect((await app.chat(request)).receipt).toEqual(result.receipt)
     expect(await app.chat({ ...request, text: 'A different request' })).toMatchObject({
@@ -311,10 +332,51 @@ describe('full-season local LIVE chat service', () => {
       Buffer.byteLength(
         JSON.stringify({ instructions: wire.instructions, input: wire.input }),
         'utf8'
-      )
+      ) + Buffer.byteLength(JSON.stringify(wire.text.format.schema), 'utf8')
     ).toBeLessThanOrEqual(16_000)
     expect(JSON.stringify(wire)).not.toContain(key)
     expect(result.chat.limit.committedMicroEur).toBe(207)
+  })
+
+  it('counts the response schema inside the existing Gemini input budget under context pressure', async () => {
+    const app = await connected()
+    const request = command('schema-budget')
+    request.context.actor.relationships = Array.from({ length: 64 }, (_, index) => ({
+      targetId: `cast-${index}`,
+      label: 'ACQUAINTANCE',
+      warmth: 0,
+      trust: 0,
+      loyalty: 0,
+      respect: 0,
+      suspicion: 0,
+      resentment: 0,
+      familiarity: 0,
+    }))
+    request.context.actor.events = Array.from({ length: 16 }, (_, index) => ({
+      day: 1,
+      phase: 'social_1',
+      kind: `EVENT_${index}`,
+      actorId: 'lia',
+      targetIds: ['human'],
+      outcome: 'SUCCESS',
+      detail: 'e'.repeat(400),
+    }))
+    const original = buildLiveSeasonChatInput(request, [], 100_000)
+    expect(Buffer.byteLength(JSON.stringify(original), 'utf8')).toBeGreaterThan(
+      LIVE_SEASON_TEST_POLICY.maxInputBytes
+    )
+    expect((await app.chat(request)).status).toBe('ok')
+    const wire = JSON.parse(String(app.fetchImpl.mock.calls[0][1]?.body))
+    const prompt = {
+      instructions: wire.systemInstruction.parts[0].text,
+      input: wire.contents[0].parts[0].text,
+    }
+    const totalInputBytes =
+      Buffer.byteLength(JSON.stringify(prompt), 'utf8') +
+      Buffer.byteLength(JSON.stringify(wire.generationConfig.responseJsonSchema), 'utf8')
+    expect(totalInputBytes).toBeLessThanOrEqual(LIVE_SEASON_TEST_POLICY.maxInputBytes)
+    expect(wire.generationConfig.maxOutputTokens).toBe(480)
+    expect(app.fetchImpl).toHaveBeenCalledOnce()
   })
 
   it('keeps colliding colon-delimited season/request names isolated across local sessions', async () => {
@@ -359,8 +421,12 @@ describe('full-season local LIVE chat service', () => {
     const second = b('c')
     await vi.waitFor(() => expect(releases).toHaveLength(2))
     const duplicate = a('b:c')
-    releases[1](providerResponse('Second session'))
-    releases[0](providerResponse('First session'))
+    releases[1](
+      providerResponse(JSON.stringify({ reply: 'Second session', effect: ZERO, intent: null }))
+    )
+    releases[0](
+      providerResponse(JSON.stringify({ reply: 'First session', effect: ZERO, intent: null }))
+    )
     const [one, two, again] = await Promise.all([first, second, duplicate])
     expect(one.receipt?.text).toBe('First session')
     expect(two.receipt?.text).toBe('Second session')
@@ -584,7 +650,9 @@ describe('full-season local LIVE chat service', () => {
     expect(await app.chat(command('jury', { day: 14, phase: 'jury' }))).toMatchObject({
       reason: 'closed_window',
     })
-    expect(await app.chat(command('competition', { phase: 'loh_comp' }))).toMatchObject({
+    expect(
+      await app.chat(command('blocked-social', { phase: 'loh_comp', socialAvailable: false }))
+    ).toMatchObject({
       reason: 'closed_window',
     })
     expect(await app.chat(command('finished', { gameOver: true }))).toMatchObject({
@@ -611,10 +679,7 @@ describe('full-season local LIVE chat service', () => {
       chat: { messages: [], limit: { committedMicroEur: 69, deliveredReplies: 0 } },
     })
     expect(result.receipt).toBeUndefined()
-    expect(parseLiveSeasonReply('Ordinary prose is still dialogue.')).toEqual({
-      text: 'Ordinary prose is still dialogue.',
-      effect: ZERO,
-    })
+    expect(parseLiveSeasonReply('Ordinary prose is still dialogue.')).toBeNull()
     expect(parseLiveSeasonReply('{broken')).toBeNull()
   })
 })
@@ -690,9 +755,16 @@ describe('full-season local context and exact memory', () => {
     const prompt = buildLiveSeasonChatInput(command('recall', { day: 3 }, 'Ali?'), messages)
     const data = JSON.parse(prompt.input)
     expect(data.olderConversation).toEqual([
-      { role: 'user', text: 'Ali is the pawn.', at: { day: 1, phase: 'social_1' }, kind: 'chat' },
+      {
+        role: 'user',
+        speakerId: 'human',
+        text: 'Ali is the pawn.',
+        at: { day: 1, phase: 'social_1' },
+        kind: 'chat',
+      },
       {
         role: 'assistant',
+        speakerId: 'lia',
         text: 'I oppose risking my sister.',
         at: { day: 1, phase: 'social_1' },
         kind: 'chat',
@@ -704,7 +776,7 @@ describe('full-season local context and exact memory', () => {
     expect(prompt.input).not.toContain('PRIVATE_NOVA_REPLY')
   })
 
-  it('drops ancillary context before history and retains complete exchanges under escaped-byte pressure', () => {
+  it('drops older dialogue before important context and retains complete exchanges under escaped-byte pressure', () => {
     const request = command('pressure', { day: 10 }, 'Latest human question')
     request.context.actor.beliefs = Array.from({ length: 12 }, (_, i) => ({
       kind: `BELIEF_${i}`,
@@ -734,7 +806,7 @@ describe('full-season local context and exact memory', () => {
     expect(Buffer.byteLength(JSON.stringify(prompt), 'utf8')).toBeLessThanOrEqual(
       LIVE_SEASON_TEST_POLICY.maxInputBytes
     )
-    expect(data.yourBeliefs).toEqual([])
+    expect(data.yourBeliefs.length).toBeGreaterThanOrEqual(2)
     expect(data.recentConversation.slice(-2).map((line: { text: string }) => line.text)).toEqual([
       'Protected last human line',
       'Protected last NPC stance',
@@ -749,5 +821,464 @@ describe('full-season local context and exact memory', () => {
         data.recentConversation.length +
         data.olderConversation.length
     ).toBe(messages.length)
+  })
+})
+
+describe('unified LIVE conversation contract', () => {
+  it('delivers a typed intent once without also applying generic relationship effects', async () => {
+    const app = await connected(
+      vi.fn<typeof fetch>(async () =>
+        providerResponse(
+          JSON.stringify({
+            reply: 'Let’s see whether we can agree to that pact.',
+            effect: { warmth: 2, trust: 2, respect: 2, suspicion: -2 },
+            intent: {
+              kind: 'social',
+              actionId: 'proposeAlliance',
+              subjectId: null,
+              participantIds: null,
+              interactionId: null,
+              choiceId: null,
+              allianceId: null,
+              name: null,
+              untilDay: null,
+            },
+          })
+        )
+      )
+    )
+    const request = command('typed-pact', {}, 'Let us make a pact.')
+    const first = await app.chat(request)
+    expect(first.receipt).toMatchObject({
+      intent: { kind: 'social', actionId: 'proposeAlliance' },
+      effect: ZERO,
+    })
+    expect((await app.chat(request)).receipt).toEqual(first.receipt)
+    expect(app.fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows dialogue at ordinary Social phases but respects explicit module and terminal gates', async () => {
+    const app = await connected()
+    for (const phase of ['pos_results', 'pos_ceremony', 'live_vote', 'eviction_results']) {
+      expect(
+        (await app.chat(command(`phase-${phase}`, { phase, socialAvailable: true }))).status
+      ).toBe('ok')
+    }
+    expect(
+      await app.chat(command('locked', { phase: 'pos_ceremony', socialAvailable: false }))
+    ).toMatchObject({ reason: 'closed_window' })
+    expect(
+      await app.chat(command('final', { phase: 'jury_cinematic', socialAvailable: true }))
+    ).toMatchObject({ reason: 'closed_window' })
+    expect(app.fetchImpl).toHaveBeenCalledTimes(4)
+  })
+
+  it('rejects fluent plain prose, oversized dialogue and malformed intents rather than losing semantics silently', () => {
+    expect(parseLiveSeasonReply('I agree. We have a pact now.')).toBeNull()
+    expect(
+      parseLiveSeasonReply(
+        JSON.stringify({ reply: 'word '.repeat(61), effect: ZERO, intent: null })
+      )
+    ).toBeNull()
+    expect(
+      parseLiveSeasonReply(
+        JSON.stringify({
+          reply: 'Agreed.',
+          effect: ZERO,
+          intent: { kind: 'incoming', interactionId: 'offer' },
+        })
+      )
+    ).toBeNull()
+    expect(
+      parseLiveSeasonReply(
+        JSON.stringify({
+          reply: 'Agreed.',
+          effect: ZERO,
+          intent: { kind: 'social', actionId: 'proposeAlliance' },
+        }),
+        true
+      )
+    ).toBeNull()
+    expect(
+      parseLiveSeasonReply(
+        JSON.stringify({
+          reply: 'I need a reason to trust you first.',
+          effect: { ...ZERO, trust: -1 },
+          intent: null,
+        })
+      )
+    ).toMatchObject({ effect: { trust: -1 } })
+  })
+
+  it('supports an existing investigation follow-up without inventing a contact and retains addressable alliance offers', () => {
+    expect(
+      parseLiveSeasonReply(
+        JSON.stringify({
+          reply: 'Let me check that request.',
+          effect: ZERO,
+          intent: { kind: 'investigate', actionId: 'check_report' },
+        })
+      )
+    ).toMatchObject({ intent: { kind: 'investigate', actionId: 'check_report' } })
+    expect(
+      parseLiveSeasonReply(
+        JSON.stringify({
+          reply: 'I can ask them.',
+          effect: ZERO,
+          intent: { kind: 'investigate' },
+        })
+      )
+    ).toBeNull()
+    const request = command('alliance-context')
+    request.context.actor.sharedAlliances = [
+      {
+        id: 'shared-group',
+        name: 'Circle',
+        kind: 'GROUP',
+        status: 'ACTIVE',
+        memberIds: ['human', 'lia', 'finn'],
+      },
+    ]
+    request.context.actor.allianceOffers = [
+      {
+        id: 'alliance-offer',
+        kind: 'ADMIT',
+        allianceId: 'shared-group',
+        candidateId: 'rae',
+        memberIds: ['human', 'lia', 'finn'],
+        purpose: 'Invite Rae',
+        deadline: { day: 1, phase: 'week_end' },
+      },
+    ]
+    expect(parseLiveSeasonChatRequest(request)).not.toBeNull()
+    const input = JSON.parse(buildLiveSeasonChatInput(request, []).input)
+    expect(input.sharedAlliances[0].id).toBe('shared-group')
+    expect(input.currentAllianceOffers[0].id).toBe('alliance-offer')
+  })
+
+  it('routes unambiguous own-plan questions to the canonical action without treating hypothetical discussion as consent', () => {
+    const response = { text: 'I am still considering my options.', effect: ZERO }
+    for (const text of [
+      'What are your nomination plans?',
+      'Who is your target?',
+      'Кого ще номинираш?',
+      'Какви са твоите номинации?',
+    ]) {
+      expect(prepareLiveSeasonReply(command('plan', {}, text), response).intent).toEqual({
+        kind: 'social',
+        actionId: 'ask_loh_target',
+      })
+    }
+    for (const text of [
+      'What if we nominate Nova?',
+      'Why did you nominate Ali yesterday?',
+      'I do not like your nomination plan.',
+    ]) {
+      expect(
+        prepareLiveSeasonReply(command('discussion', {}, text), response).intent
+      ).toBeUndefined()
+    }
+    expect(
+      prepareLiveSeasonReply(
+        command(
+          'safety',
+          { phase: 'pos_results', safetyWinnerId: 'lia' },
+          'Who will you save with Safety?'
+        ),
+        response
+      ).intent
+    ).toEqual({ kind: 'social', actionId: 'ask_safety_plan' })
+    expect(
+      prepareLiveSeasonReply(
+        command('not-holder', { safetyWinnerId: 'rae' }, 'Who will you save with Safety?'),
+        response
+      ).intent
+    ).toBeUndefined()
+  })
+
+  it('guards undisclosed or invented own-plan claims while preserving an approved decoy', () => {
+    const request = command('claim')
+    request.context.actor.ownNominationPlan = {
+      revision: 1,
+      status: 'planned',
+      strategy: 'direct',
+      nomineeIds: ['nova', 'ali'],
+      targetId: 'nova',
+      replacementId: 'rae',
+      pawnIds: ['ali'],
+    }
+    request.context.actor.listenerDisclosure = { outcome: 'false', targetId: 'finn', askCount: 1 }
+    expect(prepareLiveSeasonReply(request, { text: 'Finn is my target.', effect: ZERO }).text).toBe(
+      'Finn is my target.'
+    )
+    expect(
+      prepareLiveSeasonReply(request, { text: 'Nova is my target.', effect: ZERO }).text
+    ).not.toContain('Nova')
+    expect(
+      prepareLiveSeasonReply(request, { text: 'Mimi is my target.', effect: ZERO }).text
+    ).not.toContain('Mimi')
+  })
+
+  it('also prevents unsolicited initiatives from leaking an undisclosed nomination plan', () => {
+    const request = command('opening')
+    request.kind = 'initiative'
+    request.context.actor.ownNominationPlan = {
+      revision: 1,
+      status: 'planned',
+      strategy: 'direct',
+      nomineeIds: ['nova', 'ali'],
+      targetId: 'nova',
+      replacementId: 'rae',
+      pawnIds: ['ali'],
+    }
+    expect(
+      prepareLiveSeasonReply(request, { text: 'Nova is my target.', effect: ZERO }).text
+    ).not.toContain('Nova')
+  })
+
+  it('uses committed canonical outcomes instead of stored prospective provider dialogue', () => {
+    const request = command('next', {}, 'Are we aligned now?')
+    request.context.actor.canonicalConversation = [
+      {
+        requestId: 'pact',
+        day: 1,
+        phase: 'social_1',
+        userText: 'Make a pact.',
+        reply: 'The pact was declined.',
+        status: 'declined',
+      },
+    ]
+    const data = JSON.parse(
+      buildLiveSeasonChatInput(
+        request,
+        exchange('pact', 1, 'Make a pact.', 'We are allies forever.')
+      ).input
+    )
+    expect(data.recentConversation[1].text).toBe('The pact was declined.')
+    expect(data.canonicalConversation[0].status).toBe('declined')
+    expect(JSON.stringify(data)).not.toContain('We are allies forever.')
+  })
+
+  it('pins the human relationship and active promise before trimming old dialogue', () => {
+    const request = command('pinned', {}, 'What did we agree?')
+    request.context.actor.relationships = [
+      {
+        targetId: 'human',
+        label: 'FRIEND',
+        warmth: 30,
+        trust: 45,
+        loyalty: 20,
+        respect: 25,
+        suspicion: 0,
+        resentment: 0,
+        familiarity: 40,
+      },
+    ]
+    request.context.actor.promises = [
+      {
+        id: 'keep-safe',
+        kind: 'protection',
+        promisorId: 'lia',
+        beneficiaryIds: ['human'],
+        status: 'ACTIVE',
+        terms: { untilDay: 1 },
+        deadline: { day: 1, phase: 'live_vote' },
+      },
+    ]
+    const latest = exchange('latest', 1, 'Latest question', 'Latest stance')
+    const base = buildLiveSeasonChatInput(request, latest)
+    const budget = Buffer.byteLength(JSON.stringify(base), 'utf8') + 300
+    const history = [
+      ...Array.from({ length: 10 }, (_, index) =>
+        exchange(`old-${index}`, 1, 'Old '.repeat(150), 'Long '.repeat(250))
+      ).flat(),
+      ...latest,
+    ]
+    const result = buildLiveSeasonChatInput(request, history, budget)
+    const data = JSON.parse(result.input)
+    expect(data.yourRelationships).toEqual(request.context.actor.relationships)
+    expect(data.yourPromises).toEqual(request.context.actor.promises)
+    expect(data.historyCoverage.omittedMessages).toBeGreaterThan(0)
+    expect(Buffer.byteLength(JSON.stringify(result), 'utf8')).toBeLessThanOrEqual(budget)
+  })
+})
+
+describe('bounded alliance group dialogue', () => {
+  it('keeps DM and other-group history private, attributes speakers and excludes older audiences', () => {
+    const request = groupCommand()
+    const visible = exchange(
+      'group-ali',
+      1,
+      'Our shared question',
+      'Provisional provider prose',
+      'ali'
+    ).map((message) => ({ ...message, allianceId: 'circle', audienceIds: ['human', 'lia', 'ali'] }))
+    const history = [
+      ...exchange('dm', 1, 'DM_SECRET', 'DM_PRIVATE_REPLY'),
+      ...exchange('other', 1, 'OTHER_GROUP_SECRET', 'OTHER_GROUP_REPLY').map((message) => ({
+        ...message,
+        allianceId: 'elsewhere',
+        audienceIds: ['human', 'lia', 'ali'],
+      })),
+      ...exchange('old-audience', 1, 'BEFORE_ALI_JOINED', 'OLDER_PRIVATE_REPLY').map((message) => ({
+        ...message,
+        allianceId: 'circle',
+        audienceIds: ['human', 'lia', 'nova'],
+      })),
+      ...visible,
+    ]
+    request.context.actor.canonicalConversation = [
+      {
+        requestId: 'group-ali',
+        day: 1,
+        phase: 'social_1',
+        reply: 'Ali actually declined that suggestion.',
+        status: 'declined',
+        speakerId: 'ali',
+        allianceId: 'circle',
+        audienceIds: ['human', 'lia', 'ali'],
+      },
+      {
+        requestId: 'injected-dm',
+        day: 1,
+        phase: 'social_1',
+        reply: 'CANONICAL_DM_SECRET',
+        status: 'completed',
+        speakerId: 'lia',
+      },
+    ]
+    expect(parseLiveSeasonChatRequest(request)).not.toBeNull()
+    const prompt = buildLiveSeasonChatInput(request, history)
+    const input = JSON.parse(prompt.input)
+    expect(prompt.input).not.toMatch(
+      /DM_SECRET|DM_PRIVATE|OTHER_GROUP|BEFORE_ALI|OLDER_PRIVATE|Provisional/
+    )
+    expect(input.recentConversation).toHaveLength(2)
+    expect(input.recentConversation[1]).toMatchObject({
+      speakerId: 'ali',
+      text: 'Ali actually declined that suggestion.',
+    })
+    expect(input.conversation).toMatchObject({
+      channel: 'alliance',
+      speakerId: 'lia',
+      audienceIds: ['human', 'lia', 'ali'],
+    })
+    expect(prompt.instructions).toContain('never write replies or consent for other members')
+    const dm = JSON.parse(buildLiveSeasonChatInput(command('dm-next'), history).input)
+    expect(dm.recentConversation).toHaveLength(2)
+    expect(dm.recentConversation[1].text).toBe('DM_PRIVATE_REPLY')
+  })
+
+  it('rejects invalid group scopes and ties optimistic concurrency to the current roster', () => {
+    const request = groupCommand()
+    const key = getLiveSeasonContextKey(request.context)
+    request.context.alliance!.memberIds = ['human', 'lia', 'ali', 'nova']
+    request.context.actor.sharedAlliances![0].memberIds = ['human', 'lia', 'ali', 'nova']
+    expect(getLiveSeasonContextKey(request.context)).not.toBe(key)
+    expect(parseLiveSeasonChatRequest(request)).not.toBeNull()
+    for (const members of [
+      ['lia', 'ali'],
+      ['human', 'ali'],
+      ['human', 'lia', 'missing'],
+      ['human', 'lia', 'lia'],
+    ]) {
+      request.context.alliance!.memberIds = members
+      expect(parseLiveSeasonChatRequest(request)).toBeNull()
+    }
+    const initiative = { ...groupCommand(), kind: 'initiative', text: '' }
+    expect(parseLiveSeasonChatRequest(initiative)).toBeNull()
+    const noGroup = groupCommand()
+    noGroup.context.actor.sharedAlliances = []
+    expect(parseLiveSeasonChatRequest(noGroup)).toBeNull()
+  })
+
+  it('uses one existing quota charge, persists original audience and isolates a newly joined member', async () => {
+    const app = await connected()
+    const request = groupCommand('first-group')
+    const result = await app.chat(request)
+    expect(result.status).toBe('ok')
+    expect(result.receipt).toMatchObject({
+      allianceId: 'circle',
+      audienceIds: ['human', 'lia', 'ali'],
+    })
+    expect(result.chat.limit).toMatchObject({ deliveredReplies: 1, seasonRequests: 1 })
+    expect((await app.chat(request)).receipt).toEqual(result.receipt)
+    expect(app.fetchImpl).toHaveBeenCalledTimes(1)
+    const second = await app.chat(groupCommand('ali-group', 'ali'))
+    expect(second.status).toBe('ok')
+    const secondWire = JSON.parse(String(app.fetchImpl.mock.calls[1][1]?.body))
+    const secondInput = JSON.parse(secondWire.contents[0].parts[0].text)
+    expect(secondInput.recentConversation[1].speakerId).toBe('lia')
+    await app.chat(groupCommand('nova-joins', 'nova', ['human', 'lia', 'ali', 'nova']))
+    const thirdWire = JSON.parse(String(app.fetchImpl.mock.calls[2][1]?.body))
+    expect(JSON.parse(thirdWire.contents[0].parts[0].text).recentConversation).toEqual([])
+    app.restart()
+    const restored = await app.get()
+    expect(restored.messages.filter((message) => message.requestId === 'first-group')).toEqual([
+      expect.objectContaining({
+        role: 'user',
+        allianceId: 'circle',
+        audienceIds: ['human', 'lia', 'ali'],
+      }),
+      expect.objectContaining({
+        role: 'assistant',
+        allianceId: 'circle',
+        audienceIds: ['human', 'lia', 'ali'],
+      }),
+    ])
+    expect(restored.limit).toMatchObject({ deliveredReplies: 3, seasonRequests: 3 })
+  })
+
+  it('migrates schema1 private transcripts in place before accepting group records', async () => {
+    const app = await connected()
+    await app.chat(command('legacy-private'))
+    app.close()
+    const db = new DatabaseSync(app.databasePath)
+    db.exec(`ALTER TABLE live_season_chat_messages DROP COLUMN alliance_id;
+      ALTER TABLE live_season_chat_messages DROP COLUMN audience_json;
+      UPDATE live_season_chat_meta SET value='1' WHERE name='schema';`)
+    db.close()
+    app.restart()
+    const restored = await app.get()
+    expect(restored.messages).toHaveLength(2)
+    expect(restored.messages.every((message) => message.allianceId === undefined)).toBe(true)
+    await app.configure()
+    expect((await app.chat(groupCommand('after-migration'))).status).toBe('ok')
+    const check = new DatabaseSync(app.databasePath)
+    expect(
+      check.prepare("SELECT value FROM live_season_chat_meta WHERE name='schema'").get()?.value
+    ).toBe('2')
+    check.close()
+  })
+
+  it('routes group plan inquiries through scoped consultation and parses explicit invitation swaps', () => {
+    const request = groupCommand()
+    request.text = 'What is your nomination plan?'
+    const plain = { text: 'Let’s discuss the plan.', effect: ZERO }
+    expect(prepareLiveSeasonReply(request, plain)).toMatchObject({
+      intent: { kind: 'social', actionId: 'consult_alliance', allianceId: 'circle' },
+    })
+    expect(
+      prepareLiveSeasonReply(request, {
+        ...plain,
+        intent: { kind: 'social', actionId: 'ask_loh_target' },
+      })
+    ).toMatchObject({
+      intent: { kind: 'social', actionId: 'consult_alliance', allianceId: 'circle' },
+    })
+    expect(
+      parseLiveSeasonReply(
+        JSON.stringify({
+          reply: 'Let’s review that invitation.',
+          effect: ZERO,
+          intent: {
+            kind: 'alliance',
+            actionId: 'accept',
+            interactionId: 'offer',
+            leaveAllianceId: 'old-group',
+          },
+        })
+      )
+    ).toMatchObject({ intent: { leaveAllianceId: 'old-group' } })
   })
 })

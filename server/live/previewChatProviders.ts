@@ -53,7 +53,8 @@ export function previewChatProviderRequest(
   provider: LivePreviewChatProvider,
   apiKey: string,
   prompt: { instructions: string; input: string },
-  maxOutputTokens: number
+  maxOutputTokens: number,
+  responseJsonSchema?: Record<string, unknown>
 ): { endpoint: string; init: RequestInit } {
   const config = LIVE_PREVIEW_CHAT_PROVIDERS[provider]
   if (provider === 'gemini')
@@ -68,7 +69,8 @@ export function previewChatProviderRequest(
           generationConfig: {
             candidateCount: 1,
             maxOutputTokens,
-            responseMimeType: 'text/plain',
+            responseMimeType: responseJsonSchema ? 'application/json' : 'text/plain',
+            ...(responseJsonSchema ? { responseJsonSchema } : {}),
             thinkingConfig: { thinkingLevel: 'MINIMAL', includeThoughts: false },
           },
         }),
@@ -85,6 +87,18 @@ export function previewChatProviderRequest(
         input: prompt.input,
         reasoning: { effort: 'none' },
         max_output_tokens: maxOutputTokens,
+        ...(responseJsonSchema
+          ? {
+              text: {
+                format: {
+                  type: 'json_schema',
+                  name: 'live_season_reply',
+                  strict: true,
+                  schema: responseJsonSchema,
+                },
+              },
+            }
+          : {}),
         store: false,
       }),
     },

@@ -10,9 +10,9 @@ export interface LiveSeasonReplyReceipt extends LiveSeasonReplyScope {
 }
 
 /**
- * Apply the acknowledged NPC reaction exactly once. Text never becomes a game
- * command: nominations, voting, Safety and formal commitments keep their normal
- * validators and decision owners.
+ * Apply the acknowledged emotional reaction exactly once. Typed action replies
+ * are handled by the conversation coordinator and use the ordinary action's
+ * consequences instead of adding a second model-generated relationship delta.
  */
 export function applyLiveSeasonReplyEffect(
   dispatch: Dispatch<UnknownAction>,

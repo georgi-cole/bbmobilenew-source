@@ -39,6 +39,11 @@ import {
 } from '../modes/seasonLaunchIntent'
 import { canApplyLiveSeasonReply, type LiveSeasonReplyScope } from '../live/season/receiptScope'
 import {
+  markLiveConversationCommandPending,
+  recordLiveConversationEntry,
+  upsertLiveConversationTask,
+} from '../live/season/conversationState'
+import {
   HOUSE_WELCOME_GUEST_IDS,
   HOUSE_WELCOME_SEQUENCE,
   hasHouseWelcomeSafety,
@@ -13825,6 +13830,27 @@ const gameSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder.addCase(restoreWeekendDebugSnapshot, (_state, action) => action.payload.game)
+    builder.addCase(markLiveConversationCommandPending, (state, { payload }) => {
+      if (!state.liveSeason?.enabled || state.gameId !== payload.seasonId || !payload.requestId)
+        return
+      const ids = (state.liveSeason.commandIds ??= [])
+      if (!ids.includes(payload.requestId)) ids.push(payload.requestId)
+    })
+    builder.addCase(recordLiveConversationEntry, (state, { payload }) => {
+      if (!state.liveSeason?.enabled || state.gameId !== payload.seasonId) return
+      const entries = (state.liveSeason.conversationEntries ??= [])
+      if (entries.some((entry) => entry.requestId === payload.entry.requestId)) return
+      entries.push(payload.entry)
+      // Completed agreements live in the social domain; this is their bounded display history.
+      if (entries.length > 400) entries.splice(0, entries.length - 400)
+    })
+    builder.addCase(upsertLiveConversationTask, (state, { payload }) => {
+      if (!state.liveSeason?.enabled || state.gameId !== payload.seasonId) return
+      const tasks = (state.liveSeason.tasks ??= [])
+      const index = tasks.findIndex((task) => task.id === payload.task.id)
+      if (index >= 0) tasks[index] = payload.task
+      else tasks.push(payload.task)
+    })
   },
 })
 

@@ -1,0 +1,371 @@
+import { describe, expect, it, vi } from 'vitest'
+import { hydrateGame } from '../../store/gameSlice'
+import { pushIncomingInteraction, replaceRealityDomain } from '../../social/socialSlice'
+import { executeAllianceManagementCommand } from '../../social/allianceManagementActions'
+import { executeHumanRealityAction } from '../../social/reality/humanFlow'
+import { executeLiveConversationCommand, getLiveConversationChoices } from './commands'
+import { markLiveConversationCommandPending } from './conversationState'
+import {
+  createConversationFixture as fixture,
+  conversationTestPlayer as player,
+} from './conversationTestFixtures'
+
+vi.mock('./runtime', () => ({ isLiveSeasonRuntime: true, isLocalLiveSeasonRuntime: true }))
+
+describe('authoritative LIVE conversation commands', () => {
+  it('discloses the saved LOH slate, records the ordinary inquiry, and charges only once', () => {
+    const { dispatch, state, command } = fixture()
+    const ask = command({ kind: 'social', actionId: 'ask_loh_target' })
+    const first = dispatch(executeLiveConversationCommand(ask))
+    expect(first.status, first.reply).toBe('completed')
+    expect(first.reply).toContain('Nico and Finn')
+    expect(first.reply).not.toContain('Blue')
+    const remaining = state().social.energyBank.human
+    expect(remaining).toBeLessThan(20)
+    expect(
+      (state().social.actionHistory ?? []).filter((entry) => entry.actionId === 'ask_loh_target')
+    ).toHaveLength(1)
+    expect(dispatch(executeLiveConversationCommand(ask))).toEqual(first)
+    expect(state().social.energyBank.human).toBe(remaining)
+    expect(state().game.liveSeason?.conversationEntries).toHaveLength(1)
+    const rephrased = dispatch(
+      executeLiveConversationCommand(command({ kind: 'social', actionId: 'ask_loh_target' }))
+    )
+    expect(rephrased.reply).toBe(first.reply)
+    expect(rephrased.decisionKey).toBe(first.decisionKey)
+    expect(state().social.energyBank.human).toBe(remaining)
+    expect(
+      (state().social.actionHistory ?? []).filter((entry) => entry.actionId === 'ask_loh_target')
+    ).toHaveLength(1)
+    expect(state().game.lohSocialPlan?.askCountsByPlayerId.human).toBe(1)
+  })
+
+  it('reuses an ordinary Social inquiry and refreshes only when the canonical decision changes', () => {
+    const { dispatch, state, command } = fixture()
+    const ordinary = dispatch(
+      executeHumanRealityAction({ actorId: 'human', targetId: 'dex', actionId: 'ask_loh_target' })
+    )
+    const remaining = state().social.energyBank.human
+    const cached = dispatch(
+      executeLiveConversationCommand(command({ kind: 'social', actionId: 'ask_loh_target' }))
+    )
+    expect(cached.reply).toBe(ordinary.summary)
+    expect(state().social.energyBank.human).toBe(remaining)
+    expect(
+      (state().social.actionHistory ?? []).filter((entry) => entry.actionId === 'ask_loh_target')
+    ).toHaveLength(1)
+    dispatch(
+      hydrateGame({
+        ...state().game,
+        lohNominationPlan: {
+          ...state().game.lohNominationPlan!,
+          revision: 2,
+          targetId: 'blue',
+          initialNomineeIds: ['blue', 'finn'],
+        },
+        lohSocialPlan: { ...state().game.lohSocialPlan!, currentTargetId: 'blue' },
+      })
+    )
+    const updated = dispatch(
+      executeLiveConversationCommand(command({ kind: 'social', actionId: 'ask_loh_target' }))
+    )
+    expect(updated.decisionKey).not.toBe(cached.decisionKey)
+    expect(updated.reply).toContain('Blue')
+    expect(state().social.energyBank.human).toBeLessThan(remaining)
+  })
+
+  it('records an interrupted command as pending and never executes it a second time', () => {
+    const { dispatch, state, command } = fixture()
+    const request = command({ kind: 'social', actionId: 'compliment' }, 'finn')
+    dispatch(
+      markLiveConversationCommandPending({
+        seasonId: request.seasonId,
+        requestId: request.requestId,
+      })
+    )
+    expect(dispatch(executeLiveConversationCommand(request)).status).toBe('pending')
+    expect(state().game.liveSeason?.conversationEntries?.[0].status).toBe('pending')
+    expect(state().social.energyBank.human).toBe(20)
+    expect(state().social.actionHistory).toHaveLength(0)
+  })
+
+  it('does not charge again for the slate explicitly disclosed after an accepted target pitch', () => {
+    const { dispatch, state, command } = fixture(
+      { phase: 'nominations', publicModeEnabled: false },
+      20,
+      { planning: true }
+    )
+    const domain = structuredClone(state().social.reality)
+    domain.relationships.dex.human.trust = 100
+    domain.relationships.dex.human.loyalty = 100
+    domain.relationships.dex.kai.trust = -70
+    domain.relationships.dex.kai.loyalty = -70
+    dispatch(replaceRealityDomain(domain))
+    const pitch = dispatch(
+      executeLiveConversationCommand(
+        command({ kind: 'social', actionId: 'pitch_target', subjectId: 'kai' })
+      )
+    )
+    expect(pitch.status, pitch.reply).toBe('completed')
+    expect(state().game.lohNominationPlan?.targetId).toBe('kai')
+    const energy = state().social.energyBank.human
+    const response = dispatch(
+      executeLiveConversationCommand(command({ kind: 'social', actionId: 'ask_loh_target' }))
+    )
+    expect(response.reply).toContain('Kai')
+    expect(response.decisionKey).toBe(pitch.decisionKey)
+    expect(state().social.energyBank.human).toBe(energy)
+    expect(
+      (state().social.actionHistory ?? []).filter((entry) => entry.actionId === 'ask_loh_target')
+    ).toHaveLength(0)
+  })
+
+  it('rejects a stale command, unknown action and unavailable role without running actions', () => {
+    const { dispatch, state, command } = fixture()
+    const stale = command({ kind: 'social', actionId: 'compliment' }, 'finn', { day: 1 })
+    expect(dispatch(executeLiveConversationCommand(stale)).status).toBe('stale')
+    expect(
+      dispatch(
+        executeLiveConversationCommand(command({ kind: 'social', actionId: 'game/advance' }))
+      ).status
+    ).toBe('unavailable')
+    expect(
+      dispatch(
+        executeLiveConversationCommand(
+          command({ kind: 'social', actionId: 'ask_loh_target' }, 'finn')
+        )
+      ).status
+    ).toBe('unavailable')
+    expect(state().social.actionHistory).toHaveLength(0)
+    expect(state().game.phase).toBe('social_1')
+    expect(state().social.energyBank.human).toBe(20)
+  })
+
+  it('prices actions before execution and does not award free relationships when unaffordable', () => {
+    const { dispatch, state, command } = fixture({}, 0)
+    const before = state().social.reality
+    const answer = dispatch(
+      executeLiveConversationCommand(command({ kind: 'social', actionId: 'compliment' }, 'finn'))
+    )
+    expect(answer.status).toBe('unavailable')
+    expect(answer.reply).toContain('resources')
+    expect(state().social.reality).toBe(before)
+    expect(state().social.actionHistory).toHaveLength(0)
+    expect(
+      getLiveConversationChoices(state(), 'finn').find(
+        (choice) => choice.intent.actionId === 'compliment'
+      )
+    ).toMatchObject({ disabled: true, costs: { energy: 1 } })
+  })
+
+  it('offers the same legal Safety conversations in pos_results', () => {
+    const { dispatch, state, command } = fixture({
+      phase: 'pos_results',
+      posWinnerId: 'finn',
+      nomineeIds: ['nico', 'blue'],
+      players: [
+        player('human', 'You'),
+        player('dex', 'Dex', 'loh'),
+        player('finn', 'Finn', 'pos'),
+        player('nico', 'Nico', 'nominated'),
+        player('blue', 'Blue', 'nominated'),
+        player('kai', 'Kai'),
+        player('lia', 'Lia'),
+      ],
+    })
+    expect(
+      getLiveConversationChoices(state(), 'finn').find(
+        (choice) => choice.intent.actionId === 'ask_safety_plan'
+      )
+    ).toMatchObject({ disabled: false })
+    const intent = { kind: 'social', actionId: 'ask_safety_plan' } as const
+    const first = dispatch(executeLiveConversationCommand(command(intent, 'finn')))
+    const remaining = state().social.energyBank.human
+    const second = dispatch(executeLiveConversationCommand(command(intent, 'finn')))
+    expect(second.reply).toBe(first.reply)
+    expect(state().social.energyBank.human).toBe(remaining)
+    expect(
+      (state().social.actionHistory ?? []).filter((entry) => entry.actionId === 'ask_safety_plan')
+    ).toHaveLength(1)
+  })
+
+  it('requires an exact current incoming offer and applies its normal reply once', () => {
+    const { dispatch, state, command } = fixture()
+    dispatch(
+      pushIncomingInteraction({
+        id: 'offer-finn',
+        fromId: 'finn',
+        type: 'compliment',
+        text: 'Good work today.',
+        createdAt: 100,
+        createdWeek: 2,
+        expiresAtWeek: 2,
+        createdDay: 2,
+        createdPhase: 'social_1',
+        read: false,
+        requiresResponse: true,
+        resolved: false,
+      })
+    )
+    const reply = getLiveConversationChoices(state(), 'finn').find(
+      (choice) => choice.intent.kind === 'incoming'
+    )!
+    expect(reply).toBeDefined()
+    expect(dispatch(executeLiveConversationCommand(command(reply.intent, 'dex'))).status).toBe(
+      'unavailable'
+    )
+    expect(
+      dispatch(
+        executeLiveConversationCommand(
+          command({ kind: 'incoming', choiceId: reply.intent.choiceId }, 'finn')
+        )
+      ).status
+    ).toBe('unavailable')
+    expect(state().social.incomingInteractions[0].resolved).toBe(false)
+    const submitted = command(reply.intent, 'finn')
+    const result = dispatch(executeLiveConversationCommand(submitted))
+    expect(result.status).toBe('completed')
+    expect(state().social.incomingInteractions[0]).toMatchObject({
+      resolved: true,
+      resolvedChoiceId: reply.intent.choiceId,
+    })
+    const reality = state().social.reality
+    expect(dispatch(executeLiveConversationCommand(submitted))).toEqual(result)
+    expect(state().social.reality).toBe(reality)
+    expect(
+      getLiveConversationChoices(state(), 'finn').some(
+        (choice) => choice.intent.interactionId === 'offer-finn'
+      )
+    ).toBe(false)
+  })
+
+  it('creates a priced, named group using real consent and preserves its roster on retry', () => {
+    const { dispatch, state, command } = fixture()
+    const proposal = command(
+      {
+        kind: 'alliance',
+        actionId: 'found',
+        name: 'The Watch',
+        participantIds: ['finn', 'lia', 'human'],
+      },
+      'finn'
+    )
+    const result = dispatch(executeLiveConversationCommand(proposal))
+    const requests = Object.values(state().social.reality.allianceManagement.requests)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]).toMatchObject({ kind: 'FOUND', name: 'The Watch' })
+    expect(requests[0].memberIds).toEqual(expect.arrayContaining(['human', 'finn', 'lia']))
+    expect(state().social.energyBank.human).toBe(17)
+    expect(state().social.influenceBank.human).toBe(95)
+    expect(result.status).toBe(
+      requests[0].status === 'ACCEPTED'
+        ? 'completed'
+        : requests[0].status === 'DECLINED'
+          ? 'declined'
+          : 'pending'
+    )
+    const alliances = state().social.reality.alliances
+    dispatch(executeLiveConversationCommand(proposal))
+    expect(state().social.energyBank.human).toBe(17)
+    expect(state().social.reality.alliances).toBe(alliances)
+  })
+
+  it('exposes and accepts a specific NPC pact offer without granting unrelated offers', () => {
+    const { dispatch, state, command } = fixture()
+    const offered = dispatch(
+      executeAllianceManagementCommand({
+        type: 'PROPOSE',
+        kind: 'PACT',
+        actorId: 'finn',
+        candidateId: 'human',
+        commandId: 'npc-offer',
+      })
+    )
+    expect(offered.requestId).toBeTruthy()
+    const accept = getLiveConversationChoices(state(), 'finn').find(
+      (choice) => choice.intent.kind === 'alliance' && choice.intent.actionId === 'accept'
+    )!
+    expect(accept.intent.interactionId).toBe(offered.requestId)
+    const remaining = state().social.energyBank.human
+    expect(dispatch(executeLiveConversationCommand(command(accept.intent, 'dex'))).status).toBe(
+      'unavailable'
+    )
+    expect(dispatch(executeLiveConversationCommand(command(accept.intent, 'finn'))).status).toBe(
+      'completed'
+    )
+    expect(state().social.reality.allianceManagement.requests[offered.requestId!].status).toBe(
+      'ACCEPTED'
+    )
+    expect(state().social.energyBank.human).toBe(remaining)
+  })
+
+  it('creates a conditional, scoped vote promise without casting the vote or rewarding repeats', () => {
+    const { dispatch, state, command } = fixture()
+    const promise = { kind: 'vote_commitment', subjectId: 'nico' } as const
+    expect(dispatch(executeLiveConversationCommand(command(promise))).status).toBe('completed')
+    const recorded = Object.values(state().social.reality.promises)
+    expect(recorded).toHaveLength(1)
+    expect(recorded[0]).toMatchObject({
+      kind: 'campaign_vote',
+      promisorId: 'human',
+      beneficiaryIds: ['dex'],
+      status: 'ACTIVE',
+      deadline: { day: 2, phase: 'live_vote' },
+      scope: { targetId: 'nico', conditionalOnEligibility: true },
+    })
+    expect(state().game.votes).toEqual({})
+    expect(
+      (state().social.actionHistory ?? []).filter(
+        (entry) => entry.actionId === 'live_vote_commitment'
+      )
+    ).toHaveLength(1)
+    dispatch(executeLiveConversationCommand(command(promise)))
+    expect(Object.values(state().social.reality.promises)).toHaveLength(1)
+    expect(
+      (state().social.actionHistory ?? []).filter(
+        (entry) => entry.actionId === 'live_vote_commitment'
+      )
+    ).toHaveLength(1)
+    expect(state().social.energyBank.human).toBe(20)
+  })
+
+  it('rejects a late vote promise, future expiry, and unsupported timed pact terms', () => {
+    const { dispatch, state, command } = fixture()
+    expect(
+      dispatch(
+        executeLiveConversationCommand(
+          command({ kind: 'vote_commitment', subjectId: 'nico', untilDay: 3 })
+        )
+      ).status
+    ).toBe('unavailable')
+    expect(
+      dispatch(
+        executeLiveConversationCommand(
+          command({ kind: 'social', actionId: 'proposeAlliance', untilDay: 3 }, 'finn')
+        )
+      ).status
+    ).toBe('unavailable')
+    dispatch(
+      hydrateGame({
+        ...state().game,
+        phase: 'live_vote',
+        nomineeIds: ['nico', 'blue'],
+        votes: { human: 'blue' },
+      })
+    )
+    expect(
+      dispatch(
+        executeLiveConversationCommand(command({ kind: 'vote_commitment', subjectId: 'nico' }))
+      ).status
+    ).toBe('unavailable')
+    expect(state().game.votes?.human).toBe('blue')
+    expect(Object.values(state().social.reality.promises)).toHaveLength(0)
+  })
+
+  it('does not expose LIVE actions in a standard season or to an evicted human', () => {
+    const standard = fixture({ liveSeason: undefined })
+    expect(getLiveConversationChoices(standard.state(), 'finn')).toEqual([])
+    const spectator = fixture({ players: [player('human', 'You', 'jury'), player('finn', 'Finn')] })
+    expect(getLiveConversationChoices(spectator.state(), 'finn')).toEqual([])
+  })
+})

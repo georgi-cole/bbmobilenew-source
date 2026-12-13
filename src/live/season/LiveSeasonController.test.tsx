@@ -4,6 +4,8 @@ import type { RootState } from '../../store/store'
 import type { LiveSeasonClientState } from './client'
 import type { LiveSeasonContext, LiveSeasonReplyReceipt } from './protocol'
 import LiveSeasonController from './LiveSeasonController'
+import { createIncomingInteraction } from '../../social/incomingInteractionFactory'
+import { LIVE_INITIATIVE_IDLE_MS, LIVE_INITIATIVE_POLL_MS } from './initiativeScheduling'
 
 const mocked = vi.hoisted(() => ({
   state: {} as RootState,
@@ -14,21 +16,35 @@ const mocked = vi.hoisted(() => ({
   refresh: vi.fn(),
   send: vi.fn(),
   applyEffect: vi.fn(),
+  driverRunning: false,
+  storeListeners: new Set<() => void>(),
 }))
 
 vi.mock('../../store/hooks', () => ({
   useAppSelector: (selector: (state: RootState) => unknown) => selector(mocked.state),
 }))
 vi.mock('react-redux', () => ({
-  useStore: () => ({ getState: () => mocked.state, dispatch: mocked.dispatch }),
+  useStore: () => ({
+    getState: () => mocked.state,
+    dispatch: mocked.dispatch,
+    subscribe: (listener: () => void) => {
+      mocked.storeListeners.add(listener)
+      return () => {
+        mocked.storeListeners.delete(listener)
+      }
+    },
+  }),
+}))
+vi.mock('../../social/socialAIDriver', () => ({
+  getStatus: () => ({ running: mocked.driverRunning }),
 }))
 vi.mock('../../i18n', () => ({ useI18n: () => ({ language: 'bg-BG' }) }))
 vi.mock('../../social/socialSlice', () => ({
   openSocialPanel: (payload: unknown) => ({ type: 'social/openSocialPanel', payload }),
 }))
 vi.mock('./runtime', () => ({ isLiveSeasonRuntime: true }))
-vi.mock('./effects', () => ({
-  applyLiveSeasonReplyEffect: (...args: unknown[]) => mocked.applyEffect(...args),
+vi.mock('./coordinator', () => ({
+  applyLiveConversationReceipt: (...args: unknown[]) => mocked.applyEffect(...args),
 }))
 vi.mock('./context', () => ({
   buildLiveSeasonContext: (state: RootState, targetId: string) => {
@@ -58,11 +74,15 @@ vi.mock('./client', () => ({
         mocked.receiptHandler = null
       }
     },
+    getSnapshot: () => mocked.client,
   },
 }))
 
 beforeEach(() => {
+  vi.useFakeTimers()
   vi.clearAllMocks()
+  mocked.driverRunning = false
+  mocked.storeListeners.clear()
   mocked.receiptHandler = null
   mocked.send.mockResolvedValue(undefined)
   mocked.refresh.mockResolvedValue(undefined)
@@ -96,11 +116,16 @@ beforeEach(() => {
   } as unknown as LiveSeasonClientState
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 describe('normal-season LIVE controller', () => {
   it('starts at most one initiative per game day and waits for that day status', () => {
     const { rerender } = render(<LiveSeasonController />)
+    expect(mocked.send).not.toHaveBeenCalled()
+    act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS))
     expect(mocked.send).toHaveBeenCalledTimes(1)
     expect(mocked.send).toHaveBeenCalledWith(
       expect.objectContaining({ day: 2, actor: { id: 'lia' } }),
@@ -116,6 +141,7 @@ describe('normal-season LIVE controller', () => {
     expect(mocked.send).toHaveBeenCalledTimes(1)
     mocked.client.day = 3
     rerender(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS))
     expect(mocked.send).toHaveBeenCalledTimes(2)
     expect(mocked.send.mock.calls[1][3]).toBe('initiative:live-run:3')
   })
@@ -166,7 +192,7 @@ describe('normal-season LIVE controller', () => {
     expect(mocked.send).not.toHaveBeenCalled()
   })
 
-  it('rejects a late response after phase, day, season or public nominations change', () => {
+  it('forwards delivered and late replies to the canonical coordinator for a visible result', () => {
     render(<LiveSeasonController />)
     const receipt: LiveSeasonReplyReceipt = {
       requestId: 'reply-1',
@@ -192,6 +218,74 @@ describe('normal-season LIVE controller', () => {
     mocked.state.game.week = 2
     mocked.state.game.gameId = 'different-run'
     act(() => mocked.receiptHandler?.(receipt))
-    expect(mocked.applyEffect).toHaveBeenCalledTimes(1)
+    expect(mocked.applyEffect).toHaveBeenCalledTimes(5)
+  })
+
+  it('uses the existing incoming offer instead of paying for a duplicate opener', () => {
+    mocked.state.game.players.push({ id: 'finn', name: 'Finn', status: 'active', avatar: '' })
+    mocked.state.social.incomingInteractions = [
+      createIncomingInteraction({
+        id: 'existing-offer',
+        fromId: 'lia',
+        type: 'deal_offer',
+        text: 'Can we make a deal?',
+        week: 2,
+        phase: 'social_1',
+        mode: 'normal',
+        responsePolicy: 'required',
+      }),
+    ]
+    render(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS * 2))
+    expect(mocked.send).not.toHaveBeenCalled()
+  })
+
+  it('waits for ordinary AI work, then rechecks the fresh scope before one initiative', () => {
+    mocked.driverRunning = true
+    render(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(1500))
+    expect(mocked.send).not.toHaveBeenCalled()
+    mocked.driverRunning = false
+    act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_POLL_MS + LIVE_INITIATIVE_IDLE_MS))
+    expect(mocked.send).toHaveBeenCalledTimes(1)
+    expect(mocked.storeListeners.size).toBe(0)
+  })
+
+  it('cancels a deferred initiative when the user advances or starts a free chat', () => {
+    const { rerender } = render(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(400))
+    mocked.state.game.phase = 'social_2'
+    rerender(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(2000))
+    expect(mocked.send).not.toHaveBeenCalled()
+    mocked.state.game.phase = 'social_1'
+    rerender(<LiveSeasonController />)
+    mocked.client.busy = true
+    act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS))
+    expect(mocked.send).not.toHaveBeenCalled()
+  })
+
+  it('honors legacy offer dates and does not let expired offers block a new initiative', () => {
+    mocked.state.game.players.push({ id: 'finn', name: 'Finn', status: 'active', avatar: '' })
+    const offer = createIncomingInteraction({
+      id: 'legacy-offer',
+      fromId: 'lia',
+      type: 'deal_offer',
+      text: 'Can we make a deal?',
+      week: 2,
+      phase: 'social_1',
+      mode: 'normal',
+      responsePolicy: 'required',
+    })
+    delete offer.createdDay
+    mocked.state.social.incomingInteractions = [offer]
+    const { unmount } = render(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS))
+    expect(mocked.send).not.toHaveBeenCalled()
+    unmount()
+    offer.deadline = { day: 1, phase: 'week_end', policy: 'AUTO_DECLINE' }
+    render(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS))
+    expect(mocked.send).toHaveBeenCalledTimes(1)
   })
 })

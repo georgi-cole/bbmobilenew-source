@@ -64,7 +64,9 @@ function browserPendingStorage(): PendingStorage | undefined {
 export class LiveSeasonClient {
   private state: LiveSeasonClientState
   private readonly listeners = new Set<() => void>()
-  private readonly receiptListeners = new Set<(receipt: LiveSeasonReplyReceipt) => void>()
+  private readonly receiptListeners = new Set<
+    (receipt: LiveSeasonReplyReceipt, request: LiveSeasonChatRequest) => void
+  >()
   private readonly fetchImpl: typeof fetch
   private readonly storage?: PendingStorage
   private readonly enabled: () => boolean
@@ -106,7 +108,9 @@ export class LiveSeasonClient {
     return () => this.listeners.delete(listener)
   }
 
-  onReceipt = (listener: (receipt: LiveSeasonReplyReceipt) => void) => {
+  onReceipt = (
+    listener: (receipt: LiveSeasonReplyReceipt, request: LiveSeasonChatRequest) => void
+  ) => {
     this.receiptListeners.add(listener)
     return () => {
       this.receiptListeners.delete(listener)
@@ -334,14 +338,16 @@ export class LiveSeasonClient {
         epoch === this.scopeEpoch &&
         this.state.seasonId === pending.context.seasonId &&
         this.state.day === pending.context.day
-      if (currentScope) this.update({ session: result.chat })
       if (result.status !== 'ok') {
-        if (currentScope) this.update({ error: result.reason ?? 'provider_unavailable' })
+        if (currentScope)
+          this.update({ session: result.chat, error: result.reason ?? 'provider_unavailable' })
         throw new Error(result.reason ?? 'provider_unavailable')
       }
       if (result.receipt) {
-        for (const listener of this.receiptListeners) listener(result.receipt)
+        for (const listener of this.receiptListeners) listener(result.receipt, pending)
       }
+      // Canonical action receipts exist before subscribers can render AI prose.
+      if (currentScope) this.update({ session: result.chat })
     } finally {
       this.mutationSequence += 1
       this.update({ busy: false })

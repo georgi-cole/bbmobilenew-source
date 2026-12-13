@@ -124,8 +124,8 @@ export default function LiveSeasonSettings() {
       )}
       <p>
         {bg
-          ? 'Оценката използва платени тарифи и резерви дори при безплатна квота; тя не е фактура. При лимит или прекъсване можеш да завършиш сезона със симулацията. Няма автоматична смяна на доставчика.'
-          : 'The estimate uses paid rates and reservations even on a free quota; it is not an invoice. If AI reaches a limit or disconnects, you can finish the season with simulation. The provider never changes automatically.'}
+          ? 'Оценката използва платени тарифи и резерви дори при безплатна квота; тя не е фактура. При лимит или прекъсване продължи с изборите в същия разговор. Договорките и отношенията остават. Няма автоматична смяна на доставчика.'
+          : 'The estimate uses paid rates and reservations even on a free quota; it is not an invoice. If AI reaches a limit or disconnects, continue with the choices in the same conversation. Agreements and relationships carry on. The provider never changes automatically.'}
       </p>
       {client.notice === 'configured' && (
         <p role="status">{bg ? 'Ключът е зареден.' : 'The key is loaded.'}</p>

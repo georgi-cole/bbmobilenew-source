@@ -25,9 +25,10 @@ import type { GameState, Player, TvEvent } from '../types'
 import { getCompetitionPerceptionRead } from '../ai/competition/competitionPerception'
 import { TWIN_SHOCK_ALI_ID, TWIN_SHOCK_LIA_ID } from '../bb/twinShock'
 import { getHoldTheWallDealDisposition } from '../features/holdTheWall/deal'
-import { addTvEvent } from './gameSlice'
+import { addTvEvent, getEligibleNominationTargets } from './gameSlice'
 import { selectPendingSafetyAmbush } from '../broadcasting/fauxTvPresentation'
 import { getLohDecisionStage } from '../social/lohReplacementWindow'
+import { adoptLiveConversationNominationTarget } from '../live/season/conversationState'
 
 export const adoptConsensualFacade = createAction<{
   lohId: string
@@ -548,6 +549,64 @@ export function withLohNominationPlanning(
     }
 
     next = establishPlan(next, scoreFn, previous)
+    if (adoptLiveConversationNominationTarget.match(action)) {
+      const request = action.payload
+      const plan = next.lohNominationPlan
+      const leader = next.players.find((player) => player.id === request.lohId)
+      const eligible = getEligibleNominationTargets(next, request.lohId).filter((player) =>
+        canPlanAgainst(next, request.lohId, player)
+      )
+      const candidate = eligible.find((player) => player.id === request.subjectId)
+      if (
+        next.liveSeason?.enabled &&
+        isCanonicalPlanningDay(next) &&
+        next.gameId === request.seasonId &&
+        next.week === request.day &&
+        next.lohId === request.lohId &&
+        leader &&
+        !leader.isUser &&
+        ['loh_results', 'social_1', 'nominations'].includes(next.phase) &&
+        plan?.status === 'planned' &&
+        plan.week === next.week &&
+        plan.lohId === request.lohId &&
+        (plan.revision ?? 1) === request.expectedRevision &&
+        candidate
+      ) {
+        const count = next.doubleEviction?.weekActive ? 3 : 2
+        const ids = new Set(eligible.map((player) => player.id))
+        const otherIds = [
+          ...new Set([
+            ...plan.initialNomineeIds.filter((id) => id !== plan.targetId),
+            ...eligible
+              .sort((a, b) => scoreFn(next, request.lohId, b) - scoreFn(next, request.lohId, a))
+              .map((player) => player.id),
+          ]),
+        ].filter((id) => id !== candidate.id && ids.has(id))
+        const nominees = [candidate.id, ...otherIds.slice(0, count - 1)]
+        if (nominees.length === count) {
+          const backup = eligible.find((player) => !nominees.includes(player.id))?.id ?? null
+          const updated: LohNominationPlan = {
+            ...plan,
+            revision: (plan.revision ?? 1) + 1,
+            strategy: 'direct',
+            targetId: candidate.id,
+            targetScore: scoreFn(next, request.lohId, candidate),
+            initialNomineeIds: nominees,
+            pawnIds: nominees.filter((id) => id !== candidate.id),
+            eliminationPriorityIds: nominees.slice(0, count === 3 ? 2 : 1),
+            preferredSurvivorId: nominees.at(-1) ?? null,
+            backupTargetId: backup,
+            replacementTargetId: backup,
+            replacementTargetOverrideId: null,
+            backdoorChance: 0,
+            revealPending: false,
+            revealed: false,
+          }
+          next = { ...next, lohNominationPlan: updated }
+          next.lohSocialPlan = canonicalSocialPlan(next, updated)
+        }
+      }
+    }
     if (adoptConsensualFacade.match(action)) {
       const { lohId, facadeId, intendedEvicteeId } = action.payload
       const plan = next.lohNominationPlan

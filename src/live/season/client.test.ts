@@ -352,4 +352,57 @@ describe('full-season local AI client', () => {
     expect([...storage.contents.values()].join('')).not.toContain(key)
     expect(client.getSnapshot().notice).toBe('configured')
   })
+
+  it('applies the canonical receipt before subscribers can see generated action prose', async () => {
+    const pendingContext = context()
+    const session = status()
+    session.messages = [
+      {
+        id: 'action-reply',
+        requestId: 'action-request',
+        targetId: 'lia',
+        role: 'assistant',
+        text: 'I agree to your proposal.',
+        day: 2,
+        phase: 'social_1',
+        kind: 'chat',
+      },
+    ]
+    const fetchImpl = vi.fn<typeof fetch>(async (url) =>
+      response(
+        String(url).startsWith('/live-season/session')
+          ? status()
+          : {
+              status: 'ok',
+              chat: session,
+              receipt: {
+                requestId: 'action-request',
+                seasonId: 'season-1',
+                day: 2,
+                phase: 'social_1',
+                targetId: 'lia',
+                contextKey: getLiveSeasonContextKey(pendingContext),
+                kind: 'chat',
+                text: 'I agree to your proposal.',
+                effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
+                intent: { kind: 'social', actionId: 'protect' },
+              },
+            }
+      )
+    )
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    let applied = false
+    client.onReceipt((_receipt, request) => {
+      expect(request.text).toBe('Can we protect each other?')
+      expect(client.getSnapshot().session?.messages).toHaveLength(0)
+      applied = true
+    })
+    client.subscribe(() => {
+      if (client.getSnapshot().session?.messages.length) expect(applied).toBe(true)
+    })
+    await client.send(pendingContext, 'Can we protect each other?', 'chat', 'action-request')
+    expect(applied).toBe(true)
+  })
 })

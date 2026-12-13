@@ -1,4 +1,5 @@
 import { CAMPAIGN_VOTE_PROMISE } from './campaignVotePromises'
+import { isRealityPromiseOutcomeKnownTo } from './promiseKnowledge'
 import { addRealityFact, learnRealityFact } from './knowledge'
 import { compareRealityClock, resolveRealityPromise } from './commitments'
 import { appendRealityEvent } from './events'
@@ -1059,6 +1060,7 @@ function automaticGoodbyeQuality(
   for (const promise of Object.values(state.promises)) {
     if (
       promise.promisorId !== finalistId ||
+      !isRealityPromiseOutcomeKnownTo(promise, jurorId) ||
       !promise.beneficiaryIds.includes(jurorId) ||
       promise.resolvedAt?.day !== eviction.day
     ) {

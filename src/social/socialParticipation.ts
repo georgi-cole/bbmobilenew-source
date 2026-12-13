@@ -72,6 +72,9 @@ const ROUTINE = new Set([
   'ask_nomination_advice',
 ])
 const SUBSTANTIVE = new Set([
+  'live_conversation',
+  'live_investigate',
+  'live_vote_commitment',
   'proposeAlliance',
   'alliance_found',
   'alliance_admit',
