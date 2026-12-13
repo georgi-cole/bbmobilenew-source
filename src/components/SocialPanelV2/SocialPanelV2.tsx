@@ -96,6 +96,7 @@ import RealitySocialTutorialTour, {
   RealitySocialTutorialPrompt,
 } from '../../onboarding/RealitySocialTutorialTour'
 import ContextualGuidePrompt from '../../onboarding/ContextualGuidePrompt'
+import LiveSeasonConversation from '../../live/season/LiveSeasonConversation'
 import {
   hasSeenContextualGuide,
   markContextualGuideSeen,
@@ -435,7 +436,8 @@ export default function SocialPanelV2() {
       setMultiSelectActive(false)
       setPrimaryTargetId(panelFocus.targetId)
       setSelectedTargets(new Set([panelFocus.targetId]))
-      setSelectedActionId(panelFocus.actionId)
+      // A LIVE invitation selects a conversation, never an executable social move.
+      setSelectedActionId(panelFocus.actionId === 'live_chat' ? null : panelFocus.actionId)
       setSelectedSubjectId(panelFocus.subjectId ?? null)
       setMoveFilter('all')
     })
@@ -1976,12 +1978,31 @@ export default function SocialPanelV2() {
   const focusedPanelRequest = useRef<typeof panelFocus>(undefined)
   const reducedPresentationMotion = usePresentationReducedMotion()
   useEffect(() => {
+    const requestedChatSelected =
+      panelFocus?.actionId === 'live_chat' && panelFocus.targetId === effectivePrimaryTargetId
     const requestedActionSelected =
       panelFocus &&
       panelFocus.actionId === selectedActionId &&
       panelFocus.targetId === effectivePrimaryTargetId
-    if (!open || (!requestedActionSelected && !needsSubject && !isAllianceSway)) return
+    if (
+      !open ||
+      (!requestedChatSelected && !requestedActionSelected && !needsSubject && !isAllianceSway)
+    )
+      return
     const frame = window.requestAnimationFrame(() => {
+      if (requestedChatSelected && focusedPanelRequest.current !== panelFocus) {
+        const conversation =
+          movesRef.current?.parentElement?.querySelector<HTMLElement>('.live-season-chat')
+        if (conversation) {
+          focusedPanelRequest.current = panelFocus
+          conversation.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+          const focus =
+            conversation.querySelector<HTMLElement>('textarea:not([disabled])') ??
+            conversation.querySelector<HTMLElement>('[role="log"]')
+          focus?.focus({ preventScroll: true })
+          return
+        }
+      }
       if (requestedActionSelected && focusedPanelRequest.current !== panelFocus) {
         const card = movesRef.current?.querySelector<HTMLElement>(
           '[data-action-id][aria-pressed="true"]'
@@ -2848,6 +2869,8 @@ export default function SocialPanelV2() {
               )}
             </section>
           )}
+
+          <LiveSeasonConversation target={focusedPlayer} />
 
           <section
             ref={movesRef}

@@ -98,7 +98,13 @@ jobs:
               src/weather/__tests__/weatherRuntime.test.ts
               src/weather/__tests__/weatherPresentationLifecycle.test.tsx
               src/weather/__tests__/weatherTemperatureUnit.test.ts
-              src/social/__tests__/strategicModeContext.test.ts &&
+              src/social/__tests__/strategicModeContext.test.ts
+              src/live/season
+              src/components/SocialPanelV2/__tests__/SocialPanelV2.test.tsx
+              tests/unit/liveSeasonContext.test.ts
+              tests/unit/liveSeasonPersistence.test.ts
+              tests/season-simulation-headless.test.ts &&
+              node --test scripts/run-live-mode-season.test.mjs &&
               node scripts/run-live-mode-spike.mjs &&
               node scripts/run-live-mode-persistence.mjs
             fetch_depth: 1

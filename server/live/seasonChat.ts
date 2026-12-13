@@ -1,0 +1,743 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { closeSync, mkdirSync, openSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import {
+  getLiveSeasonContextKey,
+  isLiveSeasonChatPhase,
+  LIVE_SEASON_TEST_POLICY,
+  type LiveSeasonChatRequest,
+  type LiveSeasonChatResponse,
+  type LiveSeasonMessage,
+  type LiveSeasonProvider,
+  type LiveSeasonReplyReceipt,
+  type LiveSeasonStatus,
+} from '../../src/live/season/protocol'
+import {
+  createLiveBudget,
+  LIVE_BUDGET_POLICY,
+  markLiveBudgetUncertain,
+  reserveLiveBudget,
+  settleLiveBudget,
+  summarizeLiveBudget,
+  type LiveBudgetState,
+} from '../../src/live/budget'
+import {
+  isPreviewChatProvider,
+  LIVE_PREVIEW_CHAT_PROVIDERS,
+  previewChatProviderRequest,
+  previewChatProviderResult,
+  validPreviewChatKey,
+} from './previewChatProviders'
+import {
+  buildLiveSeasonChatInput,
+  isLiveSeasonDay,
+  isLiveSeasonId,
+  parseLiveSeasonChatRequest,
+  parseLiveSeasonReply,
+} from './seasonChatContext'
+
+const COOKIE = 'big_eye_live_season'
+const CSRF = 'X-Live-CSRF'
+const LIMIT = LIVE_SEASON_TEST_POLICY
+interface Session {
+  owner_id: string
+  csrf_token: string
+  provider: LiveSeasonProvider
+}
+interface Season {
+  season_id: string
+  owner_id: string
+  budget_json: string
+}
+interface RequestRow {
+  season_id: string
+  request_id: string
+  fingerprint: string
+  kind: 'chat' | 'initiative'
+  day: number
+  created_at: number
+  state: 'pending' | 'uncertain' | 'settled'
+  committed: number
+  outcome_json: string | null
+}
+interface Outcome {
+  status: 'ok' | 'fallback'
+  reason?: string
+  receipt?: LiveSeasonReplyReceipt
+}
+
+function response(value: unknown, code = 200, cookie?: string): Response {
+  return new Response(JSON.stringify(value), {
+    status: code,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      ...(cookie ? { 'Set-Cookie': cookie } : {}),
+    },
+  })
+}
+
+function exact(value: unknown, keys: string[]): value is Record<string, unknown> {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  )
+}
+
+async function boundedJson(source: Request | Response, maxBytes: number): Promise<unknown> {
+  if (!source.body) throw new Error('Empty JSON')
+  const reader = source.body.getReader()
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let bytes = 0
+  let value = ''
+  try {
+    while (true) {
+      const { done, value: chunk } = await reader.read()
+      if (done) break
+      bytes += chunk.byteLength
+      if (bytes > maxBytes) {
+        await reader.cancel()
+        throw new Error('JSON size limit')
+      }
+      value += decoder.decode(chunk, { stream: true })
+    }
+    return JSON.parse(value + decoder.decode()) as unknown
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+function fingerprint(input: unknown): string {
+  const stable = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(stable)
+      : value && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.entries(value)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([key, item]) => [key, stable(item)])
+          )
+        : value
+  return createHash('sha256')
+    .update(JSON.stringify(stable(input)))
+    .digest('hex')
+}
+
+/**
+ * Opt-in loopback playtest only. Redux supplies a validated, bounded projection;
+ * this service owns credentials, chat receipts and money, not production gameplay.
+ */
+export function createLiveSeasonChat(options: {
+  databasePath: string
+  fetchImpl?: typeof fetch
+  timeoutMs?: number
+}) {
+  const timeoutMs = options.timeoutMs ?? 20_000
+  if (!options.databasePath?.trim() || options.databasePath === ':memory:')
+    throw new Error('Persistent local chat path required')
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000)
+    throw new Error('Invalid chat timeout')
+  mkdirSync(dirname(options.databasePath), { recursive: true, mode: 0o700 })
+  closeSync(openSync(options.databasePath, 'a', 0o600))
+  const db = new DatabaseSync(options.databasePath)
+  const fetchImpl = options.fetchImpl ?? fetch
+  let closed = false
+  const credentials = new Map<
+    string,
+    { provider: LiveSeasonProvider; key: string; verified: boolean }
+  >()
+  const pending = new Map<string, Promise<Outcome>>()
+  const controllers = new Set<AbortController>()
+  db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
+    CREATE TABLE IF NOT EXISTS live_season_chat_meta(name TEXT PRIMARY KEY,value TEXT NOT NULL) STRICT;
+    INSERT INTO live_season_chat_meta(name,value) VALUES('schema','1') ON CONFLICT(name) DO NOTHING;
+    CREATE TABLE IF NOT EXISTS live_season_chat_sessions(token_hash TEXT PRIMARY KEY,owner_id TEXT UNIQUE NOT NULL,csrf_token TEXT NOT NULL,provider TEXT NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS live_season_chat_runs(season_id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,budget_json TEXT NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS live_season_chat_requests(
+      season_id TEXT NOT NULL,request_id TEXT NOT NULL,fingerprint TEXT NOT NULL,kind TEXT NOT NULL,day INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,state TEXT NOT NULL,committed INTEGER NOT NULL,outcome_json TEXT,
+      PRIMARY KEY(season_id,request_id)) STRICT;
+    CREATE TABLE IF NOT EXISTS live_season_chat_messages(
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT,season_id TEXT NOT NULL,request_id TEXT NOT NULL,target_id TEXT NOT NULL,
+      role TEXT NOT NULL,text TEXT NOT NULL,day INTEGER NOT NULL,phase TEXT NOT NULL,kind TEXT NOT NULL,
+      UNIQUE(season_id,request_id,role)) STRICT;
+    CREATE INDEX IF NOT EXISTS live_season_chat_rate ON live_season_chat_requests(created_at);
+  `)
+  if (
+    db.prepare("SELECT value FROM live_season_chat_meta WHERE name='schema'").get()?.value !== '1'
+  ) {
+    db.close()
+    throw new Error('Unsupported chat database schema')
+  }
+
+  function transaction<T>(work: () => T): T {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const value = work()
+      db.exec('COMMIT')
+      return value
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+  function meta(name: string): number {
+    return Number(
+      db.prepare('SELECT value FROM live_season_chat_meta WHERE name=?').get(name)?.value ?? 0
+    )
+  }
+  function setMeta(name: string, value: number) {
+    db.prepare(
+      'INSERT INTO live_season_chat_meta(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value'
+    ).run(name, String(value))
+  }
+  function seasonFor(session: Session, seasonId: string): Season {
+    let season = db
+      .prepare('SELECT * FROM live_season_chat_runs WHERE season_id=?')
+      .get(seasonId) as Season | undefined
+    if (season && season.owner_id !== session.owner_id) throw new Error('season_owner_mismatch')
+    if (!season) {
+      if (
+        Number(
+          db
+            .prepare('SELECT COUNT(*) AS n FROM live_season_chat_runs WHERE owner_id=?')
+            .get(session.owner_id)?.n
+        ) >= 512
+      )
+        throw new Error('season_limit')
+      db.prepare('INSERT INTO live_season_chat_runs VALUES(?,?,?)').run(
+        seasonId,
+        session.owner_id,
+        JSON.stringify(createLiveBudget())
+      )
+      season = {
+        season_id: seasonId,
+        owner_id: session.owner_id,
+        budget_json: JSON.stringify(createLiveBudget()),
+      }
+    }
+    return season
+  }
+  function budget(seasonId: string): LiveBudgetState {
+    const row = db
+      .prepare('SELECT budget_json FROM live_season_chat_runs WHERE season_id=?')
+      .get(seasonId)
+    if (!row) throw new Error('Missing chat season')
+    return JSON.parse(String(row.budget_json)) as LiveBudgetState
+  }
+  function saveBudget(seasonId: string, value: LiveBudgetState) {
+    db.prepare('UPDATE live_season_chat_runs SET budget_json=? WHERE season_id=?').run(
+      JSON.stringify(value),
+      seasonId
+    )
+  }
+  function globalCommitted(): number {
+    return Number(
+      db.prepare('SELECT COALESCE(SUM(committed),0) AS n FROM live_season_chat_requests').get()
+        ?.n ?? 0
+    )
+  }
+  function history(seasonId: string, targetId?: string): LiveSeasonMessage[] {
+    const sql =
+      'SELECT request_id,target_id,role,text,day,phase,kind FROM live_season_chat_messages WHERE season_id=?' +
+      (targetId ? ' AND target_id=?' : '') +
+      ' ORDER BY sequence'
+    const found = targetId ? db.prepare(sql).all(seasonId, targetId) : db.prepare(sql).all(seasonId)
+    return found.map((row) => ({
+      id: `${String(row.request_id)}:${String(row.role)}`,
+      requestId: String(row.request_id),
+      targetId: String(row.target_id),
+      role: row.role as 'user' | 'assistant',
+      text: String(row.text),
+      day: Number(row.day),
+      phase: String(row.phase),
+      kind: row.kind as 'chat' | 'initiative',
+    }))
+  }
+  function counts(seasonId: string, day: number) {
+    const total = Number(
+      db
+        .prepare('SELECT COUNT(*) AS n FROM live_season_chat_requests WHERE season_id=?')
+        .get(seasonId)?.n ?? 0
+    )
+    const delivered = Number(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM live_season_chat_messages WHERE season_id=? AND day=? AND role='assistant' AND kind='chat'"
+        )
+        .get(seasonId, day)?.n ?? 0
+    )
+    const reserved = Number(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM live_season_chat_requests WHERE season_id=? AND day=? AND state='pending' AND kind='chat'"
+        )
+        .get(seasonId, day)?.n ?? 0
+    )
+    const initiatives = Number(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM live_season_chat_requests WHERE season_id=? AND day=? AND kind='initiative'"
+        )
+        .get(seasonId, day)?.n ?? 0
+    )
+    return { total, delivered, reserved, initiatives }
+  }
+  function cooldown(): number {
+    const now = Date.now()
+    const rows = db
+      .prepare(
+        'SELECT created_at FROM live_season_chat_requests WHERE created_at>? ORDER BY created_at'
+      )
+      .all(now - 60_000)
+    return Math.max(
+      meta('cooldown'),
+      rows.length >= LIMIT.requestsPerMinute
+        ? Number(rows[rows.length - LIMIT.requestsPerMinute].created_at) + 60_000
+        : 0
+    )
+  }
+  function ownerPending(session: Session): boolean {
+    return Boolean(
+      db
+        .prepare(
+          "SELECT 1 FROM live_season_chat_requests q JOIN live_season_chat_runs r ON r.season_id=q.season_id WHERE r.owner_id=? AND q.state='pending' LIMIT 1"
+        )
+        .get(session.owner_id)
+    )
+  }
+  function unavailable(
+    session: Session,
+    seasonId: string,
+    day: number,
+    kind: 'chat' | 'initiative' = 'chat'
+  ): string | undefined {
+    if (!credentials.has(session.owner_id)) return 'provider_unconfigured'
+    const summary = summarizeLiveBudget(budget(seasonId))
+    if (meta('frozen') || summary.frozen) return 'accounting_frozen'
+    if (ownerPending(session)) return 'chat_in_flight'
+    if (cooldown() > Date.now()) return 'rate_limited'
+    const count = counts(seasonId, day)
+    if (count.total >= LIMIT.seasonRequests) return 'season_limit'
+    if (kind === 'chat' && count.delivered + count.reserved >= LIMIT.dailyReplies)
+      return 'daily_limit'
+    if (kind === 'initiative' && count.initiatives >= LIMIT.dailyInitiatives)
+      return 'initiative_limit'
+    if (globalCommitted() + LIMIT.reservationMicroEur > LIMIT.globalLimitMicroEur)
+      return 'global_budget_limit'
+    const pool = kind === 'chat' ? 'chat' : 'npc'
+    if (
+      summary.total.committedMicroEur + LIMIT.reservationMicroEur >
+        LIVE_BUDGET_POLICY.aiLimitMicroEur ||
+      summary.pools[pool].committedMicroEur + LIMIT.reservationMicroEur >
+        LIVE_BUDGET_POLICY.pools[pool]
+    )
+      return 'season_budget_limit'
+    return undefined
+  }
+  function status(session: Session, seasonId: string, day: number): LiveSeasonStatus {
+    seasonFor(session, seasonId)
+    const count = counts(seasonId, day)
+    const key = credentials.get(session.owner_id)
+    const reason = unavailable(session, seasonId, day)
+    const until = cooldown()
+    return {
+      seasonId,
+      csrfToken: session.csrf_token,
+      available: !reason,
+      ...(reason ? { reason } : {}),
+      provider: key?.provider ?? session.provider,
+      model: LIVE_PREVIEW_CHAT_PROVIDERS[key?.provider ?? session.provider].model,
+      configured: !!key,
+      verified: key?.verified ?? false,
+      messages: history(seasonId),
+      limit: {
+        dailyReplies: LIMIT.dailyReplies,
+        deliveredReplies: count.delivered,
+        remainingReplies: Math.max(0, LIMIT.dailyReplies - count.delivered - count.reserved),
+        seasonRequests: count.total,
+        seasonRequestLimit: LIMIT.seasonRequests,
+        committedMicroEur: summarizeLiveBudget(budget(seasonId)).total.committedMicroEur,
+        seasonLimitMicroEur: LIVE_BUDGET_POLICY.aiLimitMicroEur,
+        globalCommittedMicroEur: globalCommitted(),
+        globalLimitMicroEur: LIMIT.globalLimitMicroEur,
+      },
+      ...(until > Date.now() ? { cooldownUntil: until } : {}),
+    }
+  }
+  function rowFor(seasonId: string, requestId: string): RequestRow | undefined {
+    return db
+      .prepare('SELECT * FROM live_season_chat_requests WHERE season_id=? AND request_id=?')
+      .get(seasonId, requestId) as RequestRow | undefined
+  }
+  function storeOutcome(
+    seasonId: string,
+    requestId: string,
+    state: RequestRow['state'],
+    cost: number,
+    outcome: Outcome
+  ) {
+    db.prepare(
+      'UPDATE live_season_chat_requests SET state=?,committed=?,outcome_json=? WHERE season_id=? AND request_id=?'
+    ).run(state, cost, JSON.stringify(outcome), seasonId, requestId)
+  }
+  function uncertain(
+    seasonId: string,
+    requestId: string,
+    reason = 'provider_result_unknown'
+  ): Outcome {
+    const outcome: Outcome = { status: 'fallback', reason }
+    if (closed) return outcome
+    return transaction(() => {
+      const row = rowFor(seasonId, requestId)
+      if (!row) throw new Error('Missing request')
+      if (row.outcome_json) return JSON.parse(row.outcome_json) as Outcome
+      const updated = markLiveBudgetUncertain(budget(seasonId), requestId)
+      if (updated.status === 'denied') throw new Error('Invalid uncertain reservation')
+      saveBudget(seasonId, updated.state)
+      storeOutcome(seasonId, requestId, 'uncertain', row.committed, outcome)
+      return outcome
+    })
+  }
+  // Never replay a previous process's unconfirmed provider work after restart.
+  for (const row of db
+    .prepare("SELECT season_id,request_id FROM live_season_chat_requests WHERE state='pending'")
+    .all())
+    uncertain(String(row.season_id), String(row.request_id))
+
+  async function dispatch(
+    session: Session,
+    request: LiveSeasonChatRequest,
+    prompt: { instructions: string; input: string },
+    provider: LiveSeasonProvider,
+    key: string
+  ): Promise<Outcome> {
+    const controller = new AbortController()
+    controllers.add(controller)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const result = await Promise.race([
+        (async () => {
+          const wire = previewChatProviderRequest(provider, key, prompt, LIMIT.maxOutputTokens)
+          const received = await fetchImpl(wire.endpoint, {
+            ...wire.init,
+            redirect: 'error',
+            signal: controller.signal,
+          })
+          const retry = received.headers.get('retry-after')
+          const retrySeconds = retry && /^\d+$/.test(retry) ? Number(retry) : 0
+          return {
+            ok: received.ok,
+            status: received.status,
+            data: await boundedJson(received, 131_072),
+            retrySeconds,
+          }
+        })(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            controller.abort()
+            reject(new Error('Provider deadline'))
+          }, timeoutMs)
+        }),
+      ])
+      if (closed) return { status: 'fallback', reason: 'provider_result_unknown' }
+      const parsed = previewChatProviderResult(provider, result)
+      if (parsed.invalidateKey) credentials.delete(session.owner_id)
+      if (result.status === 429)
+        setMeta(
+          'cooldown',
+          Math.max(
+            meta('cooldown'),
+            Date.now() + Math.min(3600, Math.max(60, result.retrySeconds)) * 1000
+          )
+        )
+      if (parsed.costMicroEur === null)
+        return uncertain(
+          request.context.seasonId,
+          request.requestId,
+          parsed.reason ?? 'provider_result_unknown'
+        )
+      const reply = parsed.reply
+        ? parseLiveSeasonReply(parsed.reply, request.kind === 'initiative')
+        : null
+      return transaction(() => {
+        const c = request.context
+        const row = rowFor(c.seasonId, request.requestId)
+        if (!row) throw new Error('Missing provider request')
+        const deliver = !!reply && !parsed.reason && row.state === 'pending'
+        const settled = settleLiveBudget(budget(c.seasonId), {
+          requestId: request.requestId,
+          actualCostMicroEur: parsed.costMicroEur!,
+          outcome: deliver ? 'delivered' : 'failed',
+        })
+        if (settled.status === 'denied') throw new Error('Invalid provider settlement')
+        saveBudget(c.seasonId, settled.state)
+        if (settled.status === 'overrun') setMeta('frozen', 1)
+        let outcome: Outcome = {
+          status: 'fallback',
+          reason:
+            parsed.reason ?? (!reply ? 'provider_result_incomplete' : 'provider_result_unknown'),
+        }
+        if (deliver && reply) {
+          const receipt: LiveSeasonReplyReceipt = {
+            requestId: request.requestId,
+            seasonId: c.seasonId,
+            day: c.day,
+            phase: c.phase,
+            targetId: c.actor.id,
+            contextKey: getLiveSeasonContextKey(c),
+            kind: request.kind,
+            text: reply.text,
+            effect: reply.effect,
+          }
+          const insert = db.prepare(
+            'INSERT INTO live_season_chat_messages(season_id,request_id,target_id,role,text,day,phase,kind) VALUES(?,?,?,?,?,?,?,?)'
+          )
+          if (request.kind === 'chat')
+            insert.run(
+              c.seasonId,
+              request.requestId,
+              c.actor.id,
+              'user',
+              request.text,
+              c.day,
+              c.phase,
+              request.kind
+            )
+          insert.run(
+            c.seasonId,
+            request.requestId,
+            c.actor.id,
+            'assistant',
+            reply.text,
+            c.day,
+            c.phase,
+            request.kind
+          )
+          outcome = { status: 'ok', receipt }
+          const configured = credentials.get(session.owner_id)
+          if (configured && configured.key === key && configured.provider === provider)
+            configured.verified = true
+        }
+        storeOutcome(c.seasonId, request.requestId, 'settled', parsed.costMicroEur!, outcome)
+        if (globalCommitted() > LIMIT.globalLimitMicroEur) setMeta('frozen', 1)
+        return outcome
+      })
+    } catch {
+      return uncertain(request.context.seasonId, request.requestId)
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+      controllers.delete(controller)
+    }
+  }
+
+  function render(session: Session, request: LiveSeasonChatRequest, outcome: Outcome) {
+    const result: LiveSeasonChatResponse = {
+      ...outcome,
+      chat: status(session, request.context.seasonId, request.context.day),
+    }
+    return response(result)
+  }
+  async function send(session: Session, request: LiveSeasonChatRequest): Promise<Response> {
+    const c = request.context
+    seasonFor(session, c.seasonId)
+    const digest = fingerprint(request)
+    const previous = rowFor(c.seasonId, request.requestId)
+    const pendingKey = JSON.stringify([c.seasonId, request.requestId])
+    const reject = (reason: string, code = 409) =>
+      response({ status: 'rejected', reason, chat: status(session, c.seasonId, c.day) }, code)
+    if (previous) {
+      if (previous.fingerprint !== digest) return reject('idempotency_conflict')
+      const existing = pending.get(pendingKey)
+      if (existing) return render(session, request, await existing)
+      if (previous.outcome_json)
+        return render(session, request, JSON.parse(previous.outcome_json) as Outcome)
+      return reject('chat_in_flight')
+    }
+    if (!c.humanActive || c.gameOver || !c.activeIds.includes(c.humanId))
+      return reject('invalid_actor')
+    if (!c.activeIds.includes(c.actor.id) || c.actor.id === c.humanId)
+      return reject('invalid_target', 422)
+    if (!isLiveSeasonChatPhase(c.phase)) return reject('closed_window')
+    let prompt: { instructions: string; input: string }
+    try {
+      // At the configured rates 24 KB can exceed the 20k-microEUR hold for
+      // OpenAI's worst-case token/byte ratio; 16 KB leaves output/overhead room.
+      prompt = buildLiveSeasonChatInput(
+        request,
+        history(c.seasonId, c.actor.id),
+        (credentials.get(session.owner_id)?.provider ?? session.provider) === 'openai'
+          ? 16_000
+          : LIMIT.maxInputBytes
+      )
+    } catch {
+      return reject('context_limit', 422)
+    }
+    const denial = transaction(() => {
+      const reason = unavailable(session, c.seasonId, c.day, request.kind)
+      if (reason) return reason
+      const reserved = reserveLiveBudget(budget(c.seasonId), {
+        requestId: request.requestId,
+        purpose: request.kind === 'chat' ? 'chat' : 'npc',
+        maxCostMicroEur: LIMIT.reservationMicroEur,
+      })
+      if (reserved.status !== 'reserved') return 'budget_unavailable'
+      saveBudget(c.seasonId, reserved.state)
+      db.prepare('INSERT INTO live_season_chat_requests VALUES(?,?,?,?,?,?,?,?,NULL)').run(
+        c.seasonId,
+        request.requestId,
+        digest,
+        request.kind,
+        c.day,
+        Date.now(),
+        'pending',
+        LIMIT.reservationMicroEur
+      )
+      return undefined
+    })
+    if (denial) return reject(denial)
+    const key = credentials.get(session.owner_id)!
+    const work = dispatch(session, request, prompt, key.provider, key.key).finally(() =>
+      pending.delete(pendingKey)
+    )
+    pending.set(pendingKey, work)
+    return render(session, request, await work)
+  }
+
+  async function handle(request: Request): Promise<Response> {
+    if (closed) return response({ status: 'rejected', reason: 'service_unavailable' }, 503)
+    try {
+      const url = new URL(request.url)
+      const origin = request.headers.get('origin')
+      if (
+        url.protocol !== 'http:' ||
+        !['localhost', '127.0.0.1'].includes(url.hostname) ||
+        url.username ||
+        url.password ||
+        (origin !== null && origin !== url.origin) ||
+        request.headers.get('sec-fetch-site') === 'cross-site' ||
+        (request.headers.has('host') && request.headers.get('host') !== url.host)
+      )
+        return response({ status: 'rejected', reason: 'invalid_origin' }, 403)
+      const isGet = url.pathname === '/live-season/session'
+      if (
+        !['/live-season/session', '/live-season/configure', '/live-season/chat'].includes(
+          url.pathname
+        )
+      )
+        return response({ status: 'rejected', reason: 'not_found' }, 404)
+      if (request.method !== (isGet ? 'GET' : 'POST'))
+        return response({ status: 'rejected', reason: 'method_not_allowed' }, 405)
+      const rawCookie = request.headers
+        .get('cookie')
+        ?.split(';')
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(`${COOKIE}=`))
+        ?.slice(COOKIE.length + 1)
+      let session =
+        rawCookie && /^[a-f0-9]{64}$/.test(rawCookie)
+          ? (db
+              .prepare(
+                'SELECT owner_id,csrf_token,provider FROM live_season_chat_sessions WHERE token_hash=?'
+              )
+              .get(createHash('sha256').update(rawCookie).digest('hex')) as Session | undefined)
+          : undefined
+      if (isGet) {
+        if (
+          [...url.searchParams.keys()].some((key) => !['seasonId', 'day'].includes(key)) ||
+          url.searchParams.getAll('seasonId').length !== 1 ||
+          url.searchParams.getAll('day').length !== 1
+        )
+          return response({ status: 'rejected', reason: 'invalid_command' }, 422)
+        const seasonId = url.searchParams.get('seasonId')
+        const rawDay = url.searchParams.get('day') ?? ''
+        const day = Number(rawDay)
+        if (!isLiveSeasonId(seasonId) || !/^\d+$/.test(rawDay) || !isLiveSeasonDay(day))
+          return response({ status: 'rejected', reason: 'invalid_command' }, 422)
+        let cookie: string | undefined
+        if (!session) {
+          if (
+            Number(db.prepare('SELECT COUNT(*) AS n FROM live_season_chat_sessions').get()?.n) >=
+            128
+          )
+            return response({ status: 'rejected', reason: 'session_limit' }, 503)
+          const token = randomBytes(32).toString('hex')
+          session = {
+            owner_id: randomBytes(32).toString('hex'),
+            csrf_token: randomBytes(32).toString('hex'),
+            provider: 'gemini',
+          }
+          db.prepare('INSERT INTO live_season_chat_sessions VALUES(?,?,?,?)').run(
+            createHash('sha256').update(token).digest('hex'),
+            session.owner_id,
+            session.csrf_token,
+            session.provider
+          )
+          cookie = `${COOKIE}=${token}; Path=/live-season; HttpOnly; SameSite=Strict; Max-Age=31536000`
+        }
+        return response(status(session, seasonId, day), 200, cookie)
+      }
+      if (url.search) return response({ status: 'rejected', reason: 'not_found' }, 404)
+      if (!session) return response({ status: 'rejected', reason: 'invalid_session' }, 401)
+      if (request.headers.get(CSRF) !== session.csrf_token)
+        return response({ status: 'rejected', reason: 'invalid_csrf' }, 403)
+      if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))
+        return response({ status: 'rejected', reason: 'invalid_content_type' }, 415)
+      let body: unknown
+      try {
+        body = await boundedJson(request, 48_000)
+      } catch {
+        return response({ status: 'rejected', reason: 'invalid_command' }, 422)
+      }
+      if (url.pathname === '/live-season/configure') {
+        if (
+          !exact(body, ['provider', 'apiKey']) ||
+          !isPreviewChatProvider(body.provider) ||
+          !validPreviewChatKey(body.provider, body.apiKey)
+        )
+          return response({ status: 'rejected', reason: 'invalid_api_key' }, 422)
+        if (ownerPending(session))
+          return response({ status: 'rejected', reason: 'chat_in_flight' }, 409)
+        credentials.set(session.owner_id, {
+          provider: body.provider,
+          key: body.apiKey,
+          verified: false,
+        })
+        db.prepare('UPDATE live_season_chat_sessions SET provider=? WHERE owner_id=?').run(
+          body.provider,
+          session.owner_id
+        )
+        return response({ status: 'configured' })
+      }
+      const parsed = parseLiveSeasonChatRequest(body)
+      if (!parsed) return response({ status: 'rejected', reason: 'invalid_command' }, 422)
+      return await send(session, parsed)
+    } catch (error) {
+      const wrongOwner = error instanceof Error && error.message === 'season_owner_mismatch'
+      return response(
+        {
+          status: 'rejected',
+          reason: wrongOwner ? 'invalid_session' : 'service_unavailable',
+        },
+        wrongOwner ? 403 : 503
+      )
+    }
+  }
+  function close() {
+    if (closed) return
+    for (const controller of controllers) controller.abort()
+    for (const row of db
+      .prepare("SELECT season_id,request_id FROM live_season_chat_requests WHERE state='pending'")
+      .all())
+      uncertain(String(row.season_id), String(row.request_id))
+    credentials.clear()
+    closed = true
+    db.close()
+  }
+  return { handle, close }
+}

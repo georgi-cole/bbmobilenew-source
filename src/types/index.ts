@@ -854,6 +854,14 @@ export interface TribunalHighlight {
 }
 
 export interface GameState {
+  /** Local LIVE uses Classic's canonical season and saves its own controller identity. */
+  liveSeason?: {
+    version: 1
+    enabled: true
+    weekendsEnabled: false
+    /** Receipt IDs remain for the whole run so a resumed/retried reply cannot apply twice. */
+    appliedReplyIds: string[]
+  }
   /** Optional experimental juror presentation; does not change season rules. */
   tribunalViewingMode?: 'highlights' | 'full'
   /** Onboarding belongs to this season, independently of earlier profile tours. */

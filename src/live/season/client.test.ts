@@ -1,0 +1,355 @@
+import { describe, expect, it, vi } from 'vitest'
+import { LiveSeasonClient } from './client'
+import {
+  getLiveSeasonContextKey,
+  type LiveSeasonChatRequest,
+  type LiveSeasonContext,
+  type LiveSeasonStatus,
+} from './protocol'
+
+function context(seasonId = 'season-1', day = 2): LiveSeasonContext {
+  return {
+    seasonId,
+    day,
+    phase: 'social_1',
+    language: 'bg',
+    humanId: 'human',
+    humanActive: true,
+    gameOver: false,
+    cast: [
+      { id: 'human', name: 'You', status: 'active', isHuman: true },
+      { id: 'lia', name: 'Lia', status: 'loh', isHuman: false, sex: 'Female' },
+    ],
+    activeIds: ['human', 'lia'],
+    lohId: 'lia',
+    nomineeIds: [],
+    safetyWinnerId: null,
+    safetySavedId: null,
+    immuneIds: [],
+    juryIds: [],
+    finalistIds: [],
+    twinsPublic: false,
+    publicVote: false,
+    actor: {
+      id: 'lia',
+      allies: [],
+      relationships: [],
+      beliefs: [],
+      promises: [],
+      events: [],
+      memories: [],
+    },
+  }
+}
+
+function status(seasonId = 'season-1'): LiveSeasonStatus {
+  return {
+    seasonId,
+    csrfToken: 'csrf-token',
+    available: true,
+    configured: true,
+    verified: true,
+    provider: 'gemini',
+    model: 'gemini-3.1-flash-lite',
+    messages: [],
+    limit: {
+      dailyReplies: 30,
+      deliveredReplies: 0,
+      remainingReplies: 30,
+      seasonRequests: 0,
+      seasonRequestLimit: 200,
+      committedMicroEur: 0,
+      seasonLimitMicroEur: 400_000,
+      globalCommittedMicroEur: 0,
+      globalLimitMicroEur: 600_000,
+    },
+  }
+}
+
+const response = (value: unknown, httpStatus = 200) =>
+  new Response(JSON.stringify(value), { status: httpStatus })
+
+function pendingStore() {
+  const contents = new Map<string, string>()
+  return {
+    contents,
+    getItem: (key: string) => contents.get(key) ?? null,
+    setItem: (key: string, value: string) => contents.set(key, value),
+    removeItem: (key: string) => contents.delete(key),
+  }
+}
+
+describe('full-season local AI client', () => {
+  it('shares the initial cookie bootstrap across StrictMode refreshes before a cookie exists', async () => {
+    let releaseCookie!: () => void
+    const cookieGate = new Promise<void>((resolve) => {
+      releaseCookie = resolve
+    })
+    let cookieOwner: string | null = null
+    let claimedOwner: string | null = null
+    let createdOwners = 0
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      // A browser installs Set-Cookie only when the response is received.
+      // Concurrent anonymous GETs therefore create distinct server owners.
+      const owner = cookieOwner ?? `owner-${++createdOwners}`
+      claimedOwner ??= owner
+      if (owner !== claimedOwner)
+        return response({ status: 'rejected', reason: 'invalid_session' }, 503)
+      await cookieGate
+      cookieOwner = owner
+      return response({ ...status(), csrfToken: `csrf-${owner}` })
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    const firstEffect = client.refresh()
+    const strictModeEffect = client.refresh()
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    releaseCookie()
+    await Promise.all([firstEffect, strictModeEffect])
+    expect(createdOwners).toBe(1)
+    expect(client.getSnapshot().session?.csrfToken).toBe('csrf-owner-1')
+    expect(client.getSnapshot().error).toBeNull()
+    expect(client.getSnapshot().loading).toBe(false)
+  })
+
+  it('does not contact an API outside the opt-in local runtime', async () => {
+    const fetchImpl = vi.fn()
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => false })
+    client.setScope('season-1', 1)
+    await client.refresh()
+    await expect(client.send(context(), 'Hello')).rejects.toThrow('server_unavailable')
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(client.getSnapshot().seasonId).toBeNull()
+  })
+
+  it('keeps the exact uncertain request across reload and retries once under the same ID', async () => {
+    const storage = pendingStore()
+    let firstBody = ''
+    const fetchImpl = vi.fn<typeof fetch>(async (url, options) => {
+      if (String(url).startsWith('/live-season/session')) return response(status())
+      firstBody = String(options?.body)
+      throw new Error('connection lost')
+    })
+    const client = new LiveSeasonClient({ fetchImpl, storage, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    const original = context()
+    await expect(client.send(original, '  What is your plan?  ')).rejects.toThrow('network_unknown')
+    original.nomineeIds.push('nova')
+    expect(client.getSnapshot().pending?.context.nomineeIds).toEqual([])
+    expect(client.getSnapshot().pending?.text).toBe('What is your plan?')
+
+    const received = vi.fn()
+    const retryFetch = vi.fn<typeof fetch>(async (url, options) => {
+      if (String(url).startsWith('/live-season/session')) return response(status())
+      expect(options?.body).toBe(firstBody)
+      expect(options?.headers).toMatchObject({ 'X-Live-CSRF': 'csrf-token' })
+      const request = JSON.parse(String(options?.body)) as LiveSeasonChatRequest
+      return response({
+        status: 'ok',
+        chat: status(),
+        receipt: {
+          requestId: request.requestId,
+          seasonId: 'season-1',
+          day: 2,
+          phase: 'social_1',
+          targetId: 'lia',
+          contextKey: getLiveSeasonContextKey(request.context),
+          kind: 'chat',
+          text: 'I remember our conversation.',
+          effect: { warmth: 1, trust: 0, respect: 0, suspicion: 0 },
+        },
+      })
+    })
+    const restored = new LiveSeasonClient({
+      fetchImpl: retryFetch,
+      storage,
+      enabled: () => true,
+    })
+    restored.onReceipt(received)
+    restored.setScope('season-1', 2)
+    await restored.refresh()
+    await restored.retry()
+    await restored.retry()
+    expect(retryFetch).toHaveBeenCalledTimes(2)
+    expect(received).toHaveBeenCalledTimes(1)
+    expect(restored.getSnapshot().pending).toBeNull()
+    expect(storage.contents.size).toBe(0)
+  })
+
+  it('waits for the previous bootstrap before a new season GET and never restores old scope', async () => {
+    let finishOld!: (value: Response) => void
+    const fetchImpl = vi.fn<typeof fetch>((url) => {
+      if (String(url).includes('season-1'))
+        return new Promise((resolve) => {
+          finishOld = resolve
+        })
+      return Promise.resolve(response(status('season-2')))
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    const old = client.refresh()
+    client.setScope('season-2', 1)
+    const next = client.refresh()
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    finishOld(response(status('season-1')))
+    await Promise.all([old, next])
+    expect(client.getSnapshot().session?.seasonId).toBe('season-2')
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not replace a new day with the quota or transcript from an earlier request', async () => {
+    let finishChat!: (value: Response) => void
+    const fetchImpl = vi.fn<typeof fetch>((url) => {
+      if (String(url).startsWith('/live-season/session')) return Promise.resolve(response(status()))
+      return new Promise((resolve) => {
+        finishChat = resolve
+      })
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    const sending = client.send(context(), 'Hello')
+    client.setScope('season-1', 3)
+    await client.refresh()
+    const prior = status()
+    prior.limit.remainingReplies = 0
+    finishChat(response({ status: 'ok', chat: prior }))
+    await sending
+    expect(client.getSnapshot().day).toBe(3)
+    expect(client.getSnapshot().session?.limit.remainingReplies).toBe(30)
+    expect(client.getSnapshot().pending).toBeNull()
+  })
+
+  it('refreshes a new day after old work settles so chat_in_flight cannot leave it blocked', async () => {
+    let finishChat!: (value: Response) => void
+    let providerPending = false
+    const fetchImpl = vi.fn<typeof fetch>((url) => {
+      if (String(url).startsWith('/live-season/session')) {
+        const session = status()
+        session.available = !providerPending
+        if (providerPending) session.reason = 'chat_in_flight'
+        return Promise.resolve(response(session))
+      }
+      providerPending = true
+      return new Promise((resolve) => {
+        finishChat = resolve
+      })
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    const sending = client.send(context(), 'Hello')
+    client.setScope('season-1', 3)
+    await client.refresh()
+    expect(client.getSnapshot().session?.reason).toBe('chat_in_flight')
+    providerPending = false
+    finishChat(response({ status: 'ok', chat: status() }))
+    await sending
+    expect(client.getSnapshot().day).toBe(3)
+    expect(client.getSnapshot().session?.available).toBe(true)
+    expect(client.getSnapshot().pending).toBeNull()
+    expect(fetchImpl.mock.calls.filter(([url]) => url === '/live-season/chat')).toHaveLength(1)
+  })
+
+  it.each([
+    [401, 'invalid_session'],
+    [403, 'invalid_csrf'],
+    [403, 'invalid_origin'],
+    [415, 'invalid_content_type'],
+    [422, 'invalid_command'],
+  ] as const)(
+    'clears a definite %s preflight rejection without treating it as lost provider work',
+    async (httpStatus, reason) => {
+      const storage = pendingStore()
+      const fetchImpl = vi.fn<typeof fetch>(async (url) =>
+        String(url).startsWith('/live-season/session')
+          ? response(status())
+          : response({ status: 'rejected', reason }, httpStatus)
+      )
+      const client = new LiveSeasonClient({ fetchImpl, storage, enabled: () => true })
+      client.setScope('season-1', 2)
+      await client.refresh()
+      await expect(client.send(context(), 'Hello')).rejects.toThrow(reason)
+      expect(client.getSnapshot().pending).toBeNull()
+      expect(storage.contents.size).toBe(0)
+      expect(client.getSnapshot().error).toBe(reason)
+      if (reason === 'invalid_session' || reason === 'invalid_csrf')
+        expect(client.getSnapshot().session).toBeNull()
+      await client.retry()
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it.each([
+    [500, 'service_unavailable'],
+    [503, 'service_unavailable'],
+    [422, 'unexpected_rejection'],
+  ] as const)(
+    'preserves the exact pending request after an uncertain %s response',
+    async (httpStatus, reason) => {
+      const storage = pendingStore()
+      const fetchImpl = vi.fn<typeof fetch>(async (url) =>
+        String(url).startsWith('/live-season/session')
+          ? response(status())
+          : response({ status: 'rejected', reason }, httpStatus)
+      )
+      const client = new LiveSeasonClient({ fetchImpl, storage, enabled: () => true })
+      client.setScope('season-1', 2)
+      await client.refresh()
+      await expect(client.send(context(), 'Hello')).rejects.toThrow('network_unknown')
+      expect(client.getSnapshot().pending?.text).toBe('Hello')
+      expect(storage.contents.size).toBe(1)
+    }
+  )
+
+  it('treats a persisted provider timeout as terminal and never automatically resends it', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (url) =>
+      response(
+        String(url).startsWith('/live-season/session')
+          ? status()
+          : { status: 'fallback', reason: 'provider_result_unknown', chat: status() }
+      )
+    )
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    await expect(client.send(context(), 'Hello')).rejects.toThrow('provider_result_unknown')
+    await client.retry()
+    expect(client.getSnapshot().pending).toBeNull()
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a rejected request pending while another request is in flight', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (url) =>
+      response(
+        String(url).startsWith('/live-season/session')
+          ? status()
+          : { status: 'rejected', reason: 'chat_in_flight', chat: status() }
+      )
+    )
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    await expect(client.send(context(), 'Hello')).rejects.toThrow('chat_in_flight')
+    expect(client.getSnapshot().pending?.text).toBe('Hello')
+  })
+
+  it('never stores or exposes a configured API key in the observable state', async () => {
+    const storage = pendingStore()
+    const fetchImpl = vi.fn<typeof fetch>(async (url) =>
+      response(String(url).endsWith('/configure') ? { status: 'configured' } : status())
+    )
+    const client = new LiveSeasonClient({ fetchImpl, storage, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    const key = 'only-a-test-key-never-store-it'
+    await client.configure('gemini', key)
+    expect(fetchImpl.mock.calls[1][1]?.body).toBe(
+      JSON.stringify({ provider: 'gemini', apiKey: key })
+    )
+    expect(JSON.stringify(client.getSnapshot())).not.toContain(key)
+    expect([...storage.contents.values()].join('')).not.toContain(key)
+    expect(client.getSnapshot().notice).toBe('configured')
+  })
+})

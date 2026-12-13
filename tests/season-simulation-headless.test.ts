@@ -14,6 +14,7 @@ import { socialAIDriver } from '../src/social/socialAIDriver'
 import {
   advance,
   applyMinigameWinner,
+  configureLiveSeason,
   finalizeGame,
   resetGame,
   setLive,
@@ -23,6 +24,16 @@ import {
 import { mulberry32 } from '../src/store/rng'
 import { store } from '../src/store/store'
 import type { GameState, Player } from '../src/types'
+import { withLiveSeasonLaunch } from '../src/modes/seasonLaunchIntent'
+import { applyLiveSeasonReplyEffect } from '../src/live/season/effects'
+import { selectRequiredIncomingDecision } from '../src/social/incomingDecisions'
+import { respondToIncomingInteraction } from '../src/social/incomingInteractions'
+import {
+  getIncomingInteractionResponseOptions,
+  getIncomingInteractionTone,
+} from '../src/social/incomingInteractionPresentation'
+import { getInteractionSocialMode } from '../src/social/socialMode'
+import { isIncomingInteractionUrgent } from '../src/social/incomingInteractionDeadline'
 import { seedsForRepeat } from '../e2e/playwright/season-sim/seeds'
 import type {
   SimulationReport,
@@ -31,6 +42,45 @@ import type {
   SimulationSeasonOutcome,
   TimelineEntry,
 } from '../e2e/playwright/season-sim/types'
+
+vi.mock('../src/live/season/runtime', () => ({ isLiveSeasonRuntime: true }))
+
+/** Use the same offered choices as the inbox; never clear a required-decision flag. */
+function resolveRequiredSimulationConversation(): void {
+  for (let remaining = 20; remaining > 0; remaining--) {
+    const state = store.getState()
+    const interaction = selectRequiredIncomingDecision(state)
+    if (!interaction) return
+    const dramaMode = getInteractionSocialMode(interaction, state) === 'drama'
+    const tone = dramaMode
+      ? getIncomingInteractionTone({
+          interaction,
+          relationships: state.social.relationships,
+          socialMemory: state.social.socialMemory,
+          humanId: state.game.players.find((player) => player.isUser)?.id ?? '',
+          isUrgent: isIncomingInteractionUrgent(interaction, {
+            day: state.game.week,
+            phase: state.game.phase,
+          }),
+        })
+      : undefined
+    const choices = getIncomingInteractionResponseOptions(
+      interaction.type,
+      interaction,
+      tone,
+      dramaMode,
+      state.game
+    )
+    const choice = choices.find((option) => option.responseType === 'decline') ?? choices[0]
+    if (!choice) throw new Error(`No legal choice for required Incoming ${interaction.id}`)
+    store.dispatch(
+      respondToIncomingInteraction({ interactionId: interaction.id, choiceId: choice.id })
+    )
+    if (selectRequiredIncomingDecision(store.getState())?.id === interaction.id)
+      throw new Error(`Required Incoming ${interaction.id} rejected its offered choice`)
+  }
+  throw new Error('Required Incoming conversations did not settle')
+}
 
 const HUMAN_COMPETITION_SKILL = {
   competent: 0.72,
@@ -165,11 +215,14 @@ function aiSocialMetrics(
   }
 }
 
-function startSeededSeason(seeds: SimulationSeeds): void {
+function startSeededSeason(seeds: SimulationSeeds, live = false): void {
   window.__E2E__ = true
   window.__bbE2ENewSeason = { rosterSeed: seeds.roster, seasonSeed: seeds.season }
   SocialEngine.init(store)
-  store.dispatch(resetGame([]))
+  if (live) {
+    withLiveSeasonLaunch(() => store.dispatch(resetGame([])))
+    store.dispatch(configureLiveSeason())
+  } else store.dispatch(resetGame([]))
   store.dispatch(setLive(true))
   // Weekends, confessionals, and minigame animations are presentation or
   // optional-play systems. This run measures the season's strategic decisions.
@@ -365,7 +418,8 @@ async function runOneSeason(
   batchId: string,
   batchRuns: number,
   seeds: SimulationSeeds,
-  skill: keyof typeof HUMAN_COMPETITION_SKILL
+  skill: keyof typeof HUMAN_COMPETITION_SKILL,
+  live = false
 ): Promise<SimulationReport> {
   const originalRandom = Math.random
   const originalDateNow = Date.now
@@ -385,9 +439,19 @@ async function runOneSeason(
   })
   Math.random = random
   Date.now = () => clock++
+  let resolvingIncoming = false
+  const unsubscribeIncoming = store.subscribeImmediate(() => {
+    if (resolvingIncoming) return
+    resolvingIncoming = true
+    try {
+      resolveRequiredSimulationConversation()
+    } finally {
+      resolvingIncoming = false
+    }
+  })
 
   try {
-    startSeededSeason(seeds)
+    startSeededSeason(seeds, live)
     const initialState = store.getState().game
     if (initialState.phase !== 'week_start') {
       throw new Error(`Could not start the seeded season; found ${initialState.phase}.`)
@@ -396,6 +460,11 @@ async function runOneSeason(
     let resolved = false
     for (let cycle = 0; cycle < 24; cycle += 1) {
       const before = store.getState().game
+      if (live) {
+        expect(before.liveSeason?.enabled).toBe(true)
+        expect(before.weekendsEnabledForSeason).toBe(false)
+        expect(before.weekendInterlude?.active).not.toBe(true)
+      }
       if (before.phase === 'jury') {
         resolveFinale()
         resolved = true
@@ -421,6 +490,24 @@ async function runOneSeason(
           const currentPhase = store.getState().game.phase
           if (currentPhase === 'social_1' || currentPhase === 'social_2') {
             SocialEngine.startPhase(currentPhase)
+            if (live) {
+              const game = store.getState().game
+              const target = game.players.find(
+                (player) =>
+                  !player.isUser && player.status !== 'evicted' && player.status !== 'jury'
+              )
+              const human = game.players.find((player) => player.isUser)
+              if (target && human && human.status !== 'evicted' && human.status !== 'jury') {
+                applyLiveSeasonReplyEffect(store.dispatch, store.getState, {
+                  requestId: `headless-live:${game.week}:${game.phase}:${target.id}`,
+                  seasonId: game.gameId,
+                  day: game.week,
+                  phase: game.phase,
+                  targetId: target.id,
+                  effect: { warmth: 1, trust: 1, respect: 0, suspicion: 0 },
+                })
+              }
+            }
           }
           aiSocialActions += socialAIDriver.runCurrentPhaseSynchronously()
         })
@@ -485,6 +572,7 @@ async function runOneSeason(
     }
     return report
   } finally {
+    unsubscribeIncoming()
     socialAIDriver.stop()
     uuid.mockRestore()
     Math.random = originalRandom
@@ -581,3 +669,31 @@ test(
   },
   60 * 60_000
 )
+
+test('completes a full LIVE Classic season with real social effects, autonomous play and a finale', async () => {
+  const muted = ['log', 'info', 'debug', 'table', 'groupCollapsed', 'groupEnd'].map((method) =>
+    vi.spyOn(console, method as 'log').mockImplementation(() => undefined)
+  )
+  try {
+    const report = await runOneSeason(
+      1,
+      'live-full-season-regression',
+      1,
+      { roster: 0x4f1bbcdc, season: 0x6d2b79f5, actor: 0x7a11ce42 },
+      'competent',
+      true
+    )
+    const game = store.getState().game
+    expect(game.liveSeason).toMatchObject({ version: 1, enabled: true, weekendsEnabled: false })
+    expect(game.liveSeason?.appliedReplyIds.length).toBeGreaterThan(0)
+    expect(game.week).toBeGreaterThan(1)
+    expect(report.outcome?.winnerId).toBeTruthy()
+    expect(report.outcome?.resolved).toBe(true)
+    expect(report.outcome?.aiSocialActions).toBeGreaterThan(0)
+    expect(report.outcome?.activePlayerCount).toBe(2)
+    expect(game.players.some((player) => player.status === 'jury')).toBe(true)
+    expect(game.weekendInterlude?.active).not.toBe(true)
+  } finally {
+    muted.forEach((spy) => spy.mockRestore())
+  }
+}, 120_000)

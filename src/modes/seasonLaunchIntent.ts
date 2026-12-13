@@ -3,6 +3,22 @@ import type { SeasonRuleset } from './seasonRulesets'
 let activeSeasonLaunchIntent: SeasonRuleset | null = null
 let activeWelcomeSeasonId: string | undefined
 let activeSeasonLaunchGameId: string | undefined
+let activeLiveSeasonLaunch = false
+
+/** Freeze Classic rules before the roster and expansion schedulers initialize. */
+export function withLiveSeasonLaunch<T>(launch: () => T): T {
+  const previous = activeLiveSeasonLaunch
+  activeLiveSeasonLaunch = true
+  try {
+    return launch()
+  } finally {
+    activeLiveSeasonLaunch = previous
+  }
+}
+
+export function getLiveSeasonLaunchIntent(): boolean {
+  return activeLiveSeasonLaunch
+}
 
 /**
  * Exposes the user's selected season ruleset only while a new season is being

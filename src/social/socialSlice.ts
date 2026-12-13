@@ -84,6 +84,8 @@ import type {
   RealityThread,
 } from './reality'
 import { pruneEvictedAiPrivateState as pruneEvictedAiPrivateRealityState } from './reality/evictedAiRetention'
+import { appendRealityEvent } from './reality/events'
+import { remember } from './reality/memory'
 import { applyProvocateurResponse, recordProvocateurSceneDelivered } from './seasonProvocateurs'
 import {
   addRealityFact,
@@ -431,6 +433,101 @@ const socialSlice = createSlice({
         action.payload.sourceId,
         action.payload.targetId
       )
+    },
+    /** Keep delivered LIVE reactions, their relationship anchors and memory atomic. */
+    recordLiveConversationReaction(
+      state,
+      action: PayloadAction<{
+        receiptId: string
+        sourceId: string
+        targetId: string
+        day: number
+        phase: string
+        deltas: { warmth: number; trust: number; respect: number; suspicion: number }
+      }>
+    ) {
+      const { receiptId, sourceId, targetId, day, phase } = action.payload
+      const domain = state.reality as RealityDomainState
+      const memoryId = `memory:${sourceId}:${receiptId}`
+      const dimensions = ['warmth', 'trust', 'respect', 'suspicion'] as const
+      if (
+        !receiptId ||
+        !sourceId ||
+        !targetId ||
+        sourceId === targetId ||
+        dimensions.some((dimension) => !Number.isFinite(action.payload.deltas[dimension])) ||
+        domain.events.some(
+          (event) => event.type === 'LIVE_CONVERSATION' && event.interactionId === receiptId
+        ) ||
+        domain.memoriesByOwner[sourceId]?.some((memory) => memory.id === memoryId)
+      )
+        return
+      const deltas = Object.fromEntries(
+        dimensions.map((dimension) => [
+          dimension,
+          Math.max(-2, Math.min(2, Math.round(action.payload.deltas[dimension]))),
+        ])
+      ) as typeof action.payload.deltas
+      // Initiatives and neutral replies acknowledge delivery without inventing a
+      // meaningful emotional reaction or increasing familiarity.
+      if (dimensions.every((dimension) => deltas[dimension] === 0)) return
+      const net = deltas.warmth + deltas.trust + deltas.respect - deltas.suspicion
+      const anchor = net >= 2 ? 'positive' : net <= -2 ? 'negative' : undefined
+      const event = appendRealityEvent(domain, {
+        day,
+        phase,
+        type: 'LIVE_CONVERSATION',
+        interactionId: receiptId,
+        actorId: sourceId,
+        targetIds: [targetId],
+        participantIds: [sourceId, targetId],
+        witnessIds: [],
+        visibility: 'PAIR_ONLY',
+        outcome: 'SUCCESS',
+        reason: 'A private conversation affected the contestant’s view of the player.',
+        tags: ['LIVE_CONVERSATION', ...(anchor ? ['anchor'] : [])],
+        relationshipDeltas: { [sourceId]: { [targetId]: deltas } },
+        relatedFactIds: [],
+        relatedPromiseIds: [],
+        relatedThreadIds: [],
+        publicEligible: false,
+        juryEligible: false,
+      })
+      applyRealityRelationshipChange(domain, {
+        sourceId,
+        targetId,
+        deltas,
+        day,
+        phase,
+        eventId: event.id,
+        anchor,
+        meaningful: true,
+      })
+      projectRealityEdgeIntoLegacy(domain, state.relationships, sourceId, targetId)
+      const intensity =
+        dimensions.reduce((sum, dimension) => sum + Math.abs(deltas[dimension]), 0) / 8
+      remember(domain, {
+        id: memoryId,
+        ownerId: sourceId,
+        eventId: event.id,
+        day,
+        phase,
+        participantIds: [sourceId, targetId],
+        sourceType: 'DIRECT',
+        sourceChain: [targetId],
+        confidence: 1,
+        importance: 0.25 + intensity * 0.25,
+        surprise: 0,
+        emotionalValence: net / 8,
+        emotionalIntensity: 0.15 + intensity * 0.35,
+        secrecy: 1,
+        strategicRelevance: 0.3,
+        visibility: 'PAIR_ONLY',
+        tags: [...event.tags],
+        relatedPromiseIds: [],
+        relatedSecretIds: [],
+        recallStrength: 1,
+      })
     },
     applyRealityAmbientMood(state, action: PayloadAction<WeekSeedMoodUpdate>) {
       applyWeekSeedAmbientMood(state, action.payload)
@@ -1118,6 +1215,7 @@ export const {
   commitRealityOutcome,
   ensureRealityDomainActors,
   applyRealityRelationshipDelta,
+  recordLiveConversationReaction,
   applyRealityAmbientMood,
   applyRealityAmbientRelationship,
   recordRealityFact,

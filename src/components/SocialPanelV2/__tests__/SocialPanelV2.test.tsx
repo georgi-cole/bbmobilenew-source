@@ -168,6 +168,27 @@ function allianceContextForStore(
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 describe('SocialPanelV2 – visibility', () => {
+  it('opens a LIVE invitation on its housemate without selecting or executing any social action', () => {
+    const store = makeStore({ phase: 'social_1' })
+    const actor = store.getState().game.players.find((player) => !player.isUser)!
+    const before = store.getState().social.reality
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+    try {
+      renderPanel(store)
+      act(() => store.dispatch(openSocialPanel({ actionId: 'live_chat', targetId: actor.id })))
+      act(() => vi.advanceTimersToNextFrame())
+      act(() => vi.advanceTimersToNextFrame())
+      expect(
+        screen.getByRole('button', { name: `Deselect ${actor.name} and show roster` })
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled()
+      expect(store.getState().social.reality).toEqual(before)
+      expect(document.querySelector('[data-action-id][aria-pressed="true"]')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('moves focus to the preselected Safety action when opened from a prompt', () => {
     const holder = makeStore()
       .getState()

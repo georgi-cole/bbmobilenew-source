@@ -34,8 +34,10 @@ import { formatVotePercentage, getVotePercentagePrecision } from '../utils/voteP
 import {
   getSeasonLaunchGameId,
   getSeasonLaunchIntent,
+  getLiveSeasonLaunchIntent,
   getWelcomeSeasonId,
 } from '../modes/seasonLaunchIntent'
+import { canApplyLiveSeasonReply, type LiveSeasonReplyScope } from '../live/season/receiptScope'
 import {
   HOUSE_WELCOME_GUEST_IDS,
   HOUSE_WELCOME_SEQUENCE,
@@ -875,7 +877,9 @@ export function createInitialGameState(options?: {
   const season = nextSeasonNumber(seasonArchives)
   const expansionDebugAccess = import.meta.env.DEV || canAccessSpecialSettings()
   const forceClassicLocal =
-    isPracticeDayRuntime || (import.meta.env.DEV && import.meta.env.VITE_FORCE_CLASSIC === 'true')
+    isPracticeDayRuntime ||
+    getLiveSeasonLaunchIntent() ||
+    (import.meta.env.DEV && import.meta.env.VITE_FORCE_CLASSIC === 'true')
   const cupidScheduleOptions = {
     season,
     seasonArchives,
@@ -8125,7 +8129,8 @@ const gameSlice = createSlice({
     },
 
     setCupidArrowSchedule(state, action: PayloadAction<number | null>) {
-      if (state.mode === 'survival') return
+      if (state.mode === 'survival' || (state.liveSeason?.enabled && action.payload !== null))
+        return
       const scheduledSeason = action.payload
       state.cupidArrow ??= {
         scheduledSeason,
@@ -8146,7 +8151,7 @@ const gameSlice = createSlice({
     },
 
     activateCupidArrowNow(state) {
-      if (state.mode === 'survival') return
+      if (state.mode === 'survival' || state.liveSeason?.enabled) return
       state.cupidArrow ??= {
         scheduledSeason: state.season,
         status: 'scheduled',
@@ -8175,7 +8180,8 @@ const gameSlice = createSlice({
     },
 
     setVoxPopuliSchedule(state, action: PayloadAction<number | null>) {
-      if (state.mode === 'survival') return
+      if (state.mode === 'survival' || (state.liveSeason?.enabled && action.payload !== null))
+        return
       const scheduledSeason = action.payload
       state.voxPopuli ??= createInitialVoxPopuliState(scheduledSeason)
       state.voxPopuli.scheduledSeason = scheduledSeason
@@ -8187,7 +8193,7 @@ const gameSlice = createSlice({
     },
 
     activateVoxPopuliNow(state) {
-      if (state.mode === 'survival') return
+      if (state.mode === 'survival' || state.liveSeason?.enabled) return
       if (isCupidArrowTwistLocked(state)) return
       state.voxPopuli ??= createInitialVoxPopuliState(state.season)
       state.voxPopuli.scheduledSeason = state.season
@@ -8196,11 +8202,41 @@ const gameSlice = createSlice({
     },
 
     setSeasonExpansion(state, action: PayloadAction<'cupidArrow' | 'voxPopuli' | null>) {
+      if (state.liveSeason?.enabled && action.payload !== null) return
       if (state.mode === 'survival') {
         state.expansionMode = null
         return
       }
       state.expansionMode = action.payload
+    },
+
+    /** LIVE is a controller on a new Classic run, never an in-progress mode conversion. */
+    configureLiveSeason(state) {
+      if (
+        state.phase !== 'season_start' ||
+        state.week !== 1 ||
+        state.mode === 'survival' ||
+        state.expansionMode ||
+        state.cupidArrow?.status === 'active' ||
+        state.voxPopuli?.status === 'active' ||
+        state.liveSeason
+      )
+        return
+      state.liveSeason = {
+        version: 1,
+        enabled: true,
+        weekendsEnabled: false,
+        appliedReplyIds: [],
+      }
+      state.weekendsEnabledForSeason = false
+      state.weekendsEnabledAtSeasonStart = false
+      state.weekendInterlude = null
+      state.dramaSocialMode = true
+    },
+
+    markLiveSeasonReplyApplied(state, action: PayloadAction<LiveSeasonReplyScope>) {
+      if (!canApplyLiveSeasonReply(state, action.payload)) return
+      state.liveSeason!.appliedReplyIds.push(action.payload.requestId)
     },
 
     queueForcedShock(state, action: PayloadAction<ForcedShockType>) {
@@ -10447,6 +10483,7 @@ const gameSlice = createSlice({
     },
 
     setWeekendsEnabledForSeason(state, action: PayloadAction<boolean>) {
+      if (state.liveSeason?.enabled && action.payload) return
       if (
         (state.firstRealWeekendStarted || state.week >= 6) &&
         state.weekendsEnabledForSeason !== action.payload &&
@@ -13909,6 +13946,8 @@ export const {
   setVoxPopuliSchedule,
   activateVoxPopuliNow,
   setSeasonExpansion,
+  configureLiveSeason,
+  markLiveSeasonReplyApplied,
   queueForcedShock,
   clearForcedShock,
   consumeForcedShock,

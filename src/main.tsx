@@ -174,6 +174,11 @@ async function mountApp() {
     store.dispatch(advance())
   } else {
     await initializeDurablePersistence()
+    if (import.meta.env.VITE_LIVE_SEASON_LOCAL === 'true') {
+      const { installLiveSeasonPersistence } = await import('./live/season/persistence')
+      const stopLivePersistence = installLiveSeasonPersistence(store)
+      if (import.meta.hot) import.meta.hot.dispose(stopLivePersistence)
+    }
   }
   if (!isPracticeDayRuntime && isPlayerSignInConfigured()) {
     void import('./services/backend/playerSignInRedirects')

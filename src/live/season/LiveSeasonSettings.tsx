@@ -1,0 +1,143 @@
+import { useId, useState, type FormEvent } from 'react'
+import { useI18n } from '../../i18n'
+import { useAppSelector } from '../../store/hooks'
+import { liveSeasonClient, liveSeasonReason, useLiveSeasonClient } from './client'
+import type { LiveSeasonProvider } from './protocol'
+import { isLiveSeasonRuntime } from './runtime'
+import './LiveSeason.css'
+
+export default function LiveSeasonSettings() {
+  const enabled = useAppSelector((state) => state.game.liveSeason?.enabled === true)
+  const { language } = useI18n()
+  const bg = language.startsWith('bg')
+  const id = useId()
+  const client = useLiveSeasonClient()
+  const [provider, setProvider] = useState<LiveSeasonProvider>(client.session?.provider ?? 'gemini')
+  const [apiKey, setApiKey] = useState('')
+  const session = client.session
+  const busy = client.busy || client.loading
+  const blocked = busy || Boolean(client.pending) || !session
+  const amount = (micro: number) =>
+    new Intl.NumberFormat(language, {
+      style: 'currency',
+      currency: 'EUR',
+      maximumFractionDigits: 3,
+    }).format(micro / 1_000_000)
+
+  async function configure(event: FormEvent) {
+    event.preventDefault()
+    if (blocked || !apiKey.trim()) return
+    const key = apiKey.trim()
+    // Clear the secret from the input before the asynchronous request starts.
+    setApiKey('')
+    await liveSeasonClient.configure(provider, key).catch(() => undefined)
+  }
+
+  if (!isLiveSeasonRuntime || !enabled) return null
+
+  return (
+    <section className="live-season-settings" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{bg ? 'LIVE · AI връзка' : 'LIVE · AI connection'}</h2>
+      <p>
+        {session?.verified
+          ? bg
+            ? 'Връзката е потвърдена с реален AI отговор.'
+            : 'The connection is confirmed with a real AI reply.'
+          : session?.configured
+            ? bg
+              ? 'Ключът е зареден. Връзката се проверява при следващия разговор.'
+              : 'The key is loaded. The next conversation verifies the connection.'
+            : bg
+              ? 'Свържи AI за свободни разговори през целия сезон.'
+              : 'Connect AI for free-text conversations throughout the season.'}
+      </p>
+      {session?.configured && (
+        <p>
+          {bg ? 'Текуща връзка: ' : 'Current connection: '}
+          {session.provider === 'gemini' ? 'Google Gemini' : 'OpenAI'}.
+        </p>
+      )}
+      <form onSubmit={(event) => void configure(event)}>
+        <label htmlFor={`${id}-provider`}>{bg ? 'AI доставчик' : 'AI provider'}</label>
+        <select
+          id={`${id}-provider`}
+          value={provider}
+          disabled={busy}
+          onChange={(event) => {
+            setProvider(event.target.value as LiveSeasonProvider)
+            setApiKey('')
+          }}
+        >
+          <option value="gemini">Google Gemini</option>
+          <option value="openai">OpenAI</option>
+        </select>
+        <label htmlFor={`${id}-key`}>
+          {bg ? 'API ключ за локалния тест' : 'API key for the local playtest'}
+        </label>
+        <input
+          id={`${id}-key`}
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={apiKey}
+          disabled={busy}
+          minLength={16}
+          maxLength={provider === 'gemini' ? 2048 : 512}
+          onChange={(event) => setApiKey(event.target.value)}
+          required
+        />
+        <button type="submit" disabled={blocked || !apiKey.trim()}>
+          {busy ? (bg ? 'Изчакване…' : 'Please wait…') : bg ? 'Свържи AI' : 'Connect AI'}
+        </button>
+      </form>
+      <p>
+        <a
+          href={
+            provider === 'gemini'
+              ? 'https://aistudio.google.com/api-keys'
+              : 'https://platform.openai.com/api-keys'
+          }
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {bg ? 'Отвори управлението на API ключове' : 'Open API key management'}
+        </a>
+      </p>
+      <p>
+        {bg
+          ? 'Ключът остава само в паметта на локалния сървър. При рестарт го въведи отново; запазеният сезон и разговорите остават.'
+          : 'The key stays only in the local server’s memory. Enter it again after restarting; your saved season and conversations remain.'}
+      </p>
+      {session && (
+        <p className="live-season-settings__budget">
+          {bg
+            ? `${session.limit.remainingReplies} от ${session.limit.dailyReplies} AI отговора остават за текущия игрови ден.`
+            : `${session.limit.remainingReplies} of ${session.limit.dailyReplies} AI replies remain for the current game day.`}
+          <br />
+          {bg ? 'Заявки за сезона: ' : 'Season requests: '}
+          {session.limit.seasonRequests}/{session.limit.seasonRequestLimit}.
+          <br />
+          {bg ? 'Обща предпазна оценка: ' : 'Overall safety estimate: '}
+          {amount(session.limit.globalCommittedMicroEur)} /{' '}
+          {amount(session.limit.globalLimitMicroEur)}.
+        </p>
+      )}
+      <p>
+        {bg
+          ? 'Оценката използва платени тарифи и резерви дори при безплатна квота; тя не е фактура. При лимит или прекъсване можеш да завършиш сезона със симулацията. Няма автоматична смяна на доставчика.'
+          : 'The estimate uses paid rates and reservations even on a free quota; it is not an invoice. If AI reaches a limit or disconnects, you can finish the season with simulation. The provider never changes automatically.'}
+      </p>
+      {client.notice === 'configured' && (
+        <p role="status">{bg ? 'Ключът е зареден.' : 'The key is loaded.'}</p>
+      )}
+      {client.error && (
+        <p role="alert" className="live-season-chat__error">
+          {liveSeasonReason(client.error, bg)}
+        </p>
+      )}
+      <button type="button" disabled={busy} onClick={() => void liveSeasonClient.refresh()}>
+        {bg ? 'Провери връзката' : 'Refresh connection'}
+      </button>
+    </section>
+  )
+}

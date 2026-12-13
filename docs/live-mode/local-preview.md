@@ -1,5 +1,10 @@
 # Local LIVE Day 1 chat and gameplay playtest
 
+For the complete local season in the normal game, use
+[Full-season LIVE playtest](full-season-playtest.md) and
+`Start-LIVE-Season.cmd`. The runner documented below is the older isolated Day 1
+fixture; it is retained for authority and dialogue regression checks.
+
 This local playtest now composes the actual game presentation: the shared TV
 cabinet, phase chips, HouseguestGrid, GameControlDock and Social panel shell. The
 standalone technical dashboard has been removed. Open Social or tap a contestant

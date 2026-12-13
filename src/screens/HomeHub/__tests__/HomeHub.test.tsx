@@ -7,6 +7,12 @@ import { shouldShowWeatherPermissionRationale } from '../../../services/location
 import type { RemoteConfig } from '../../../remoteConfig/remoteConfigTypes'
 
 const mockNavigate = vi.fn()
+const mockLiveRuntime = vi.hoisted(() => ({ enabled: false }))
+vi.mock('../../../live/season/runtime', () => ({
+  get isLiveSeasonRuntime() {
+    return mockLiveRuntime.enabled
+  },
+}))
 const mockDispatch = vi.fn()
 const mockRequestWeatherLocation = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 let mockAccountProfileSync: 'disabled' | 'syncing' = 'disabled'
@@ -21,6 +27,7 @@ const mockState: {
     week?: number
     phase?: string
     twinShockConsumed?: boolean
+    liveSeason?: { version: 1; enabled: true; weekendsEnabled: false; appliedReplyIds: string[] }
     players: Array<{ id: string; isUser: boolean }>
     seasonArchives: Array<{ seasonId: string; bellaCast?: boolean }>
   }
@@ -223,6 +230,7 @@ function enableAccountWarnings() {
 
 describe('HomeHub', () => {
   beforeEach(() => {
+    mockLiveRuntime.enabled = false
     sessionStorage.clear()
     localStorage.clear()
     localStorage.setItem('bb:locationPermissionRequested', 'true')
@@ -661,6 +669,41 @@ describe('HomeHub', () => {
     expect(screen.getByTestId('asset-preloader-overlay')).toBeInTheDocument()
     expect(mockNavigate).not.toHaveBeenCalledWith('/new-season?mode=classic')
     expect(screen.queryByRole('heading', { name: 'Choose your contestant' })).toBeNull()
+  })
+
+  it('starts LIVE through the normal Classic season factory only in the local LIVE runtime', async () => {
+    mockLiveRuntime.enabled = true
+    renderHomeHub()
+    fireEvent.click(screen.getByTestId('kolequant-splash'))
+    await waitForMenuReady()
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+    fireEvent.click(screen.getByRole('button', { name: 'LIVE' }))
+    expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'game/resetGame' }))
+    expect(mockDispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'game/configureLiveSeason' })
+    )
+  })
+
+  it('continues a restored guest LIVE season without resetting it', async () => {
+    mockLiveRuntime.enabled = true
+    mockState.game.liveSeason = {
+      version: 1,
+      enabled: true,
+      weekendsEnabled: false,
+      appliedReplyIds: ['reply-saved'],
+    }
+    mockState.game.week = 4
+    mockState.game.phase = 'social_2'
+    renderHomeHub()
+    fireEvent.click(screen.getByTestId('kolequant-splash'))
+    await waitForMenuReady()
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+    expect(screen.queryByRole('button', { name: 'LIVE' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue LIVE' }))
+    expect(mockNavigate).toHaveBeenCalledWith('/game')
+    expect(mockDispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'game/resetGame' })
+    )
   })
 
   it('warns signed-out players before starting without account-linked VIP access', async () => {

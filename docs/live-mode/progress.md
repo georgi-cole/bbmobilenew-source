@@ -1,8 +1,50 @@
 # LIVE implementation progress
 
 Branch: `feature/live-mode`. Base: `d1acbc67f5b4877ed40bf7294492839846137da3`.
-Six gameplay/runtime increments and a local chat playtest using shared game UI are present;
-this is not a released LIVE mode.
+The full local LIVE season now mounts the ordinary game, alongside the earlier
+isolated authority prototype. This is a development playtest, not a store release.
+
+## Full-season local integration — 13 December 2026
+
+Start with `Start-LIVE-Season.cmd`, or follow the
+[full-season playtest guide](full-season-playtest.md). The new launcher opens the
+normal `App` with its real HomeHub, contestant selection, game screen, Social,
+minigames, cinematics and existing season lifecycle. LIVE is a pinned Classic
+configuration with weekends, Cupid and Vox disabled. It uses the ordinary full
+season roster and continues through eliminations, jury and the finale.
+
+The existing game engine owns nominations, Safety, ballots and other formal
+actions. The local AI service adds selected-NPC conversations and at most one
+NPC-initiated conversation per game day. Validated, bounded replies can change
+that NPC's relationship toward the human; the normal strategic engine consumes
+those relationships. Text cannot directly commit an alliance, promise,
+nomination or vote. Existing explicit game actions remain available.
+
+The local gateway persists per-NPC dialogue, exact request receipts and budget
+reservations in SQLite outside the repository. Profiles use their normal saves;
+Guest gets a separate local LIVE checkpoint. API keys remain in server memory
+and must be re-entered after restarting. Switching profiles, providers or browser
+sessions does not reset the shared estimated-cost ledger.
+
+The provisional test policy allows 30 replies per in-game day, 200 admitted
+requests per season and one initiative per game day, subject to earlier quota or
+budget exhaustion. AI admission retains the EUR 0.40 season cap and protected
+chat/NPC pools. The local database also imposes a EUR 0.60 cumulative estimated
+cap across test seasons. These are conservative accounting limits, not measured
+season cost or a sold reply entitlement. Provider errors and exhausted budgets
+leave the ordinary game simulation playable through the finale.
+
+Automated coverage includes a complete LIVE run to a resolved winner, launch and
+save isolation, phase-scoped relationship receipts, per-NPC context, session
+recovery and client/server request guards. A same-process HTTP smoke served the
+normal application, its portraits/audio and the later-day chat session route.
+No new real-provider call or complete visual browser playthrough was performed
+for this increment. The remote browser could not reach the local process.
+
+The server-authoritative purchased-season rollout, account entitlement, measured
+provider economics and mobile release remain separate production gates. The
+older restricted server fixture below remains useful for those authority tests;
+it is no longer the route used for full-season local playtesting.
 
 ## Product steering incorporated
 
@@ -14,7 +56,7 @@ this is not a released LIVE mode.
 - No account is enabled for paid LIVE; no store product, backend deployment,
   TestFlight build or production release is created by this slice.
 
-## What can be reproduced now
+## Earlier isolated Day 1 authority prototype
 
 The [local chat/playtest screen](local-preview.md) now uses the real shared TV
 cabinet, phase chips, roster, control dock and Social panel shell. The standalone

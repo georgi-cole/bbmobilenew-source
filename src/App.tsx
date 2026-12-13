@@ -40,6 +40,7 @@ import SeasonStartOnboardingController from './onboarding/SeasonStartOnboardingC
 import FauxTvProgrammingController from './broadcasting/FauxTvProgrammingController'
 import { I18nProvider } from './i18n'
 import { isPracticeDayRuntime } from './onboarding/practiceDayRuntime'
+import LiveSeasonController from './live/season/LiveSeasonController'
 import './styles/gameCopyPolish.css'
 import './styles/performanceOverrides.css'
 import './styles/majorityRulesFinalDuel.css'
@@ -167,6 +168,7 @@ export default function App() {
           </div>
         )}
         <LiveOpsController />
+        <LiveSeasonController active={/^#\/game(?:[/?]|$)/.test(hash)} />
         <FauxTvProgrammingController />
         <WeatherController />
         <WeatherBulletinOverlay />

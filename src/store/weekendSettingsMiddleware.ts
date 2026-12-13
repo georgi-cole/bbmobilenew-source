@@ -10,9 +10,11 @@ export const weekendSettingsMiddleware: Middleware = (api) => {
     const reconcile = () => {
       const state = api.getState() as RootState
       const locked = state.game.firstRealWeekendStarted === true || state.game.week >= 6
-      const enabled = locked
-        ? state.game.weekendsEnabledForSeason !== false
-        : state.settings.gameUX.weekendsEnabled !== false
+      const enabled = state.game.liveSeason?.enabled
+        ? false
+        : locked
+          ? state.game.weekendsEnabledForSeason !== false
+          : state.settings.gameUX.weekendsEnabled !== false
       if (!enabled && state.game.weekendInterlude?.debug) {
         finishWeekendDebugPreview()(api.dispatch as AppDispatch, api.getState)
       }
