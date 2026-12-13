@@ -74,6 +74,7 @@ async function toWebRequest(request, origin) {
 }
 
 export async function runLiveSeason(options) {
+  const inheritedNodeEnv = process.env.NODE_ENV
   const origin = `http://127.0.0.1:${options.port}`
   const temporaryDirectory = await mkdtemp(join(tmpdir(), 'big-eye-live-season-'))
   await mkdir(options.dataDirectory, { recursive: true })
@@ -83,9 +84,14 @@ export async function runLiveSeason(options) {
   const shutdown = async () => {
     if (stopping) return
     stopping = true
-    if (vite) await vite.close()
-    if (chat) await chat.close()
-    await rm(temporaryDirectory, { recursive: true, force: true })
+    try {
+      if (vite) await vite.close()
+      if (chat) await chat.close()
+      await rm(temporaryDirectory, { recursive: true, force: true })
+    } finally {
+      if (inheritedNodeEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = inheritedNodeEnv
+    }
   }
   try {
     for (const script of [
@@ -122,6 +128,10 @@ export async function runLiveSeason(options) {
       pathToFileURL(join(temporaryDirectory, 'season-chat.mjs')).href
     )
     chat = createLiveSeasonChat({ databasePath: join(options.dataDirectory, 'chat.sqlite') })
+    // build() leaves NODE_ENV=production in this shared process. The browser
+    // server needs development for both React's transform and refresh runtime;
+    // keep it set until shutdown, including request-time dependency transforms.
+    process.env.NODE_ENV = 'development'
     vite = await createServer({
       root,
       configFile: resolve(root, 'vite.config.ts'),
