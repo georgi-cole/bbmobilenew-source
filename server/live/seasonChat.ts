@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -42,6 +42,10 @@ import {
 const COOKIE = 'big_eye_live_season'
 const CSRF = 'X-Live-CSRF'
 const LIMIT = LIVE_SEASON_TEST_POLICY
+
+function sessionCookie(name: string, token: string): string {
+  return `${name}=${token}; Path=/live-season; HttpOnly; SameSite=Strict; Max-Age=31536000`
+}
 interface Session {
   owner_id: string
   csrf_token: string
@@ -151,6 +155,7 @@ export function createLiveSeasonChat(options: {
   const fetchImpl = options.fetchImpl ?? fetch
   const protection = options.credentialProtection
   const failedRestores = new Set<string>()
+  let recoveryWindow = { expires: 0, attempts: 0 }
   let closed = false
   const credentials = new Map<
     string,
@@ -715,6 +720,7 @@ export function createLiveSeasonChat(options: {
         ![
           '/live-season/session',
           '/live-season/configure',
+          '/live-season/reconnect',
           '/live-season/disconnect',
           '/live-season/chat',
         ].includes(url.pathname)
@@ -722,12 +728,17 @@ export function createLiveSeasonChat(options: {
         return response({ status: 'rejected', reason: 'not_found' }, 404)
       if (request.method !== (isGet ? 'GET' : 'POST'))
         return response({ status: 'rejected', reason: 'method_not_allowed' }, 405)
-      const rawCookie = request.headers
+      // Browsers share cookies across ports; distinct names prevent parallel previews
+      // from overwriting one another. Existing valid sessions migrate on the first GET.
+      const cookieName = COOKIE + '_' + (url.port || '80')
+      const cookies = request.headers
         .get('cookie')
         ?.split(';')
         .map((part) => part.trim())
-        .find((part) => part.startsWith(`${COOKIE}=`))
-        ?.slice(COOKIE.length + 1)
+      const cookieValue = (name: string) =>
+        cookies?.find((part) => part.startsWith(name + '='))?.slice(name.length + 1)
+      const currentCookie = cookieValue(cookieName)
+      const rawCookie = currentCookie ?? cookieValue(COOKIE)
       let session =
         rawCookie && /^[a-f0-9]{64}$/.test(rawCookie)
           ? (db
@@ -748,7 +759,13 @@ export function createLiveSeasonChat(options: {
         const day = Number(rawDay)
         if (!isLiveSeasonId(seasonId) || !/^\d+$/.test(rawDay) || !isLiveSeasonDay(day))
           return response({ status: 'rejected', reason: 'invalid_command' }, 422)
-        let cookie: string | undefined
+        const owner = db
+          .prepare('SELECT owner_id FROM live_season_chat_runs WHERE season_id=?')
+          .get(seasonId)
+        if (owner && owner.owner_id !== session?.owner_id)
+          return response({ status: 'rejected', reason: 'invalid_session' }, 403)
+        let cookie =
+          session && rawCookie && !currentCookie ? sessionCookie(cookieName, rawCookie) : undefined
         if (!session) {
           if (
             Number(db.prepare('SELECT COUNT(*) AS n FROM live_season_chat_sessions').get()?.n) >=
@@ -767,15 +784,21 @@ export function createLiveSeasonChat(options: {
             session.csrf_token,
             session.provider
           )
-          cookie = `${COOKIE}=${token}; Path=/live-season; HttpOnly; SameSite=Strict; Max-Age=31536000`
+          cookie = sessionCookie(cookieName, token)
         }
         restoreCredential(session)
         return response(status(session, seasonId, day), 200, cookie)
       }
       if (url.search) return response({ status: 'rejected', reason: 'not_found' }, 404)
-      if (!session) return response({ status: 'rejected', reason: 'invalid_session' }, 401)
-      if (request.headers.get(CSRF) !== session.csrf_token)
-        return response({ status: 'rejected', reason: 'invalid_csrf' }, 403)
+      const isRecovery = url.pathname === '/live-season/reconnect'
+      if (isRecovery) {
+        if (origin !== url.origin)
+          return response({ status: 'rejected', reason: 'invalid_origin' }, 403)
+      } else {
+        if (!session) return response({ status: 'rejected', reason: 'invalid_session' }, 401)
+        if (request.headers.get(CSRF) !== session.csrf_token)
+          return response({ status: 'rejected', reason: 'invalid_csrf' }, 403)
+      }
       if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))
         return response({ status: 'rejected', reason: 'invalid_content_type' }, 415)
       let body: unknown
@@ -784,6 +807,39 @@ export function createLiveSeasonChat(options: {
       } catch {
         return response({ status: 'rejected', reason: 'invalid_command' }, 422)
       }
+      if (isRecovery) {
+        if (
+          !exact(body, ['seasonId', 'provider', 'apiKey']) ||
+          !isLiveSeasonId(body.seasonId) ||
+          !isPreviewChatProvider(body.provider) ||
+          !validPreviewChatKey(body.provider, body.apiKey)
+        )
+          return response({ status: 'rejected', reason: 'invalid_api_key' }, 422)
+        if (Date.now() >= recoveryWindow.expires)
+          recoveryWindow = { expires: Date.now() + 60_000, attempts: 0 }
+        if (recoveryWindow.attempts >= 6)
+          return response({ status: 'rejected', reason: 'rate_limited' }, 429)
+        recoveryWindow.attempts += 1
+        const failure = () => response({ status: 'rejected', reason: 'saved_key_mismatch' }, 403)
+        const owner = db
+          .prepare(
+            'SELECT s.owner_id,s.csrf_token,c.provider FROM live_season_chat_runs r JOIN live_season_chat_sessions s ON r.owner_id=s.owner_id JOIN live_season_chat_credentials c ON c.owner_id=s.owner_id WHERE r.season_id=?'
+          )
+          .get(body.seasonId) as Session | undefined
+        if (!owner || owner.provider !== body.provider || !protection) return failure()
+        restoreCredential(owner)
+        const key = credentials.get(owner.owner_id)?.key
+        const digest = (value: string) => createHash('sha256').update(value).digest()
+        if (!key || !timingSafeEqual(digest(key), digest(body.apiKey))) return failure()
+        if (ownerPending(owner))
+          return response({ status: 'rejected', reason: 'chat_in_flight' }, 409)
+        const token = randomBytes(32).toString('hex')
+        db.prepare(
+          'UPDATE live_season_chat_sessions SET token_hash=?,csrf_token=? WHERE owner_id=?'
+        ).run(digest(token).toString('hex'), randomBytes(32).toString('hex'), owner.owner_id)
+        return response({ status: 'configured' }, 200, sessionCookie(cookieName, token))
+      }
+      if (!session) return response({ status: 'rejected', reason: 'invalid_session' }, 401)
       if (url.pathname === '/live-season/disconnect') {
         if (!exact(body, []))
           return response({ status: 'rejected', reason: 'invalid_command' }, 422)

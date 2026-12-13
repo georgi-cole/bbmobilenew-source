@@ -289,6 +289,75 @@ describe('full-season local LIVE chat service', () => {
     expect(readFileSync(app.databasePath).includes(TEST_KEY)).toBe(false)
   })
 
+  it('restores a saved season after browser-session loss only with its remembered key', async () => {
+    const protection = { seal: () => 'encrypted-fixture', unseal: () => TEST_KEY }
+    const app = service(undefined, 1000, protection)
+    const sessionPath = '/live-season/session?seasonId=restore-season&day=1'
+    const initial = await app.handle(new Request(ORIGIN + sessionPath))
+    const primaryCookie = initial.headers.get('set-cookie')!.split(';')[0]
+    expect(primaryCookie).toMatch(/^big_eye_live_season_8768=/)
+    const legacyCookie = primaryCookie.replace('big_eye_live_season_8768=', 'big_eye_live_season=')
+    const migrated = await app.handle(
+      new Request(ORIGIN + sessionPath, { headers: { Cookie: legacyCookie } })
+    )
+    expect(migrated.headers.get('set-cookie')).toContain(primaryCookie)
+    const state = (await initial.json()) as LiveSeasonStatus
+    const saved = await app.handle(
+      new Request(ORIGIN + '/live-season/configure', {
+        method: 'POST',
+        headers: {
+          Origin: ORIGIN,
+          'Content-Type': 'application/json',
+          Cookie: primaryCookie,
+          'X-Live-CSRF': state.csrfToken,
+        },
+        body: JSON.stringify({ provider: 'gemini', apiKey: TEST_KEY, remember: true }),
+      })
+    )
+    expect(saved.status).toBe(200)
+    app.restart()
+
+    const sessions = () => {
+      const db = new DatabaseSync(app.databasePath, { readOnly: true })
+      try {
+        return db.prepare('SELECT count(*) AS total FROM live_season_chat_sessions').get()?.total
+      } finally {
+        db.close()
+      }
+    }
+    const before = sessions()
+    const anotherBrowser = await app.handle(new Request(ORIGIN + sessionPath))
+    expect(anotherBrowser.status).toBe(403)
+    expect(anotherBrowser.headers.has('set-cookie')).toBe(false)
+    expect(sessions()).toBe(before)
+
+    const reconnect = (apiKey: string, origin = ORIGIN) =>
+      app.handle(
+        new Request(ORIGIN + '/live-season/reconnect', {
+          method: 'POST',
+          headers: { Origin: origin, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ seasonId: 'restore-season', provider: 'gemini', apiKey }),
+        })
+      )
+    expect((await reconnect(TEST_KEY, 'https://other.invalid')).status).toBe(403)
+    const wrong = await reconnect('not-the-remembered-key')
+    expect(await wrong.json()).toMatchObject({ reason: 'saved_key_mismatch' })
+    expect(wrong.headers.has('set-cookie')).toBe(false)
+    const restored = await reconnect(TEST_KEY)
+    expect(restored.status).toBe(200)
+    const replacementCookie = restored.headers.get('set-cookie')!.split(';')[0]
+    expect(replacementCookie).not.toEqual(primaryCookie)
+    const result = await app.handle(
+      new Request(ORIGIN + sessionPath, { headers: { Cookie: replacementCookie } })
+    )
+    expect(await result.json()).toMatchObject({ configured: true, credentialRemembered: true })
+    expect(
+      (await app.handle(new Request(ORIGIN + sessionPath, { headers: { Cookie: primaryCookie } })))
+        .status
+    ).toBe(403)
+    expect(app.fetchImpl).not.toHaveBeenCalled()
+  })
+
   it('reports a key protection failure and can still connect for this server session', async () => {
     const app = service(undefined, 1000, {
       seal: () => {
@@ -1074,6 +1143,45 @@ describe('unified LIVE conversation contract', () => {
     const input = JSON.parse(buildLiveSeasonChatInput(request, []).input)
     expect(input.sharedAlliances[0].id).toBe('shared-group')
     expect(input.currentAllianceOffers[0].id).toBe('alliance-offer')
+  })
+
+  it('keeps Lia’s supportive reply and discards the unsolicited action from the reported turn', async () => {
+    const reply = "It's normal to feel that way. Just take it one breath at a time."
+    const app = await connected(
+      vi.fn<typeof fetch>(async () =>
+        providerResponse(
+          JSON.stringify({
+            reply,
+            effect: ZERO,
+            intent: {
+              kind: 'social',
+              actionId: 'reassure',
+              subjectId: 'human',
+              participantIds: ['lia', 'human'],
+            },
+          })
+        )
+      )
+    )
+    const request = command(
+      'nervous',
+      { lohId: 'ali' },
+      'i am quite nervous, this is my first reality'
+    )
+    const result = await app.chat(request)
+    expect(result.status).toBe('ok')
+    expect(result.receipt?.text).toBe(reply)
+    expect(result.receipt?.intent).toBeUndefined()
+    expect(result.receipt?.effect).toEqual(ZERO)
+    expect(result.chat.messages.at(-1)).toMatchObject({ role: 'assistant', text: reply })
+
+    const intent = { kind: 'social' as const, actionId: 'rally_votes_against', subjectId: 'rae' }
+    expect(
+      prepareLiveSeasonReply(
+        { ...request, text: "I'm nervous, please vote Rae out." },
+        { text: 'I can consider it.', effect: ZERO, intent }
+      ).intent
+    ).toEqual(intent)
   })
 
   it('routes unambiguous own-plan questions to the canonical action without treating hypothetical discussion as consent', () => {

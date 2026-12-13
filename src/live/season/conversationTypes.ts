@@ -40,6 +40,7 @@ export function isLiveConversationSystemReply(entry: LiveConversationEntry): boo
   if (entry.replySpeaker) return entry.replySpeaker === 'system'
   return (
     entry.status === 'stale' ||
+    /^This action requires a different role holder[.!]?$/i.test(entry.reply.trim()) ||
     (entry.status === 'unavailable' && entry.source !== 'task') ||
     entry.intent?.kind === 'alliance' ||
     entry.intent?.kind === 'vote_commitment'

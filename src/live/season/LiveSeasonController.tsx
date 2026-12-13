@@ -44,6 +44,20 @@ export default function LiveSeasonController({ active = true }: { active?: boole
     if (enabled) void liveSeasonClient.refresh()
   }, [enabled, seasonId, day, phase])
 
+  useEffect(() => {
+    if (
+      !enabled ||
+      !active ||
+      client.error !== 'server_unavailable' ||
+      client.loading ||
+      client.busy ||
+      (client.pending && client.session)
+    )
+      return
+    const retry = window.setTimeout(() => void liveSeasonClient.refresh(), 2500)
+    return () => window.clearTimeout(retry)
+  }, [enabled, active, client.error, client.loading, client.busy, client.pending, client.session])
+
   useEffect(
     () =>
       liveSeasonClient.onReceipt((receipt, request) => {

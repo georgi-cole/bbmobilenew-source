@@ -603,7 +603,9 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
         )
         outcome = {
           status: !result.success
-            ? 'declined'
+            ? result.label === 'Unavailable'
+              ? 'unavailable'
+              : 'declined'
             : ['CONSENT', 'VOTING'].includes(result.label)
               ? 'pending'
               : 'completed',

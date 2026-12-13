@@ -17,6 +17,7 @@ import { hasHouseWelcomeSafety } from '../../features/houseWelcome'
 import { isBellaHeirImmune } from '../../features/twists/bellasWill'
 import type { LiveSeasonContext } from './protocol'
 import { getLiveAllianceScope } from './groupScope'
+import { wasMisreadPersonalDisclosure } from './personalDisclosure'
 import {
   hasLiveInvitationTerms,
   isLiveAllianceInvitation,
@@ -306,6 +307,7 @@ export function buildLiveSeasonContext(
   const canonicalConversation = (game.liveSeason.conversationEntries ?? [])
     .filter(
       (entry) =>
+        !wasMisreadPersonalDisclosure(entry) &&
         entry.day <= game.week &&
         (alliance
           ? entry.allianceId === alliance.id && heardByGroup(entry.audienceIds ?? [])

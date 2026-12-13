@@ -7,6 +7,7 @@ import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
 import { createConversationFixture } from './conversationTestFixtures'
 import { conversationTimeline } from './conversationTimeline'
 import type { LiveSeasonReplyReceipt } from './protocol'
+import { executeLiveConversationCommand } from './commands'
 
 vi.mock('./runtime', () => ({ isLiveSeasonRuntime: true, isLocalLiveSeasonRuntime: true }))
 
@@ -60,6 +61,61 @@ describe('canonical LIVE reply coordination', () => {
     expect(state().social.reality.events).toHaveLength(events)
     expect(state().social.actionHistory).toHaveLength(1)
     expect(state().game.liveSeason?.appliedReplyIds).toEqual(['reply-1'])
+  })
+
+  it('keeps Lia’s reply to a personal disclosure, including an older saved misclassification', () => {
+    const fixture = createConversationFixture()
+    const { state, dispatch, command } = fixture
+    const text = 'i am quite nervous, this is my first reality'
+    const reply = 'Take it one breath at a time. You are not alone in this.'
+    const intent = {
+      kind: 'social' as const,
+      actionId: 'reassure',
+      subjectId: 'human',
+      participantIds: ['lia', 'human'],
+    }
+    const receipt = makeReceipt(fixture, { targetId: 'lia', text: reply, intent })
+    const response = applyLiveConversationReceipt(dispatch, state, receipt, text)
+    expect(response).toMatchObject({ status: 'completed', reply })
+    expect(response?.intent).toBeUndefined()
+    expect(state().social.energyBank.human).toBe(20)
+
+    const old = dispatch(
+      executeLiveConversationCommand({
+        ...command(intent, 'lia'),
+        source: 'ai',
+        userText: text,
+      })
+    )
+    expect(old.status).toBe('unavailable')
+    const history = conversationTimeline(
+      [
+        {
+          id: 'legacy-message',
+          requestId: old.requestId,
+          targetId: 'lia',
+          role: 'assistant',
+          text: reply,
+          day: old.day,
+          phase: old.phase,
+          kind: 'chat',
+        },
+      ],
+      [old],
+      'lia'
+    )
+    expect(history.at(-1)).toMatchObject({ role: 'assistant', text: reply, status: 'completed' })
+    const oldRuleNotice = {
+      ...old,
+      status: 'declined' as const,
+      reply: 'This action requires a different role holder.',
+    }
+    expect(conversationTimeline([], [oldRuleNotice], 'lia').at(-1)?.role).toBe('system')
+    expect(
+      buildLiveSeasonContext(state(), 'lia')?.actor.canonicalConversation?.some(
+        (entry) => entry.requestId === old.requestId
+      )
+    ).toBe(false)
   })
 
   it('executes a typed inquiry using the saved slate, without the model’s extra emotional bonus', () => {

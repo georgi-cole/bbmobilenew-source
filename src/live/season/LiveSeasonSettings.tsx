@@ -17,7 +17,7 @@ export default function LiveSeasonSettings() {
   const [remember, setRemember] = useState(true)
   const session = client.session
   const busy = client.busy || client.loading
-  const blocked = busy || Boolean(client.pending) || !session
+  const blocked = busy || Boolean(client.pending)
   const amount = (micro: number) =>
     new Intl.NumberFormat(language, {
       style: 'currency',
@@ -29,13 +29,12 @@ export default function LiveSeasonSettings() {
     event.preventDefault()
     if (blocked || !apiKey.trim()) return
     const key = apiKey.trim()
-    // Clear the secret from the input before the asynchronous request starts.
-    setApiKey('')
-    const update =
-      session?.credentialStorageAvailable && remember
-        ? liveSeasonClient.configure(provider, key, true)
-        : liveSeasonClient.configure(provider, key)
-    await update.catch(() => undefined)
+    try {
+      await liveSeasonClient.configure(provider, key, remember)
+      setApiKey((current) => (current.trim() === key ? '' : current))
+    } catch {
+      // A local restart should leave the pasted key available for another attempt.
+    }
   }
 
   if (!isLiveSeasonRuntime || !enabled) return null

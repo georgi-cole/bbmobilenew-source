@@ -514,15 +514,30 @@ describe('canonical LIVE transcript', () => {
 })
 
 describe('local LIVE provider settings', () => {
-  it('submits the selected provider and removes the key from the field immediately', async () => {
+  it('submits the selected provider and clears the key after connecting', async () => {
     render(<LiveSeasonSettings />)
     const input = screen.getByLabelText('API ключ за локалния тест')
     expect(input).toHaveAttribute('type', 'password')
     fireEvent.change(screen.getByLabelText('AI доставчик'), { target: { value: 'openai' } })
     fireEvent.change(input, { target: { value: 'only-a-test-key-never-store-it' } })
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Свържи AI' })))
-    expect(mocked.configure).toHaveBeenCalledWith('openai', 'only-a-test-key-never-store-it')
+    expect(mocked.configure).toHaveBeenCalledWith('openai', 'only-a-test-key-never-store-it', true)
     expect(input).toHaveValue('')
+  })
+
+  it('keeps Connect available and retains the pasted key when the server is unreachable', async () => {
+    mocked.language = 'en-US'
+    mocked.client.session = null
+    mocked.client.error = 'server_unavailable'
+    mocked.configure.mockRejectedValueOnce(new Error('server_unavailable'))
+    render(<LiveSeasonSettings />)
+    const input = screen.getByLabelText('API key for the local playtest')
+    fireEvent.change(input, { target: { value: 'local-reconnect-test-key' } })
+    const connect = screen.getByRole('button', { name: 'Connect AI' })
+    expect(connect).toBeEnabled()
+    await act(async () => fireEvent.click(connect))
+    expect(mocked.configure).toHaveBeenCalledWith('gemini', 'local-reconnect-test-key', true)
+    expect(input).toHaveValue('local-reconnect-test-key')
   })
 
   it('shows how Windows remembers the AI connection in English', () => {

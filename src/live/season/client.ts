@@ -227,7 +227,12 @@ export class LiveSeasonClient {
       const session = await this.request<LiveSeasonStatus>(
         `/live-season/session?seasonId=${encodeURIComponent(seasonId)}&day=${day}`
       )
-      if (!this.validSession(session, seasonId)) throw new Error('invalid_response')
+      if (!this.validSession(session, seasonId)) {
+        const rejection = session as { reason?: unknown }
+        throw new Error(
+          rejection.reason === 'invalid_session' ? 'session_mismatch' : 'invalid_response'
+        )
+      }
       if (
         epoch !== this.scopeEpoch ||
         sequence !== this.refreshSequence ||
@@ -235,9 +240,13 @@ export class LiveSeasonClient {
       )
         return
       this.update({ session, error: this.state.pending ? this.state.error : null })
-    } catch {
-      if (epoch === this.scopeEpoch && sequence === this.refreshSequence)
-        this.update({ error: 'server_unavailable' })
+    } catch (error) {
+      if (epoch === this.scopeEpoch && sequence === this.refreshSequence) {
+        const mismatch = error instanceof Error && error.message === 'session_mismatch'
+        this.update(
+          mismatch ? { session: null, error: 'session_mismatch' } : { error: 'server_unavailable' }
+        )
+      }
     } finally {
       if (epoch === this.scopeEpoch && sequence === this.refreshSequence)
         this.update({ loading: false })
@@ -254,9 +263,32 @@ export class LiveSeasonClient {
   }
 
   async configure(provider: LiveSeasonProvider, apiKey: string, remember = false): Promise<void> {
+    if (
+      (!this.state.session || this.state.error === 'server_unavailable') &&
+      !this.state.busy &&
+      !this.state.pending
+    ) {
+      const epoch = this.scopeEpoch
+      await this.refresh()
+      if (epoch !== this.scopeEpoch) throw new Error('stale_context')
+      if (this.state.error === 'session_mismatch' && this.state.seasonId) {
+        await this.changeConnection(
+          'reconnect',
+          { provider, apiKey, seasonId: this.state.seasonId },
+          'configured'
+        )
+        return
+      }
+      if (!this.state.session || this.state.error === 'server_unavailable')
+        throw new Error('server_unavailable')
+    }
     await this.changeConnection(
       'configure',
-      { provider, apiKey, ...(remember ? { remember } : {}) },
+      {
+        provider,
+        apiKey,
+        ...(remember && this.state.session?.credentialStorageAvailable ? { remember } : {}),
+      },
       'configured'
     )
   }
@@ -266,11 +298,13 @@ export class LiveSeasonClient {
   }
 
   private async changeConnection(
-    action: 'configure' | 'disconnect',
+    action: 'configure' | 'disconnect' | 'reconnect',
     body: unknown,
     success: 'configured' | 'disconnected'
   ): Promise<void> {
-    this.ready()
+    if (action === 'reconnect') {
+      if (this.state.busy || this.state.pending) throw new Error('request_pending')
+    } else this.ready()
     this.mutationSequence += 1
     this.update({ busy: true, error: null, notice: null })
     try {
@@ -397,6 +431,8 @@ export function liveSeasonFallbackReason(
     [
       'server_unavailable',
       'invalid_session',
+      'session_mismatch',
+      'saved_key_mismatch',
       'invalid_csrf',
       'provider_unavailable',
       'provider_quota_exhausted',
@@ -429,6 +465,14 @@ export function liveSeasonReason(reason: string | undefined | null, bg: boolean)
     invalid_api_key: [
       'Ключът не е приет. Провери доставчика и неговия API ключ.',
       'The key was not accepted. Check the provider and its API key.',
+    ],
+    session_mismatch: [
+      'Браузърът изгуби връзката с този сезон. Въведи ключа, запазен за него, и натисни Свържи AI.',
+      'This browser lost its connection to the saved season. Enter the key you saved for it and choose Connect AI.',
+    ],
+    saved_key_mismatch: [
+      'Ключът не съвпада със запазения ключ за този сезон.',
+      'That key does not match the key previously saved for this season.',
     ],
     invalid_session: [
       'Локалната сесия трябва да се обнови. Провери AI връзката и изпрати съобщението отново.',

@@ -1,5 +1,6 @@
 import { isLiveConversationSystemReply, type LiveConversationEntry } from './conversationTypes'
 import type { LiveSeasonMessage } from './protocol'
+import { wasMisreadPersonalDisclosure } from './personalDisclosure'
 
 export interface LiveConversationLine {
   id: string
@@ -75,6 +76,10 @@ export function conversationTimeline(
           initiative: message.kind === 'initiative',
         }))
       const user = turn.messages.find((message) => message.role === 'user')?.text ?? entry.userText
+      // Older misclassified turns still have the original housemate reply in the local gateway.
+      const recoveredReply = wasMisreadPersonalDisclosure(entry, user)
+        ? turn.messages.find((message) => message.role === 'assistant')?.text
+        : undefined
       const lines: LiveConversationLine[] = []
       if (user)
         lines.push({
@@ -92,15 +97,15 @@ export function conversationTimeline(
       lines.push({
         id: `${requestId}:assistant`,
         requestId,
-        role: isLiveConversationSystemReply(entry) ? 'system' : 'assistant',
-        text: entry.reply,
+        role: !recoveredReply && isLiveConversationSystemReply(entry) ? 'system' : 'assistant',
+        text: recoveredReply ?? entry.reply,
         day: entry.day,
         source: entry.source,
         targetId: entry.targetId,
         ...(entry.allianceId
           ? { allianceId: entry.allianceId, audienceIds: entry.audienceIds }
           : {}),
-        status: entry.status,
+        status: recoveredReply ? 'completed' : entry.status,
         initiative: turn.messages.some((message) => message.kind === 'initiative'),
       })
       return lines

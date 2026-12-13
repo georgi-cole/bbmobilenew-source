@@ -1,6 +1,7 @@
 import type { AppDispatch, RootState } from '../../store/store'
 import { markLiveSeasonReplyApplied } from '../../store/gameSlice'
 import { recordSocialAction } from '../../social/socialSlice'
+import { isUnrequestedSocialIntent } from './personalDisclosure'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
 import { executeLiveConversationCommand } from './commands'
 import { recordLiveConversationEntry } from './conversationState'
@@ -87,7 +88,11 @@ export function applyLiveConversationReceipt(
   }
   if (context.alliance) entry.audienceIds = [...context.alliance.memberIds]
 
-  if (receipt.kind === 'chat' && receipt.intent) {
+  if (
+    receipt.kind === 'chat' &&
+    receipt.intent &&
+    !isUnrequestedSocialIntent(receipt.intent, userText ?? '', context.humanId)
+  ) {
     dispatch(markLiveSeasonReplyApplied(receipt))
     if (!getState().game.liveSeason?.appliedReplyIds.includes(receipt.requestId)) return null
     return dispatch(
@@ -108,7 +113,7 @@ export function applyLiveConversationReceipt(
   }
 
   const effect =
-    receipt.kind === 'initiative'
+    receipt.kind === 'initiative' || receipt.intent
       ? { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
       : boundedConversationEffect(state, receipt)
   if (!applyLiveSeasonReplyEffect(dispatch, getState, { ...receipt, effect })) return null

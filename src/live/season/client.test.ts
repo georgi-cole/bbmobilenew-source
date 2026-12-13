@@ -112,6 +112,61 @@ describe('full-season local AI client', () => {
     expect(client.getSnapshot().loading).toBe(false)
   })
 
+  it('reconnects before submitting a key after the preview server returns', async () => {
+    const calls: string[] = []
+    let offline = true
+    const fetchImpl = vi.fn<typeof fetch>(async (url, options) => {
+      const path = String(url)
+      calls.push(path)
+      if (offline) throw new Error('connection refused')
+      if (path.startsWith('/live-season/session'))
+        return response({ ...status(), credentialStorageAvailable: true })
+      expect(path).toBe('/live-season/configure')
+      expect(options?.headers).toMatchObject({ 'X-Live-CSRF': 'csrf-token' })
+      expect(JSON.parse(String(options?.body))).toEqual({
+        provider: 'gemini',
+        apiKey: 'fixture-key',
+        remember: true,
+      })
+      return response({ status: 'configured' })
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    await expect(client.configure('gemini', 'fixture-key', true)).rejects.toThrow(
+      'server_unavailable'
+    )
+    expect(calls.every((path) => path.startsWith('/live-season/session'))).toBe(true)
+    offline = false
+    await client.configure('gemini', 'fixture-key', true)
+    expect(calls.filter((path) => path === '/live-season/configure')).toHaveLength(1)
+    expect(client.getSnapshot()).toMatchObject({ error: null, notice: 'configured' })
+  })
+
+  it('distinguishes a lost browser session and sends the key to local season recovery', async () => {
+    let restored = false
+    const fetchImpl = vi.fn<typeof fetch>(async (url, options) => {
+      if (String(url).startsWith('/live-season/session'))
+        return restored
+          ? response(status())
+          : response({ status: 'rejected', reason: 'invalid_session' }, 403)
+      expect(url).toBe('/live-season/reconnect')
+      expect(JSON.parse(String(options?.body))).toEqual({
+        provider: 'gemini',
+        apiKey: 'fixture-key',
+        seasonId: 'season-1',
+      })
+      restored = true
+      return response({ status: 'configured' })
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    expect(client.getSnapshot()).toMatchObject({ session: null, error: 'session_mismatch' })
+    await client.configure('gemini', 'fixture-key', true)
+    expect(client.getSnapshot()).toMatchObject({ notice: 'configured', error: null })
+  })
+
   it('does not contact an API outside the opt-in local runtime', async () => {
     const fetchImpl = vi.fn()
     const client = new LiveSeasonClient({ fetchImpl, enabled: () => false })
