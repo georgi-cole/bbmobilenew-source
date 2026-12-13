@@ -51,6 +51,36 @@ function seedAgreement(
 }
 
 describe('complete LIVE alliance management', () => {
+  it('accepts a redundant private pair but refuses a different pact partner at the command boundary', () => {
+    const fixture = createConversationFixture()
+    const intent = {
+      kind: 'alliance',
+      actionId: 'pact',
+      subjectId: 'lia',
+      name: 'Our Pact',
+    } as const
+    const wrongPartner = fixture.dispatch(
+      executeLiveConversationCommand(
+        fixture.command({ ...intent, participantIds: ['human', 'finn'] }, 'lia')
+      )
+    )
+    expect(wrongPartner).toMatchObject({
+      status: 'unavailable',
+      reply: 'A personal pact is between the two people in this private conversation.',
+    })
+    expect(fixture.state().social.energyBank.human).toBe(20)
+
+    const scopedPair = fixture.dispatch(
+      executeLiveConversationCommand(
+        fixture.command({ ...intent, participantIds: ['human', 'lia'] }, 'lia')
+      )
+    )
+    expect(scopedPair.replySpeaker).toBe('housemate')
+    expect(Object.values(fixture.state().social.reality.allianceManagement.requests)).toEqual([
+      expect.objectContaining({ kind: 'PACT', memberIds: ['human', 'lia'] }),
+    ])
+  })
+
   it('lets the human invite a named private chat partner without exposing other groups', () => {
     const fixture = createConversationFixture()
     seedAgreement(fixture, { id: 'clover', name: 'The Clover', members: ['human', 'finn', 'kai'] })

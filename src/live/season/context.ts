@@ -27,6 +27,7 @@ import { allianceKind, isCurrentAlliance } from '../../social/reality/allianceId
 import {
   LIVE_CONVERSATION_SYSTEM_SPEAKER,
   isLiveConversationSystemReply,
+  liveConversationReply,
 } from './conversationTypes'
 export { getLiveSeasonContextKey } from './protocol'
 
@@ -319,7 +320,7 @@ export function buildLiveSeasonContext(
       day: entry.day,
       phase: entry.phase,
       ...(entry.userText ? { userText: clean(entry.userText, 800) } : {}),
-      reply: clean(entry.reply, 1200),
+      reply: clean(liveConversationReply(entry), 1200),
       status: entry.status,
       speakerId: isLiveConversationSystemReply(entry)
         ? LIVE_CONVERSATION_SYSTEM_SPEAKER

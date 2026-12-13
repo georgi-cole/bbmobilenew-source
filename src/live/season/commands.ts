@@ -34,11 +34,13 @@ import {
   markLiveConversationCommandPending,
   recordLiveConversationEntry,
 } from './conversationState'
-import type {
-  LiveConversationChoice,
-  LiveConversationCommand,
-  LiveConversationEntry,
-  LiveConversationIntent,
+import {
+  liveConversationReply,
+  normalizeLivePrivateIntent,
+  type LiveConversationChoice,
+  type LiveConversationCommand,
+  type LiveConversationEntry,
+  type LiveConversationIntent,
 } from './conversationTypes'
 import { scheduleLiveConversationInvestigation } from './tasks'
 import { reconsiderLiveNominationTarget } from './strategy'
@@ -579,7 +581,12 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
     const intent =
       group && command.intent.kind === 'social'
         ? { ...command.intent, allianceId: group.id }
-        : command.intent
+        : normalizeLivePrivateIntent(
+            command.intent,
+            human.id,
+            group ? undefined : command.targetId,
+            command.userText ?? ''
+          )
     entry.intent = intent
     let outcome: Pick<LiveConversationEntry, 'status' | 'reply' | 'replySpeaker'>
     let disclosedDecisionKey: string | undefined
@@ -673,7 +680,7 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
         }
       }
     } else if (intent.kind === 'alliance') {
-      const proposal = allianceCommand(state, command)
+      const proposal = allianceCommand(state, { ...command, intent })
       if (typeof proposal === 'string') outcome = { status: 'unavailable', reply: proposal }
       else {
         const result = dispatch(executeAllianceManagementCommand(proposal))
@@ -734,6 +741,7 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
         ? inquiryDecisionKey(getState(), command.targetId, intent.actionId)
         : undefined)
     const completed = { ...entry, ...outcome, ...(decisionKey ? { decisionKey } : {}) }
+    completed.reply = liveConversationReply(completed)
     dispatch(recordLiveConversationEntry({ seasonId: command.seasonId, entry: completed }))
     return completed
   }

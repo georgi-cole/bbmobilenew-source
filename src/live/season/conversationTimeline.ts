@@ -1,4 +1,8 @@
-import { isLiveConversationSystemReply, type LiveConversationEntry } from './conversationTypes'
+import {
+  isLiveConversationSystemReply,
+  liveConversationReply,
+  type LiveConversationEntry,
+} from './conversationTypes'
 import type { LiveSeasonMessage } from './protocol'
 import { wasMisreadPersonalDisclosure } from './personalDisclosure'
 
@@ -98,7 +102,7 @@ export function conversationTimeline(
         id: `${requestId}:assistant`,
         requestId,
         role: !recoveredReply && isLiveConversationSystemReply(entry) ? 'system' : 'assistant',
-        text: recoveredReply ?? entry.reply,
+        text: recoveredReply ?? liveConversationReply(entry),
         day: entry.day,
         source: entry.source,
         targetId: entry.targetId,

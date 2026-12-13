@@ -6,10 +6,9 @@ import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
 import { executeLiveConversationCommand } from './commands'
 import { recordLiveConversationEntry } from './conversationState'
 import { applyLiveSeasonReplyEffect } from './effects'
-import { normalizeLivePrivatePactIntent } from './allianceActions'
 import { canApplyLiveSeasonReply } from './receiptScope'
 import type { LiveSeasonReplyEffect, LiveSeasonReplyReceipt } from './protocol'
-import type { LiveConversationEntry } from './conversationTypes'
+import { normalizeLivePrivateIntent, type LiveConversationEntry } from './conversationTypes'
 
 /** Ordinary conversation cannot farm unlimited positive relationship points. */
 function boundedConversationEffect(
@@ -90,7 +89,7 @@ export function applyLiveConversationReceipt(
   if (context.alliance) entry.audienceIds = [...context.alliance.memberIds]
 
   const intent = receipt.intent
-    ? normalizeLivePrivatePactIntent(
+    ? normalizeLivePrivateIntent(
         receipt.intent,
         context.humanId,
         context.alliance ? undefined : receipt.targetId,

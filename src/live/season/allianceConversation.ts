@@ -50,15 +50,22 @@ export function toLiveAllianceManagementCommand(
   const shared = { actorId: human.id, commandId: `live:${command.seasonId}:${command.requestId}` }
   if (intent.untilDay !== undefined)
     return 'Formal alliances last until ended; a timed alliance is not supported.'
-  if (intent.participantIds?.length && intent.actionId !== 'found')
-    return 'Use a founding proposal to choose a new group roster.'
   if (intent.leaveAllianceId && intent.actionId !== 'accept')
     return 'Choose an alliance departure only when accepting an invitation that needs a free slot.'
   if (intent.actionId === 'pact') {
-    if (command.allianceId || intent.allianceId || intent.subjectId)
-      return 'Make a personal pact in a private conversation with the person you are asking.'
+    if (
+      command.allianceId ||
+      intent.allianceId ||
+      intent.subjectId ||
+      intent.participantIds?.length ||
+      intent.interactionId ||
+      intent.choiceId
+    )
+      return 'A personal pact is between the two people in this private conversation.'
     return { ...shared, type: 'PROPOSE', kind: 'PACT', candidateId: command.targetId }
   }
+  if (intent.participantIds?.length && intent.actionId !== 'found')
+    return 'Use a founding proposal to choose a new group roster.'
   if (intent.actionId === 'found') {
     const members = [...new Set([human.id, command.targetId, ...(intent.participantIds ?? [])])]
     if (members.length < 3)

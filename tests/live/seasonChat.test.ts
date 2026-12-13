@@ -942,6 +942,62 @@ describe('full-season local LIVE chat service', () => {
 })
 
 describe('full-season local context and exact memory', () => {
+  it('teaches Classic terms without treating a private slate or an older guess as a revealed plan', () => {
+    const request = command(
+      'guarded-loh',
+      { nomineeIds: ['mimi', 'ivy'] },
+      'No i mean some nomination targets'
+    )
+    const c = request.context
+    c.cast.push({ id: 'ivy', name: 'Ivy', status: 'nominated', isHuman: false })
+    c.activeIds.push('ivy')
+    c.cast.find((player) => player.id === 'mimi')!.status = 'nominated'
+    c.actor.ownNominationPlan = {
+      revision: 1,
+      status: 'planned',
+      strategy: 'direct',
+      nomineeIds: ['mimi', 'ivy'],
+      targetId: 'mimi',
+      replacementId: 'finn',
+      pawnIds: ['ivy'],
+    }
+    c.actor.listenerDisclosure = { outcome: 'vague', targetId: 'ivy', askCount: 1 }
+    const earlierAsk = 'Gimme some names and i can help you make it happen'
+    const earlierReply =
+      'If you want to coordinate, propose a group alliance and include Mimi and Ivy.'
+    c.actor.canonicalConversation = [
+      {
+        requestId: 'draft-guess',
+        day: 1,
+        phase: 'social_1',
+        userText: earlierAsk,
+        reply: earlierReply,
+        speakerId: 'lia',
+        status: 'completed',
+      },
+    ]
+    const earlier = exchange('draft-guess', 1, earlierAsk, earlierReply)
+    const data = JSON.parse(buildLiveSeasonChatInput(request, earlier).input)
+    expect(data.gameRules.join(' ')).toContain('Leader of the Hub (LOH)')
+    expect(data.gameRules.join(' ')).toContain('Power of Safety (POS)')
+    expect(data.gameRules.join(' ')).toContain('Social 1 is before the opening nominations')
+    expect(data.gameRules.join(' ')).toContain('Neither is required to share intel or campaign')
+    expect(data.ownNominationPlan).toBeUndefined()
+    expect(data.listenerDisclosure).toEqual({ outcome: 'vague', targetId: null, askCount: 1 })
+    expect(data.publicState.nomineeIds).toEqual([])
+    expect(data.publicState.cast.find((player: { id: string }) => player.id === 'ivy').status).toBe(
+      'active'
+    )
+    expect(data.canonicalConversation).toEqual([])
+    expect(data.recentConversation.map((message: LiveSeasonMessage) => message.role)).toEqual([
+      'user',
+    ])
+
+    c.phase = 'nomination_results'
+    const reveal = JSON.parse(buildLiveSeasonChatInput(request, []).input)
+    expect(reveal.publicState.nomineeIds).toEqual(['mimi', 'ivy'])
+  })
+
   it('validates actual ceremony projections and preserves authored identity for combined twins', () => {
     const request = command('combined-twins', {
       coLohIds: ['lia', 'nova'],
@@ -1082,37 +1138,51 @@ describe('full-season local context and exact memory', () => {
 })
 
 describe('unified LIVE conversation contract', () => {
-  it('delivers a typed intent once without also applying generic relationship effects', async () => {
-    const app = await connected(
-      vi.fn<typeof fetch>(async () =>
-        providerResponse(
-          JSON.stringify({
-            reply: 'Let’s see whether we can agree to that pact.',
-            effect: { warmth: 2, trust: 2, respect: 2, suspicion: -2 },
-            intent: {
-              kind: 'social',
-              actionId: 'proposeAlliance',
-              subjectId: null,
-              participantIds: null,
-              interactionId: null,
-              choiceId: null,
-              allianceId: null,
-              name: null,
-              untilDay: null,
-            },
-          })
+  it.each([
+    {
+      text: 'Let us make a pact.',
+      intent: { kind: 'social', actionId: 'proposeAlliance', participantIds: null },
+    },
+    {
+      text: 'well yeah thats whatg i suggested a pact between you and I',
+      intent: {
+        kind: 'alliance',
+        actionId: 'pact',
+        subjectId: 'human',
+        participantIds: ['human', 'lia'],
+        name: 'Lia and User',
+      },
+    },
+  ])(
+    'delivers a typed $intent.actionId once with no extra fields or relationship effects',
+    async ({ text, intent }) => {
+      const app = await connected(
+        vi.fn<typeof fetch>(async () =>
+          providerResponse(
+            JSON.stringify({
+              reply: 'Let’s see whether we can agree to that pact.',
+              effect: { warmth: 2, trust: 2, respect: 2, suspicion: -2 },
+              intent: {
+                subjectId: null,
+                interactionId: null,
+                choiceId: null,
+                allianceId: null,
+                name: null,
+                untilDay: null,
+                ...intent,
+              },
+            })
+          )
         )
       )
-    )
-    const request = command('typed-pact', {}, 'Let us make a pact.')
-    const first = await app.chat(request)
-    expect(first.receipt).toMatchObject({
-      intent: { kind: 'alliance', actionId: 'pact' },
-      effect: ZERO,
-    })
-    expect((await app.chat(request)).receipt).toEqual(first.receipt)
-    expect(app.fetchImpl).toHaveBeenCalledTimes(1)
-  })
+      const request = command('typed-pact', {}, text)
+      const first = await app.chat(request)
+      expect(first.receipt?.intent).toEqual({ kind: 'alliance', actionId: 'pact' })
+      expect(first.receipt?.effect).toEqual(ZERO)
+      expect((await app.chat(request)).receipt).toEqual(first.receipt)
+      expect(app.fetchImpl).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it('reads private pact proposals in context and keeps group founding and discussion distinct', () => {
     const model = parseLiveSeasonReply(
@@ -1146,6 +1216,83 @@ describe('unified LIVE conversation contract', () => {
         group
       ).intent
     ).toEqual(group.intent)
+  })
+
+  it('uses the LOH’s saved disclosure when a follow-up names nominees in the model payload', () => {
+    const request = command('names', {}, 'Give me some names and i can helpo you with them')
+    const draft = parseLiveSeasonReply(
+      JSON.stringify({
+        reply: 'I am looking closely at Mimi and Ivy as potential nominees.',
+        effect: ZERO,
+        intent: {
+          kind: 'social',
+          actionId: 'ask_loh_target',
+          subjectId: 'mimi',
+          participantIds: ['human', 'mimi', 'ivy'],
+          allianceId: 'null',
+          interactionId: 'null',
+          choiceId: 'null',
+          leaveAllianceId: 'null',
+          name: 'null',
+        },
+      })
+    )!
+    const safeReply = prepareLiveSeasonReply(request, draft)
+    expect(safeReply.intent).toEqual({ kind: 'social', actionId: 'ask_loh_target' })
+    expect(safeReply.text).not.toMatch(/Mimi|Ivy/)
+
+    request.context.actor.ownNominationPlan = {
+      status: 'planned',
+      strategy: 'direct',
+      revision: 1,
+      nomineeIds: ['mimi', 'nova'],
+      targetId: 'mimi',
+      replacementId: 'rae',
+      pawnIds: ['nova'],
+    }
+    request.context.actor.listenerDisclosure = { outcome: 'vague', targetId: null, askCount: 1 }
+    const reassurance = { text: 'You are safe for now.', effect: ZERO }
+    const riskQuestion = { ...request, text: 'Am in danger?' }
+    const answer = prepareLiveSeasonReply(riskQuestion, reassurance)
+    expect(answer.intent).toEqual({ kind: 'social', actionId: 'ask_loh_target' })
+    expect(answer.text).not.toContain('safe')
+    expect(
+      prepareLiveSeasonReply(
+        { ...riskQuestion, context: { ...riskQuestion.context, lohId: 'ali' } },
+        reassurance
+      ).intent
+    ).toBeUndefined()
+
+    const history = exchange(
+      'opening',
+      1,
+      'Hey, what are your noms plan?',
+      'I am keeping those names to myself.'
+    )
+    for (const [text, draftText] of [
+      [
+        'Gimme some names and i can help you make it happen',
+        'Propose a group alliance and include Mimi and Ivy.',
+      ],
+      [
+        'No i mean some nomination targets',
+        'I already told you, Mimi and Ivy are the names on my radar.',
+      ],
+    ]) {
+      const result = prepareLiveSeasonReply(
+        { ...request, text },
+        { text: draftText, effect: ZERO },
+        history
+      )
+      expect(result.intent).toEqual({ kind: 'social', actionId: 'ask_loh_target' })
+      expect(result.text).not.toMatch(/Mimi|Ivy|group alliance/i)
+    }
+    const unrelated = prepareLiveSeasonReply(
+      { ...request, text: 'Gimme some names for a group alliance' },
+      { text: 'Which players are you thinking of?', effect: ZERO },
+      history
+    )
+    expect(unrelated.intent).toBeUndefined()
   })
 
   it('allows dialogue at ordinary Social phases but respects explicit module and terminal gates', async () => {
@@ -1297,6 +1444,7 @@ describe('unified LIVE conversation contract', () => {
     const response = { text: 'I am still considering my options.', effect: ZERO }
     for (const text of [
       'What are your nomination plans?',
+      'Hey, what are your noms plan?',
       'Who is your target?',
       'Кого ще номинираш?',
       'Какви са твоите номинации?',
@@ -1399,6 +1547,19 @@ describe('unified LIVE conversation contract', () => {
     })
     expect(data.canonicalConversation[0].status).toBe('declined')
     expect(JSON.stringify(data)).not.toContain('We are allies forever.')
+
+    request.kind = 'initiative'
+    request.text = ''
+    const opener = JSON.parse(
+      buildLiveSeasonChatInput(request, [
+        ...exchange('pact', 1, 'Make a pact.', 'We are allies forever.'),
+        ...exchange('talk', 1, 'I could use a friend.', 'I am here if you need to talk.'),
+      ]).input
+    )
+    expect(opener.canonicalConversation).toEqual([])
+    expect(opener.recentConversation).toHaveLength(2)
+    expect(opener.recentConversation[1].text).toBe('I am here if you need to talk.')
+    expect(JSON.stringify(opener)).not.toContain('We are allies forever.')
   })
 
   it('pins the human relationship and active promise before trimming old dialogue', () => {

@@ -15,6 +15,41 @@ export interface LiveConversationIntent {
   untilDay?: number
 }
 
+/** Use the private channel to address its housemate, independently of names echoed by the model. */
+export function normalizeLivePrivateIntent(
+  intent: LiveConversationIntent,
+  humanId: string,
+  targetId: string | undefined,
+  message: string
+): LiveConversationIntent {
+  if (!targetId || intent.untilDay !== undefined) return intent
+  if (
+    intent.kind === 'social' &&
+    (intent.actionId === 'ask_loh_target' || intent.actionId === 'ask_safety_plan')
+  )
+    return { kind: 'social', actionId: intent.actionId }
+
+  if (intent.leaveAllianceId || intent.interactionId || intent.choiceId) return intent
+  const pair = new Set([humanId, targetId])
+  const roster = new Set(intent.participantIds)
+  if ([...roster].some((id) => !pair.has(id)) || (intent.subjectId && !pair.has(intent.subjectId)))
+    return intent
+  const personalPact =
+    intent.kind === 'alliance' && intent.actionId === 'pact' && !intent.allianceId
+  const legacyFounding =
+    intent.kind === 'alliance' &&
+    intent.actionId === 'found' &&
+    roster.size === 2 &&
+    !/\b(?:group alliance|group pact|trio|third member|more members)\b/iu.test(message)
+  const legacyProposal =
+    intent.kind === 'social' &&
+    intent.actionId === 'proposeAlliance' &&
+    (roster.size === 0 || roster.size === 2)
+  if (personalPact || legacyFounding || legacyProposal)
+    return { kind: 'alliance', actionId: 'pact' }
+  return intent
+}
+
 export interface LiveConversationEntry {
   id: string
   requestId: string
@@ -45,6 +80,32 @@ export function isLiveConversationSystemReply(entry: LiveConversationEntry): boo
     entry.intent?.kind === 'alliance' ||
     entry.intent?.kind === 'vote_commitment'
   )
+}
+
+/** Translate known LOH receipt copy for dialogue, including turns saved by older builds. */
+export function liveConversationReply(entry: LiveConversationEntry): string {
+  if (
+    entry.intent?.kind !== 'social' ||
+    entry.intent.actionId !== 'ask_loh_target' ||
+    isLiveConversationSystemReply(entry)
+  )
+    return entry.reply
+  const reply = entry.reply.trim()
+  if (reply.endsWith(' kept the opening nomination plan vague.'))
+    return 'I am keeping my opening nominations to myself for now.'
+  if (reply.endsWith(' kept the replacement plan vague.'))
+    return 'I am keeping my replacement plan to myself for now.'
+  if (reply.endsWith(' shut the conversation down after being asked repeatedly.'))
+    return 'I have told you what I am willing to share. I am done talking about it.'
+  if (reply.endsWith(' said they had already answered and became annoyed by the pressure.'))
+    return 'I already gave you my answer. Please stop pressing me.'
+  if (
+    reply.endsWith(' kept their plan deliberately vague.') ||
+    reply.endsWith(' stayed guarded and left you without a clear answer.') ||
+    reply.endsWith(' stayed deliberately vague, leaving you to read the room yourself.')
+  )
+    return 'I would rather keep those names to myself for now.'
+  return entry.reply
 }
 
 export interface LiveConversationChoice {

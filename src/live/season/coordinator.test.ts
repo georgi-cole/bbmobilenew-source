@@ -32,44 +32,56 @@ function makeReceipt(
 }
 
 describe('canonical LIVE reply coordination', () => {
-  it('lets Lia decide a private pact and records the actual commitment exactly once', () => {
-    const fixture = createConversationFixture()
-    const { state, dispatch } = fixture
-    const domain = structuredClone(state().social.reality)
-    Object.assign(domain.relationships.lia.human, { trust: 95, reliability: 95 })
-    dispatch(replaceRealityDomain(domain))
-    const receipt = makeReceipt(fixture, {
-      targetId: 'lia',
-      text: 'I would love to make it official.',
-      intent: {
-        kind: 'alliance',
-        actionId: 'found',
-        subjectId: 'human',
-        participantIds: ['lia', 'human'],
-        allianceId: 'lia_user_pact',
-        name: 'Anchor Pact',
-      },
-    })
-    const text = 'should we make it official pact?'
-    const entry = applyLiveConversationReceipt(dispatch, state, receipt, text)
-    const reality = state().social.reality
-    const request = Object.values(reality.allianceManagement.requests)[0]
-    expect(entry).toMatchObject({
-      status: 'completed',
-      replySpeaker: 'housemate',
-      reply: request.responsesByActorId?.lia.reason,
-      intent: { kind: 'alliance', actionId: 'pact' },
-    })
-    expect(request).toMatchObject({ kind: 'PACT', status: 'ACCEPTED', consents: { lia: true } })
-    expect(getCurrentPact(reality, 'human', 'lia')?.id).toBe(request.resultAllianceId)
-    expect(reality.relationships.lia.human.loyalty).toBeGreaterThan(
-      domain.relationships.lia.human.loyalty
-    )
-    expect(conversationTimeline([], [entry!], 'lia').at(-1)?.role).toBe('assistant')
-    expect(applyLiveConversationReceipt(dispatch, state, receipt, text)).toEqual(entry)
-    expect(state().social.energyBank.human).toBe(18)
-    expect(Object.values(state().social.reality.alliances)).toHaveLength(1)
-  })
+  it.each([
+    {
+      text: 'should we make it official pact?',
+      actionId: 'found',
+      allianceId: 'lia_user_pact',
+      name: 'Anchor Pact',
+    },
+    {
+      text: 'well yeah thats whatg i suggested a pact between you and I',
+      actionId: 'pact',
+      name: 'Lia and User',
+    },
+  ])(
+    'lets Lia decide a private pact from $actionId and records it exactly once',
+    ({ text, ...meta }) => {
+      const fixture = createConversationFixture()
+      const { state, dispatch } = fixture
+      const domain = structuredClone(state().social.reality)
+      Object.assign(domain.relationships.lia.human, { trust: 95, reliability: 95 })
+      dispatch(replaceRealityDomain(domain))
+      const receipt = makeReceipt(fixture, {
+        targetId: 'lia',
+        text: 'I would love to make it official.',
+        intent: {
+          kind: 'alliance',
+          ...meta,
+          subjectId: 'human',
+          participantIds: ['lia', 'human'],
+        },
+      })
+      const entry = applyLiveConversationReceipt(dispatch, state, receipt, text)
+      const reality = state().social.reality
+      const request = Object.values(reality.allianceManagement.requests)[0]
+      expect(entry).toMatchObject({
+        status: 'completed',
+        replySpeaker: 'housemate',
+        reply: request.responsesByActorId?.lia.reason,
+      })
+      expect(entry?.intent).toEqual({ kind: 'alliance', actionId: 'pact' })
+      expect(request).toMatchObject({ kind: 'PACT', status: 'ACCEPTED', consents: { lia: true } })
+      expect(getCurrentPact(reality, 'human', 'lia')?.id).toBe(request.resultAllianceId)
+      expect(reality.relationships.lia.human.loyalty).toBeGreaterThan(
+        domain.relationships.lia.human.loyalty
+      )
+      expect(conversationTimeline([], [entry!], 'lia').at(-1)?.role).toBe('assistant')
+      expect(applyLiveConversationReceipt(dispatch, state, receipt, text)).toEqual(entry)
+      expect(state().social.energyBank.human).toBe(18)
+      expect(Object.values(state().social.reality.alliances)).toHaveLength(1)
+    }
+  )
 
   it('shows Lia’s actual refusal even if the provider drafted an acceptance', () => {
     const fixture = createConversationFixture()
@@ -242,6 +254,58 @@ describe('canonical LIVE reply coordination', () => {
     )
     expect(timeline.at(-1)?.text).toBe(result?.reply)
     expect(timeline.some((line) => line.text.includes('Kai and Blue'))).toBe(false)
+  })
+
+  it('keeps follow-up requests for names in the LOH conversation and preserves a saved guarded answer', () => {
+    const fixture = createConversationFixture()
+    const { dispatch, state, command } = fixture
+    const first = dispatch(
+      executeLiveConversationCommand(command({ kind: 'social', actionId: 'ask_loh_target' }))
+    )
+    const game = state().game
+    const savedAnswer = { ...first, reply: 'Dex kept the opening nomination plan vague.' }
+    dispatch(
+      hydrateGame({
+        ...game,
+        lohSocialPlan: {
+          ...game.lohSocialPlan!,
+          disclosureOutcomeByPlayerId: { human: 'vague' },
+          disclosedTargetByPlayerId: {},
+        },
+        liveSeason: { ...game.liveSeason!, conversationEntries: [savedAnswer] },
+      })
+    )
+    const spoken = 'I am keeping my opening nominations to myself for now.'
+    expect(conversationTimeline([], [savedAnswer], 'dex').at(-1)).toMatchObject({
+      role: 'assistant',
+      text: spoken,
+    })
+    expect(buildLiveSeasonContext(state(), 'dex')?.actor.canonicalConversation?.[0].reply).toBe(
+      spoken
+    )
+
+    const energy = state().social.energyBank.human
+    const result = applyLiveConversationReceipt(
+      dispatch,
+      state,
+      makeReceipt(fixture, {
+        targetId: 'dex',
+        intent: {
+          kind: 'social',
+          actionId: 'ask_loh_target',
+          subjectId: 'lia',
+          participantIds: ['human', 'lia', 'blue'],
+          allianceId: 'null',
+          interactionId: 'null',
+        },
+        text: 'I am looking closely at Lia and Blue as potential nominees.',
+      }),
+      'Give me some names and i can helpo you with them'
+    )
+    expect(result?.reply).toBe(spoken)
+    expect(result?.intent).toEqual({ kind: 'social', actionId: 'ask_loh_target' })
+    expect(state().social.energyBank.human).toBe(energy)
+    expect(state().game.lohSocialPlan?.askCountsByPlayerId.human).toBe(1)
   })
 
   it('rejects a reply after relationship state changes even when day and phase are unchanged', () => {
