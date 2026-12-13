@@ -1,4 +1,8 @@
-import { buildLivePreviewChatInput } from './previewChatContext'
+import {
+  buildLivePreviewChatInput,
+  LivePreviewChatContextLimitError,
+  type LivePreviewChatMessage,
+} from './previewChatContext'
 import {
   isPreviewChatProvider,
   LIVE_PREVIEW_CHAT_PROVIDERS,
@@ -35,11 +39,9 @@ interface ChatCommand {
   targetId: string
   text: string
 }
-interface ChatMessage {
+interface ChatMessage extends LivePreviewChatMessage {
   id: string
-  role: 'user' | 'assistant'
   targetId: string
-  text: string
 }
 interface ChatOutcome {
   delivered: boolean
@@ -49,6 +51,7 @@ interface ChatOutcome {
 interface ChatRecord {
   fingerprint: string
   command: ChatCommand
+  at: NonNullable<LivePreviewChatMessage['at']>
   committedMicroEur: number
   accounting: 'reserved' | 'uncertain' | 'settled'
   pending?: Promise<ChatOutcome>
@@ -231,7 +234,9 @@ export function createLivePreviewChat(
       verified: owner.verified,
       provider: owner.provider,
       model: LIVE_PREVIEW_CHAT_PROVIDERS[owner.provider].model,
-      messages: (owner.messages.get(context.seasonId) ?? []).map((entry) => ({ ...entry })),
+      messages: (owner.messages.get(context.seasonId) ?? []).map(
+        ({ id, role, targetId, text }) => ({ id, role, targetId, text })
+      ),
       limit: {
         dailyReplies: LIVE_PREVIEW_CHAT_POLICY.dailyReplies,
         deliveredReplies: count,
@@ -373,12 +378,14 @@ export function createLivePreviewChat(
           role: 'user',
           targetId: record.command.targetId,
           text: record.command.text,
+          at: { ...record.at },
         },
         {
           id: `${record.command.requestId}:assistant`,
           role: 'assistant',
           targetId: record.command.targetId,
           text: reply,
+          at: { ...record.at },
         }
       )
       owner.messages.set(context.seasonId, history)
@@ -442,12 +449,13 @@ export function createLivePreviewChat(
       if (!season || !('gameplay' in season)) return reject(context, 'unsupported_snapshot', 503)
       const history = (owner.messages.get(context.seasonId) ?? [])
         .filter((entry) => entry.targetId === command.targetId)
-        .slice(-12)
-        .map(({ role, text }) => ({ role, text }))
+        .map(({ role, text, at }) => ({ role, text, at }))
       let prompt: { instructions: string; input: string }
       try {
         prompt = buildLivePreviewChatInput(season, command.targetId, history, command.text)
-      } catch {
+      } catch (error) {
+        if (error instanceof LivePreviewChatContextLimitError)
+          return reject(context, 'context_limit', 422)
         return reject(context, 'unsupported_snapshot', 503)
       }
       if (
@@ -469,6 +477,11 @@ export function createLivePreviewChat(
       const record: ChatRecord = {
         fingerprint,
         command,
+        at: {
+          day: season.authority.context.day,
+          phase: season.authority.context.phase,
+          revision: season.authority.revision,
+        },
         committedMicroEur: LIVE_PREVIEW_CHAT_POLICY.reservationMicroEur,
         accounting: 'reserved',
       }

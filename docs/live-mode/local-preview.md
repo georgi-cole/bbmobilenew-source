@@ -86,10 +86,28 @@ automatic recharges. Official guidance:
 Select Lia, Rae, Finn or another active NPC and write freely in Bulgarian or
 English. Try asking about their background, challenging their stated strategy,
 and following up on something they just told you. The server supplies the
-selected NPC's authored biography, existing personality, own view of the human,
-public game state and permitted memories/beliefs. Other NPCs' private plans,
-ballots and conversations are not part of that prompt. Only that pair's recent
-conversation is retained, with a bounded prompt that drops older dialogue first.
+selected NPC's authored biography and sex/pronouns, existing personality, own view
+of the human, public game state and permitted memories/beliefs. The separately
+rostered Lia and Ali are explicitly identified as twin sisters in this fixture;
+this does not enable the hidden Twin Shock gameplay twist or grant nomination
+immunity. Phase-specific rules distinguish a Safety win from an applied save,
+replacement nominations from eviction targets, and a risky pawn from a guaranteed
+safe contestant. Other NPCs' private plans, ballots and conversations are not
+part of that prompt.
+
+Only that pair's recent conversation is retained. Each new turn has server-owned
+day/phase/revision metadata so earlier expectations do not override the current
+state. The bounded prompt removes ancillary beliefs and event metadata before
+older dialogue, preserves the newest complete exchange and reports any omitted
+messages without inventing a summary. Visible memories include the event's actor
+and targets. No extra summarization or repair model call is made.
+
+The first user playtest confirmed a real Gemini conversation, but its third
+reply misread an eviction-target/pawn proposal, missed Lia's family relationship
+and misgendered Ali. The preceding four messages were all present; this failure
+was not caused by history truncation. These context fixes require a new live
+quality test. Passing prompt/transport tests alone does not establish that the
+model now reacts convincingly. See [the review scenarios](chat-quality.md).
 
 This first conversation test is **read-only for game rules**. It tests character,
 continuity and response quality. A conversational promise does not create a

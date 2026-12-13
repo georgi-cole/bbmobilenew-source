@@ -245,6 +245,111 @@ describe('local real-provider chat adapter without network calls', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(6)
   })
 
+  it.each(['openai', 'gemini'] as const)(
+    'keeps server-stamped history across phase changes without leaking it into the %s client DTO',
+    async (provider) => {
+      const state = fixture()
+      const context = state.season()
+      const fetchImpl = vi.fn<typeof fetch>(async () =>
+        provider === 'gemini' ? geminiResponse() : providerResponse()
+      )
+      const chat = createLivePreviewChat({
+        provider,
+        apiKey: provider === 'gemini' ? GEMINI_KEY : KEY,
+        fetchImpl,
+      })
+      const opening = command(context, 'before-nominations', 'lia', 'Кого обмисляш за номинация?')
+      expect(await (await chat.send(opening, context)).json()).toMatchObject({ status: 'applied' })
+
+      const access = { authenticatedAccountId: context.ownerAccountId, enabledForAccount: true }
+      expect(
+        state.service.closeWindow(context.seasonId, access, {
+          requestId: 'close-opening',
+          expectedRevision: 0,
+        }).status
+      ).toBe('applied')
+      expect(
+        state.service.advance(context.seasonId, access, {
+          requestId: 'enter-nominations',
+          expectedRevision: 1,
+        }).status
+      ).toBe('applied')
+      expect(
+        state.service.advance(context.seasonId, access, {
+          requestId: 'reveal-nominations',
+          expectedRevision: 2,
+        }).status
+      ).toBe('applied')
+      expect(
+        state.service.beginSafety(context.seasonId, access, {
+          requestId: 'open-post-nominations',
+          expectedRevision: 3,
+        }).status
+      ).toBe('applied')
+
+      const followup = command(context, 'after-nominations', 'lia', 'Номинациите вече са ясни.')
+      expect(await (await chat.send(followup, context)).json()).toMatchObject({ status: 'applied' })
+      const requestContext = (index: number) => {
+        const body = JSON.parse(String(fetchImpl.mock.calls[index][1]!.body))
+        return JSON.parse(provider === 'gemini' ? body.contents[0].parts[0].text : body.input)
+      }
+      expect(requestContext(1)).toMatchObject({
+        publicState: { phase: 'nomination_results' },
+        historyCoverage: { availableMessages: 2, omittedMessages: 0 },
+        conversation: [
+          { role: 'user', text: opening.text, at: { day: 1, phase: 'social_1', revision: 0 } },
+          { role: 'assistant', at: { day: 1, phase: 'social_1', revision: 0 } },
+        ],
+      })
+      expect(
+        await (
+          await chat.send(command(context, 'remember-proposal', 'lia', 'Помниш ли?'), context)
+        ).json()
+      ).toMatchObject({ status: 'applied' })
+      expect(requestContext(2).conversation.slice(-2)).toMatchObject([
+        {
+          role: 'user',
+          text: followup.text,
+          at: { day: 1, phase: 'nomination_results', revision: 4 },
+        },
+        { role: 'assistant', at: { day: 1, phase: 'nomination_results', revision: 4 } },
+      ])
+      expect(await (await chat.send(followup, context)).json()).toMatchObject({
+        status: 'replayed',
+      })
+      expect(fetchImpl).toHaveBeenCalledTimes(3)
+      const status = chat.status!(context)
+      const messages = status.messages as Array<Record<string, unknown>>
+      expect(messages).toHaveLength(6)
+      for (const message of messages) {
+        expect(Object.keys(message).sort()).toEqual(['id', 'role', 'targetId', 'text'])
+      }
+    }
+  )
+
+  it('refuses an oversized escaped transcript before reserving or sending another request', async () => {
+    const state = fixture()
+    const context = state.season()
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      providerResponse('\\'.repeat(1_200), { input_tokens: 10, output_tokens: 10 })
+    )
+    const chat = createLivePreviewChat({ apiKey: KEY, fetchImpl })
+    expect(
+      await (
+        await chat.send(command(context, 'escaped-first', 'lia', '\\'.repeat(800)), context)
+      ).json()
+    ).toMatchObject({ status: 'applied' })
+    const before = state.store.readForOwner(context.seasonId, context.ownerAccountId)!
+    expect(
+      await (
+        await chat.send(command(context, 'escaped-second', 'lia', '\\'.repeat(800)), context)
+      ).json()
+    ).toMatchObject({ reason: 'context_limit' })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(state.store.readForOwner(context.seasonId, context.ownerAccountId)).toEqual(before)
+    expect(chat.status!(context)).toMatchObject({ limit: { deliveredReplies: 1 } })
+  })
+
   it('holds missing usage, never redispatches that ID, and retains the owner ceiling after a new season', async () => {
     const state = fixture()
     const context = state.season()

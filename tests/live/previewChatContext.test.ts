@@ -7,8 +7,11 @@ import {
 import {
   createLiveNominationSeason,
   createLiveStoredSeason,
+  LIVE_SAFETY_SEASON_SCHEMA,
+  type LiveSafetySeason,
   type LiveStoredSeason,
 } from '../../server/live/seasonService'
+import { createLiveSafetySocialWindow } from '../../server/live/socialWindow'
 import { MYSTERY_WILDCARD_BIOS } from '../../src/components/HousematesBioCinematic/housematesBioData'
 import HOUSEGUESTS from '../../src/data/houseguests'
 import { createLiveAuthorityFixture } from '../../src/live/fixtures'
@@ -19,17 +22,49 @@ import type {
   RealitySocialEvent,
 } from '../../src/social/reality/types'
 import { getSocialPersonality } from '../../src/social/socialPersonalityBank'
+import { createSafetyFixture, playSafetyCompetition } from './safetyFixture'
 
 interface PromptContext {
   character: Record<string, unknown>
   publicState: Record<string, unknown>
+  knownRelationships: Array<Record<string, unknown>>
+  gameRules: {
+    rules: string[]
+    phaseMeaning: string
+    blockIsFinal: boolean
+    safety: {
+      winnerId: string | null
+      savedIds: string[]
+      selfSaveAtCeremonyId: string | null
+      replacementPending: boolean
+      replacementCandidatesIfNeeded: string[]
+    }
+    yourVoteRole: string
+  }
   yourRelationshipToHuman: Record<string, unknown> | null
   yourBeliefs: Array<Record<string, unknown>>
   visibleEvents: Array<Record<string, unknown>>
   yourMemories: Array<Record<string, unknown>>
   yourRecordedCommitments: Array<Record<string, unknown>>
   conversation: LivePreviewChatMessage[]
+  historyCoverage: { availableMessages: number; omittedMessages: number }
   latestMessage: string
+}
+
+function safetyFixture(): LiveSafetySeason {
+  const initial = fixture()
+  const safety = playSafetyCompetition(createSafetyFixture({ seed: 2 }))
+  return {
+    ...initial,
+    schema: LIVE_SAFETY_SEASON_SCHEMA,
+    authority: safety.authority,
+    gameplay: safety.gameplay,
+    socialWindow: createLiveSafetySocialWindow(
+      safety.authority,
+      safety.gameplay.players.filter((player) => !player.isUser).map((player) => player.id)
+    ),
+    closedWindows: {},
+  }
 }
 
 function fixture() {
@@ -194,6 +229,102 @@ describe('actor-scoped LIVE preview chat context', () => {
       expect(input).not.toContain(`"${field}"`)
   })
 
+  it('grounds the reported twin-as-pawn proposal in the current Safety result and keeps both preceding exchanges', () => {
+    const season = safetyFixture()
+    const history: LivePreviewChatMessage[] = [
+      {
+        role: 'user',
+        text: 'Здравей, как си днес, какво мислиш за номинациите?',
+        at: { day: 1, phase: 'social_1', revision: 0 },
+      },
+      {
+        role: 'assistant',
+        text: 'Здравей. Малко съм напрегната, честно казано, но се държа. Относно номинациите, не искам да прибързваме, преди да разберем кой наистина играе в екип и кой само наблюдава отстрани. Какво усещаш ти за останалите?',
+        at: { day: 1, phase: 'social_1', revision: 0 },
+      },
+      {
+        role: 'user',
+        text: 'Рей и Фин ми се струват добри кандидати, но всичко ще зависи от safety силата.',
+        at: { day: 1, phase: 'nomination_results', revision: 3 },
+      },
+      {
+        role: 'assistant',
+        text: 'Рей и Фин са твърде предвидими, а това често крие някаква уловка. Не бързай да им се доверяваш напълно, преди да видим как ще се справят под напрежение. Ако спечелим защитата, ще имаме повече свобода да ги тестваме.',
+        at: { day: 1, phase: 'nomination_results', revision: 3 },
+      },
+    ]
+    const text =
+      'Рей ще се спаси сега. Какво мислиш да сложим Али като пешка/фасада и да стреляме по Нова?'
+    const before = structuredClone(season)
+
+    const { context, input, instructions } = prompt(season, 'lia', history, text)
+
+    expect(context.character).toMatchObject({ id: 'lia', sex: 'Female', pronouns: 'she/her' })
+    expect(context.publicState.activeCast).toContainEqual({
+      id: 'ali',
+      name: 'Ali',
+      sex: 'Female',
+      pronouns: 'she/her',
+    })
+    expect(context.knownRelationships).toContainEqual({
+      kind: 'identical twin sisters',
+      participantIds: ['lia', 'ali'],
+      includesYou: true,
+      visibility: 'PUBLIC_IN_CAST',
+    })
+    expect(context.publicState).toMatchObject({
+      phase: 'pos_results',
+      leaderId: 'lia',
+      nomineeIds: ['nova', 'rae'],
+      safetyWinnerId: 'rae',
+    })
+    expect(context.gameRules.blockIsFinal).toBe(false)
+    expect(context.gameRules.safety).toMatchObject({
+      winnerId: 'rae',
+      savedIds: [],
+      selfSaveAtCeremonyId: 'rae',
+      replacementPending: false,
+    })
+    expect(context.gameRules.safety.replacementCandidatesIfNeeded).toContain('ali')
+    for (const ineligible of ['lia', 'rae', 'nova'])
+      expect(context.gameRules.safety.replacementCandidatesIfNeeded).not.toContain(ineligible)
+    expect(context.gameRules.rules.join(' ')).toContain(
+      'An already-nominated player can still be the eviction target'
+    )
+    expect(context.gameRules.yourVoteRole).toContain('tie-breaker only')
+    expect(context.conversation).toEqual(history)
+    expect(context.historyCoverage).toEqual({ availableMessages: 4, omittedMessages: 0 })
+    expect(context.latestMessage).toBe(text)
+    expect(instructions).toContain('current state supersedes earlier expectations')
+    expect(instructions).toContain('If a previous answer was wrong, correct it briefly')
+    expect(Buffer.byteLength(instructions + input, 'utf8')).toBeLessThanOrEqual(15_000)
+    expect(Buffer.byteLength(JSON.stringify({ instructions, input }), 'utf8')).toBeLessThanOrEqual(
+      16_000
+    )
+    expect(season).toEqual(before)
+  })
+
+  it('preserves server-recorded phase timestamps without converting proposals into game actions', () => {
+    const season = safetyFixture()
+    const history: LivePreviewChatMessage[] = [
+      { role: 'user', text: 'Сложи Али за пешка.' },
+      {
+        role: 'assistant',
+        text: 'Ще обмисля това след защитата.',
+        at: { day: 1, phase: 'nomination_results', revision: 3 },
+      },
+    ]
+
+    const { context } = prompt(season, 'lia', history, 'Какво мислиш за предложението ми сега?')
+
+    expect(context.conversation).toEqual(history)
+    expect(context.conversation[0]).not.toHaveProperty('at')
+    expect(context.publicState.phase).toBe('pos_results')
+    expect(context.publicState.nomineeIds).not.toContain('ali')
+    expect(context.gameRules.safety.savedIds).toEqual([])
+    expect(context.yourRecordedCommitments).toEqual([])
+  })
+
   it('includes only the selected actor’s active or doubted beliefs, including uncertain beliefs', () => {
     const season = fixture()
     season.authority.domain.beliefsByOwner = {
@@ -288,6 +419,8 @@ describe('actor-scoped LIVE preview chat context', () => {
       {
         day: 1,
         kind: 'REMEMBERED_DIRECT_EVENT',
+        actorId: 'human',
+        targetIds: ['lia'],
         source: 'DIRECT',
         confidence: 0.8,
         emotionalValence: 0.4,
@@ -402,6 +535,7 @@ describe('actor-scoped LIVE preview chat context', () => {
     const { context, input, instructions } = prompt(season, 'lia', history, text)
 
     expect(context.conversation).toEqual(history.slice(-12))
+    expect(context.historyCoverage).toEqual({ availableMessages: 18, omittedMessages: 6 })
     expect(context.latestMessage).toBe(text)
     expect(input).not.toContain('PRIVATE_CONVERSATION_TURN_0')
     expect(instructions).not.toContain(text)
@@ -445,5 +579,72 @@ describe('actor-scoped LIVE preview chat context', () => {
       }))
     )
     expect(result.context.publicState).toMatchObject({ day: 1, leaderId: 'lia' })
+    expect(result.context.historyCoverage).toEqual({
+      availableMessages: history.length,
+      omittedMessages: history.length - result.context.conversation.length,
+    })
+    expect(
+      Buffer.byteLength(
+        JSON.stringify({ instructions: result.instructions, input: result.input }),
+        'utf8'
+      )
+    ).toBeLessThanOrEqual(16_000)
+  })
+
+  it('discards ancillary beliefs before sacrificing the ongoing private conversation', () => {
+    const season = fixture()
+    season.authority.domain.beliefsByOwner.lia = Object.fromEntries(
+      Array.from({ length: 6 }, (_, index) => [
+        `belief-${index}`,
+        belief(`belief-${index}`, { value: '語'.repeat(240) }),
+      ])
+    )
+    const history: LivePreviewChatMessage[] = Array.from({ length: 4 }, (_, index) => ({
+      role: index % 2 === 0 ? 'user' : 'assistant',
+      text: `${index}:` + 'Ж'.repeat(500),
+      at: { day: 1, phase: 'social_1', revision: 0 },
+    }))
+
+    const { context } = prompt(season, 'lia', history, 'Какво предложих преди малко?')
+
+    expect(context.conversation).toEqual(history)
+    expect(context.historyCoverage).toEqual({ availableMessages: 4, omittedMessages: 0 })
+    expect(context.yourBeliefs.length).toBeLessThan(6)
+  })
+
+  it('accounts for JSON escaping while preserving the newest complete exchange and an accurate omission count', () => {
+    const history: LivePreviewChatMessage[] = Array.from({ length: 10 }, (_, index) => ({
+      role: index % 2 === 0 ? 'user' : 'assistant',
+      text: `${index}:` + '\\'.repeat(450),
+    }))
+    const text = 'Продължи от последното ми предложение, без да измисляш по-стари разговори.'
+
+    const { context, instructions, input } = prompt(fixture(), 'lia', history, text)
+
+    expect(context.conversation.length).toBeLessThan(history.length)
+    expect(context.conversation.length % 2).toBe(0)
+    expect(context.conversation.slice(-2)).toEqual(history.slice(-2))
+    expect(context.historyCoverage).toEqual({
+      availableMessages: history.length,
+      omittedMessages: history.length - context.conversation.length,
+    })
+    expect(context.latestMessage).toBe(text)
+    expect(Buffer.byteLength(instructions + input, 'utf8')).toBeLessThanOrEqual(15_000)
+    expect(Buffer.byteLength(JSON.stringify({ instructions, input }), 'utf8')).toBeLessThanOrEqual(
+      16_000
+    )
+  })
+
+  it('fails a request that cannot fit without erasing its newest exchange', () => {
+    const history: LivePreviewChatMessage[] = [
+      { role: 'user', text: '\\'.repeat(800) },
+      { role: 'assistant', text: '\\'.repeat(1_200) },
+    ]
+    const before = structuredClone(history)
+
+    expect(() => prompt(fixture(), 'lia', history, '\\'.repeat(800))).toThrow(
+      'LIVE chat context exceeds its bounded input'
+    )
+    expect(history).toEqual(before)
   })
 })

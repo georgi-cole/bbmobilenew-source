@@ -36,8 +36,12 @@ process budget and reply allowance, and quota failures do not switch to a paid
 provider. The Gemini estimate conservatively includes candidate and thinking
 tokens at paid text rates, even if the user's Google project is free.
 
-No real provider reply has been evaluated because usable API access is still
-awaiting account setup. Mock
+The user connected the existing Gemini key locally and tested three replies.
+The visible third reply failed the pawn/eviction-target distinction, Lia/Ali's
+family relationship and Ali's gender. A reproduction confirmed all four earlier
+messages were still in the prompt. Character identity/known family facts,
+phase-specific rules, timestamped conversation and history retention are now
+included for retesting. No post-fix live model-quality pass is claimed; mock
 transport tests do not establish response quality, latency or actual season cost.
 Chat reads the NPC's character and permitted context; game actions still require
 the explicit buttons. The SQLite-backed eight-player fixture starts at `social_1`
@@ -45,10 +49,11 @@ with a preselected LOH and stops at Day 2 `week_start` (or Day 1 wrap after a hu
 exit). This remains a separate development entry, not a production mobile LIVE
 selector or a full cinematic integration.
 
-The next product test is an actual free-text conversation after API activation.
-The workspace cannot expose its loopback listener to Cloud Browser, so the user
-runs the checked-out branch locally. Component integration and same-process HTTP
-checks cover the UI/bridge; no browser visual verification is claimed.
+The next product test repeats the [chat quality scenarios](chat-quality.md) on
+the updated local branch. The user runs the preview on Windows; BrowserPair has
+observed the real Social conversation there. Component integration and
+same-process HTTP checks cover the UI/bridge; that observation does not establish
+complete mobile or production visual parity.
 
 The existing shared Reality engine executes a real protection action with a
 commitment, resource debit/outcome effect and receipt in a plain backend process.
@@ -115,8 +120,9 @@ ballots, so ties cannot occur in this public route; shared tie decisions have
 separate seven-player regression coverage. V5 adds the first day-end settlement,
 Pulse archive and Day 2 `week_start`, retaining all earlier receipts and the same
 season budget. The next gameplay boundary is Day 2 LOH and its first social window.
-Bounded local provider wiring is prepared; actual API activation, paid measurement
-and model comparison remain a separate gate. Production season selection/chat UI follows
+Bounded local provider wiring is prepared and Gemini activation has been exercised;
+post-fix conversation quality, paid measurement and model comparison remain a
+separate gate. Production season selection/chat UI follows
 those gates; this Day 1 slice is not a complete purchased season.
 
 ## Backlog status
