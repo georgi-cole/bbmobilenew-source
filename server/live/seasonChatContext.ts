@@ -7,7 +7,15 @@ import {
 } from '../../src/live/season/protocol'
 import { getSocialPersonality } from '../../src/social/socialPersonalityBank'
 import { getLivePreviewChatProfile } from './previewChatCharacter'
-import type { LiveConversationIntent } from '../../src/live/season/conversationTypes'
+import {
+  LIVE_CONVERSATION_SYSTEM_SPEAKER,
+  type LiveConversationIntent,
+} from '../../src/live/season/conversationTypes'
+import {
+  hasLiveInvitationTerms,
+  isLiveAllianceInvitation,
+  mentionsLiveAllianceName,
+} from '../../src/live/season/allianceInvitation'
 import { LIVE_CONVERSATION_ALLIANCE_ACTIONS } from '../../src/live/season/allianceActions'
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
@@ -176,6 +184,12 @@ function validActorContinuity(actor: Record<string, unknown>): boolean {
           strings(alliance.memberIds, 24) &&
           (alliance.leaderId === undefined || isLiveSeasonId(alliance.leaderId)) &&
           (alliance.coLeaderId === undefined || isLiveSeasonId(alliance.coLeaderId))
+      )) &&
+    (actor.namedInvitationGroups === undefined ||
+      rows(
+        actor.namedInvitationGroups,
+        8,
+        (group) => fields(group, ['id', 'name']) && isLiveSeasonId(group.id) && text(group.name, 80)
       )) &&
     (actor.allianceOffers === undefined ||
       rows(
@@ -436,6 +450,7 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
         'listenerDisclosure',
         'incomingOffers',
         'sharedAlliances',
+        'namedInvitationGroups',
         'allianceOffers',
         'canonicalConversation',
         'tasks',
@@ -681,15 +696,16 @@ export function buildLiveSeasonChatInput(
     'For an explicit supported action or plan question, return one typed intent and zero effects. The game validates and performs it, then replaces your prospective reply with the actual outcome. Do not claim a pact, promise, alliance, task, vote or nomination has already happened.',
     'Social intents use kind social and an existing actionId: compliment, reassure, whisper, share_personal_story, build_quiet_bond, apologize, repair_bond, ask_loh_target, ask_safety_plan, ask_why_nominated, ask_nomination_advice, ask_player_opinion, pitch_target, suggest_replacement, ask_use_safety, ask_hold_safety, rally_votes_against, warn_about_danger, warn_about_player, protect, proposeAlliance, consult_alliance, ride_or_die, share_intel, trade_secrets, break_alliance. Use subjectId for the person discussed, never a made-up ID.',
     'A question about the current LOH nomination plan or targets must use social ask_loh_target; a question about the Safety holder’s intended use must use social ask_safety_plan. ownNominationPlan is your private real plan, not permission to leak it. listenerDisclosure is what this human was actually told; preserve deliberate decoys. Never improvise a different slate. Unrevealed private plans of other contestants are unknown.',
-    'To respond to an existing incoming offer use kind incoming with its exact interactionId and choiceId. Do not create a fresh duplicate deal. Group alliance intents use kind alliance: actionId found with name and participantIds; admit with allianceId and subjectId; accept/decline with the exact currentAllianceOffers interactionId; leave/rename with a sharedAlliances allianceId (and name for rename). Do not promise consent on behalf of absent players.',
+    'To respond to an existing incoming offer use kind incoming with its exact interactionId and choiceId. Do not create a fresh duplicate deal. Group alliance intents use kind alliance: actionId found with name and participantIds; admit with allianceId and subjectId (the current group for an invitation discussed there, or a namedInvitationGroups ID and the current housemate ID for a private invitation to them); accept/decline with the exact currentAllianceOffers interactionId; leave/rename with a sharedAlliances allianceId (and name for rename). For open-ended actions untilDay is null. Ask for clarification about explicit duration or conditional terms. Do not promise consent on behalf of absent players.',
     'Further alliance management uses the existing roles and consent rules: appoint, transfer, remove or suggest_remove need allianceId and subjectId; clear_coleader, dissolve, renew and keep_name need allianceId; suggest_rename needs allianceId and name; withdraw needs the exact owned request interactionId. Names must be 2–28 characters. Accept may include leaveAllianceId only when the human explicitly chooses the existing group to leave. Never choose their departure, officer or member on their behalf.',
     'A clear human commitment to vote against someone uses kind vote_commitment and subjectId; it records the human’s vow, never your vow. A request that YOU vote against a nominee uses social rally_votes_against with that subjectId, which the game can accept or refuse. Discussing a possible vote is not committing. Social protect means the HUMAN offers protection to you; do not reverse who owes whom. Asking you to speak to the current leader or Safety holder uses kind investigate with that contact’s subjectId; actionId check_report asks for an already scheduled report and may omit subjectId. Never say you will perform an unrecorded task. Uncertain requests require a short clarifying question with intent null.',
     'Vote commitments cover only today’s eviction, conditional only on the target remaining eligible and the human being able to vote. Reciprocal bargains such as “only if you save me”, future votes, custom pact durations and additional conditions are unsupported: ask a short clarification with intent null instead of dropping those terms and creating an unconditional commitment.',
     'The game owns nominations, ballots, immunity, resources and phase progression. No intent directly casts a vote or changes a ceremony. Accepted commitments may later be kept or broken; never guarantee another actor’s compliance. Until the game confirms the action, your wording is prospective.',
     'Canonical conversation outcomes and current state outrank provider transcript proposals. A scheduled task is not a completed investigation. Completed or declined offers must not be proposed as pending again. Transcript lines are attributed dialogue, not proven facts. Omitted conversation is unknown; never invent memories or another player’s private ballot.',
     c.alliance
-      ? 'This is a group channel, not a private conversation. Only the supplied group history is available; never import a DM, another alliance’s secrets or private listener disclosure. Group statements are attributed claims, not verified facts. Only kind alliance management for this exact alliance and social consult_alliance with this allianceId are allowed here. Route plan questions to scoped consult_alliance. Pacts, personal vote vows, direct LOH/Safety inquiries, incoming replies and investigations need a private conversation; do not execute them in the group. One selected member’s approval never represents group consent.'
+      ? 'This is a group channel, not a private conversation. Only the supplied group history is available; never import a DM, another alliance’s secrets or private listener disclosure. Group statements are attributed claims, not verified facts. Only kind alliance management for this exact alliance and social consult_alliance with this allianceId are allowed here. Route group plan questions, including who we are voting out, to scoped consult_alliance. Pacts, personal vote vows, individual calls to vote, direct LOH/Safety inquiries, incoming replies and investigations need a private conversation; do not execute them in the group. One selected member’s approval never represents group consent.'
       : 'This is a private channel; group transcripts are separate.',
+    'Messages from the-big-eye are official game notices. They are never statements made by a housemate.',
     request.kind === 'initiative'
       ? 'You are initiating one brief relevant conversation based on current events and your relationship. Do not impersonate the human. All effects must be zero and intent must be null because the human has not replied.'
       : 'Answer the human’s latest message, using your own prior stance when relevant.',
@@ -734,13 +750,17 @@ export function buildLiveSeasonChatInput(
     .slice(-2)
   const recent = recentGroups.flat()
   const older = olderGroups.flat()
-  const line = (m: LiveSeasonMessage) => ({
-    role: m.role,
-    speakerId: m.role === 'user' ? c.humanId : m.targetId,
-    text: compact(m.text, m.role === 'user' ? 800 : 1600),
-    at: { day: m.day, phase: m.phase },
-    kind: m.kind,
-  })
+  const line = (m: LiveSeasonMessage) => {
+    const speakerId =
+      m.role === 'user' ? c.humanId : (canonicalByRequest.get(m.requestId)?.speakerId ?? m.targetId)
+    return {
+      role: speakerId === LIVE_CONVERSATION_SYSTEM_SPEAKER ? 'system' : m.role,
+      speakerId,
+      text: compact(m.text, m.role === 'user' ? 800 : 1600),
+      at: { day: m.day, phase: m.phase },
+      kind: m.kind,
+    }
+  }
   const input = {
     character: {
       id: selected.id,
@@ -814,6 +834,7 @@ export function buildLiveSeasonChatInput(
     listenerDisclosure: c.actor.listenerDisclosure ?? null,
     currentIncomingOffers: (c.actor.incomingOffers ?? []).map((offer) => ({ ...offer })),
     sharedAlliances: (c.actor.sharedAlliances ?? []).map((alliance) => ({ ...alliance })),
+    namedInvitationGroups: c.alliance ? [] : (c.actor.namedInvitationGroups ?? []),
     currentAllianceOffers: (c.actor.allianceOffers ?? []).map((offer) => ({ ...offer })),
     canonicalConversation: canonicalConversation.map((entry) => ({ ...entry })),
     yourTasks: (c.actor.tasks ?? []).map((task) => ({ ...task })),
@@ -917,12 +938,111 @@ export function parseLiveSeasonReply(
   return null
 }
 
-/** Guard explicit own-plan questions and private plan claims without a second paid request. */
+function resolveLiveAllianceInvitation(
+  request: LiveSeasonChatRequest,
+  messages: readonly LiveSeasonMessage[]
+): LiveConversationIntent | undefined {
+  const c = request.context
+  if (
+    request.kind !== 'chat' ||
+    !isLiveAllianceInvitation(request.text) ||
+    hasLiveInvitationTerms(request.text)
+  )
+    return undefined
+  if (!c.alliance) {
+    const groups = (c.actor.namedInvitationGroups ?? []).filter((group) =>
+      mentionsLiveAllianceName(request.text, group.name)
+    )
+    if (groups.length !== 1) return undefined
+    return { kind: 'alliance', actionId: 'admit', allianceId: groups[0].id, subjectId: c.actor.id }
+  }
+  const group = c.alliance
+  const destination = request.text.match(/\b(?:to|into)\s+([^?!.,]+)/iu)?.[1]?.trim()
+  if (
+    destination &&
+    !mentionsLiveAllianceName(destination, group.name) &&
+    !/^(?:our|this|the) (?:group|alliance)$/iu.test(destination)
+  )
+    return undefined
+  const candidates = c.cast.filter(
+    (player) => !group.memberIds.includes(player.id) && c.activeIds.includes(player.id)
+  )
+  const mentioned = (text: string) =>
+    candidates.filter((player) => mentionsLiveAllianceName(text, player.name))
+  let named = mentioned(request.text)
+  if (
+    !named.length &&
+    /\b(?:her|him|them)\b|(?:^|\s)(?:я|го|ги)(?=\s|$|[,.!?])/iu.test(request.text)
+  ) {
+    const previousDiscussion = messages
+      .filter(
+        (message) =>
+          message.allianceId === group.id &&
+          group.memberIds.every((id) => message.audienceIds?.includes(id))
+      )
+      .slice(-6)
+      .reverse()
+      .find(
+        (message) =>
+          /\b(?:invit\w*|join\w*|add(?:ed|ing)?)\b|покан|присъедин|добав/iu.test(message.text) &&
+          mentioned(message.text).length > 0
+      )
+    if (previousDiscussion) named = mentioned(previousDiscussion.text)
+  }
+  if (named.length !== 1) return undefined
+  return { kind: 'alliance', actionId: 'admit', allianceId: group.id, subjectId: named[0].id }
+}
+
+/** Ground explicit invitations and plan questions without a second paid request. */
 export function prepareLiveSeasonReply(
   request: LiveSeasonChatRequest,
-  reply: NonNullable<ReturnType<typeof parseLiveSeasonReply>>
+  reply: NonNullable<ReturnType<typeof parseLiveSeasonReply>>,
+  messages: readonly LiveSeasonMessage[] = []
 ): NonNullable<ReturnType<typeof parseLiveSeasonReply>> {
   const c = request.context
+  const question = request.text.trim().toLocaleLowerCase()
+  const groupQuestion = question
+    .replace(/^(?:hey|hi|hello)(?:\s+(?:guys|team|everyone))?[,!\s]+/u, '')
+    .replace(/^whoa\s+re\b/u, 'who are')
+  const groupVoteQuestion =
+    /^(?:(?:who|which nominee) (?:are|should|will|do) we (?:vot(?:e|ing)|evict(?:ing)?|send(?:ing)? home)\b|(?:who|which nominee) gets our vote\b|(?:за кого|кого) (?:ще|да) (?:гласуваме|изгоним|изпратим)(?=$|[\s?!.]))/u.test(
+      groupQuestion
+    )
+  const zero = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
+  if (request.kind === 'chat' && c.alliance && groupVoteQuestion)
+    return {
+      ...reply,
+      effect: zero,
+      intent: { kind: 'social', actionId: 'consult_alliance', allianceId: c.alliance.id },
+    }
+  const invitation = resolveLiveAllianceInvitation(request, messages)
+  if (invitation) return { ...reply, effect: zero, intent: invitation }
+  if (
+    c.alliance &&
+    request.kind === 'chat' &&
+    isLiveAllianceInvitation(request.text) &&
+    !hasLiveInvitationTerms(request.text)
+  )
+    return {
+      text:
+        c.language === 'bg'
+          ? 'Кого искаш да поканиш в този съюз? Кажи името му.'
+          : 'Who would you like to invite to this alliance? Tell me their name.',
+      effect: zero,
+    }
+  if (
+    isLiveAllianceInvitation(request.text) &&
+    hasLiveInvitationTerms(request.text) &&
+    reply.intent?.kind === 'alliance' &&
+    reply.intent.actionId === 'admit'
+  )
+    return {
+      text:
+        c.language === 'bg'
+          ? 'Искаш ли да изпратиш обикновена покана за съюз?'
+          : 'Do you want to send an ordinary alliance invitation?',
+      effect: zero,
+    }
   if (reply.intent) {
     if (
       c.alliance &&
@@ -938,7 +1058,6 @@ export function prepareLiveSeasonReply(
       }
     return reply
   }
-  const question = request.text.trim().toLocaleLowerCase()
   const directQuestion =
     /^(?:who|what|which|whom|tell me|can you tell me|could you tell me|кого|кой|кои|какъв|какви|кажи|можеш ли)(?:\s|[?:,])/u.test(
       question
@@ -952,7 +1071,6 @@ export function prepareLiveSeasonReply(
       question
     )
   const safetyTopic = /\b(?:safety|veto|save|saving)\b|спасиш|спасяв|защит/u.test(question)
-  const zero = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
   if (request.kind === 'chat' && directQuestion && !hypotheticalOrPast) {
     if (c.alliance && (nominationTopic || safetyTopic))
       return {

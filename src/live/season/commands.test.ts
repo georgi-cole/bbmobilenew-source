@@ -5,6 +5,8 @@ import { executeAllianceManagementCommand } from '../../social/allianceManagemen
 import { executeHumanRealityAction } from '../../social/reality/humanFlow'
 import { executeLiveConversationCommand, getLiveConversationChoices } from './commands'
 import { markLiveConversationCommandPending } from './conversationState'
+import { conversationTimeline } from './conversationTimeline'
+import { buildLiveSeasonContext } from './context'
 import {
   createConversationFixture as fixture,
   conversationTestPlayer as player,
@@ -83,7 +85,9 @@ describe('authoritative LIVE conversation commands', () => {
         requestId: request.requestId,
       })
     )
-    expect(dispatch(executeLiveConversationCommand(request)).status).toBe('pending')
+    const pending = dispatch(executeLiveConversationCommand(request))
+    expect(pending.status).toBe('pending')
+    expect(conversationTimeline([], [pending], 'finn').at(-1)?.role).toBe('system')
     expect(state().game.liveSeason?.conversationEntries?.[0].status).toBe('pending')
     expect(state().social.energyBank.human).toBe(20)
     expect(state().social.actionHistory).toHaveLength(0)
@@ -360,6 +364,30 @@ describe('authoritative LIVE conversation commands', () => {
     ).toBe('unavailable')
     expect(state().game.votes?.human).toBe('blue')
     expect(Object.values(state().social.reality.promises)).toHaveLength(0)
+  })
+
+  it('attributes game-rule notices to The Big Eye while keeping real housemate replies', () => {
+    const { dispatch, state, command } = fixture()
+    const disclosure = dispatch(
+      executeLiveConversationCommand(command({ kind: 'social', actionId: 'ask_loh_target' }))
+    )
+    const notice = dispatch(
+      executeLiveConversationCommand(
+        command({ kind: 'social', actionId: 'proposeAlliance', untilDay: 3 }, 'dex', {
+          userText: 'Want to protect each other for one day?',
+        })
+      )
+    )
+    expect(notice.status).toBe('unavailable')
+    const timeline = conversationTimeline([], [disclosure, notice], 'dex')
+    expect(timeline.map(({ role }) => role)).toEqual(['assistant', 'user', 'system'])
+    expect(timeline.at(-1)?.text).toBe(notice.reply)
+    expect(
+      buildLiveSeasonContext(state(), 'dex')?.actor.canonicalConversation?.at(-1)
+    ).toMatchObject({
+      speakerId: 'the-big-eye',
+      reply: notice.reply,
+    })
   })
 
   it('does not expose LIVE actions in a standard season or to an evicted human', () => {

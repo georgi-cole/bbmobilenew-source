@@ -440,7 +440,8 @@ export function createLiveSeasonChat(options: {
     request: LiveSeasonChatRequest,
     prompt: { instructions: string; input: string },
     provider: LiveSeasonProvider,
-    key: string
+    key: string,
+    previousMessages: LiveSeasonMessage[]
   ): Promise<Outcome> {
     const controller = new AbortController()
     controllers.add(controller)
@@ -496,7 +497,9 @@ export function createLiveSeasonChat(options: {
       const parsedReply = parsed.reply
         ? parseLiveSeasonReply(parsed.reply, request.kind === 'initiative')
         : null
-      const reply = parsedReply ? prepareLiveSeasonReply(request, parsedReply) : null
+      const reply = parsedReply
+        ? prepareLiveSeasonReply(request, parsedReply, previousMessages)
+        : null
       return transaction(() => {
         const c = request.context
         const row = rowFor(c.seasonId, request.requestId)
@@ -606,6 +609,7 @@ export function createLiveSeasonChat(options: {
     if (c.socialAvailable === false || !isLiveSeasonChatPhase(c.phase))
       return reject('closed_window')
     let prompt: { instructions: string; input: string }
+    const previousMessages = history(c.seasonId, c.alliance ? undefined : c.actor.id)
     try {
       // At the configured rates 24 KB can exceed the 20k-microEUR hold for
       // OpenAI's worst-case token/byte ratio; 16 KB leaves output/overhead room.
@@ -616,11 +620,7 @@ export function createLiveSeasonChat(options: {
           ? 16_000
           : LIMIT.maxInputBytes
       const schemaBytes = Buffer.byteLength(JSON.stringify(LIVE_SEASON_REPLY_SCHEMA), 'utf8')
-      prompt = buildLiveSeasonChatInput(
-        request,
-        history(c.seasonId, c.alliance ? undefined : c.actor.id),
-        inputBudget - schemaBytes
-      )
+      prompt = buildLiveSeasonChatInput(request, previousMessages, inputBudget - schemaBytes)
     } catch {
       return reject('context_limit', 422)
     }
@@ -648,9 +648,14 @@ export function createLiveSeasonChat(options: {
     })
     if (denial) return reject(denial)
     const key = credentials.get(session.owner_id)!
-    const work = dispatch(session, request, prompt, key.provider, key.key).finally(() =>
-      pending.delete(pendingKey)
-    )
+    const work = dispatch(
+      session,
+      request,
+      prompt,
+      key.provider,
+      key.key,
+      previousMessages
+    ).finally(() => pending.delete(pendingKey))
     pending.set(pendingKey, work)
     return render(session, request, await work)
   }

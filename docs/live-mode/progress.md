@@ -6,10 +6,9 @@ isolated authority prototype. This is a development playtest, not a store releas
 
 ## Unified LIVE conversations — 13 December 2026
 
-The full-season path now uses one social command flow for typed AI proposals,
-guided fallback choices and supported Advanced actions. The default LIVE Social
-surface contains one conversation and the existing offers; the duplicate action
-grid is behind an Advanced control. Ordinary modes retain their normal UI.
+Players request Social actions in their own words in LIVE conversation. The
+existing game rules validate each formal action. The Big Eye reports game
+outcomes and service notices in the conversation.
 
 LOH questions use the stored nomination plan and per-listener disclosure. Repeated
 questions reuse the answer until its decision changes. Accepted target pitches
@@ -27,8 +26,8 @@ per NPC/day; actions retain their normal costs and rule checks.
 
 Conversation availability follows the ordinary Social module across active
 competition, results, voting and Final Three phases. Replies target 20–45 words
-and cannot exceed 60. At provider/quota/budget failure, the same thread exposes
-local guided actions without fabricated token usage or a second strategy model.
+and cannot exceed 60. When AI access is unavailable, Social restores the
+original action cards and keeps the conversation history accessible.
 Conversation records, action IDs and tasks survive the existing LIVE checkpoint.
 
 The follow-up alliance increment exposes native management operations in LIVE,

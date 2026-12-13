@@ -4,11 +4,7 @@ import type { RootState } from '../../store/store'
 import type { Player } from '../../types'
 import type { LiveSeasonClientState } from './client'
 import type { LiveSeasonContext } from './protocol'
-import type {
-  LiveConversationChoice,
-  LiveConversationCommand,
-  LiveConversationEntry,
-} from './conversationTypes'
+import type { LiveConversationEntry } from './conversationTypes'
 import { conversationTimeline } from './conversationTimeline'
 import LiveSeasonConversation from './LiveSeasonConversation'
 import LiveSeasonSettings from './LiveSeasonSettings'
@@ -22,14 +18,10 @@ const mocked = vi.hoisted(() => ({
   configure: vi.fn(),
   retry: vi.fn(),
   refresh: vi.fn(),
-  choices: [] as LiveConversationChoice[],
-  execute: vi.fn(),
-  dispatch: vi.fn(),
 }))
 
 vi.mock('../../store/hooks', () => ({
   useAppSelector: (selector: (state: RootState) => unknown) => selector(mocked.state),
-  useAppDispatch: () => mocked.dispatch,
 }))
 vi.mock('react-redux', () => ({
   useStore: () => ({ getState: () => mocked.state }),
@@ -39,10 +31,6 @@ vi.mock('./runtime', () => ({
   get isLiveSeasonRuntime() {
     return mocked.local
   },
-}))
-vi.mock('./commands', () => ({
-  getLiveConversationChoices: () => mocked.choices,
-  executeLiveConversationCommand: mocked.execute,
 }))
 vi.mock('./context', () => ({
   buildLiveSeasonContext: (
@@ -109,12 +97,6 @@ beforeEach(() => {
   mocked.configure.mockResolvedValue(undefined)
   mocked.retry.mockResolvedValue(undefined)
   mocked.refresh.mockResolvedValue(undefined)
-  mocked.choices = []
-  mocked.execute.mockImplementation((command: LiveConversationCommand) => ({
-    type: 'live/test-command',
-    payload: command,
-  }))
-  mocked.dispatch.mockReturnValue({ status: 'completed' })
   mocked.state = {
     game: {
       gameId: 'live-run',
@@ -248,48 +230,18 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(screen.getByRole('textbox', { name: 'Твоето съобщение' })).toHaveValue('Въпрос за Lia')
   })
 
-  it('clearly identifies simulation fallback without inventing an AI reply', () => {
-    mocked.client.session!.available = false
-    mocked.client.session!.reason = 'daily_limit'
-    render(<LiveSeasonConversation target={lia} />)
-    expect(screen.getByText('Продължи разговора с изборите по-долу.')).toBeInTheDocument()
-    expect(screen.getByText(/AI отговорите за този игрови ден са използвани/)).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: 'Твоето съобщение' })).toBeDisabled()
-    expect(within(screen.getByRole('log')).getAllByRole('article')).toHaveLength(1)
-  })
-
-  it('uses the same priced action without a provider and guards a double click', async () => {
+  it('shows a host notice and keeps history instead of the composer at the daily limit', () => {
     mocked.language = 'en-US'
     mocked.client.session!.available = false
     mocked.client.session!.reason = 'daily_limit'
-    mocked.choices = [
-      {
-        id: 'protect',
-        label: 'Offer protection',
-        intent: { kind: 'social', actionId: 'protect' },
-        costs: { energy: 2, influence: 0, info: 0 },
-      },
-    ]
     render(<LiveSeasonConversation target={lia} />)
-    expect(screen.getByText('180 AI requests left this season')).toBeInTheDocument()
-    const action = screen.getByRole('button', { name: /Offer protection.*2 energy/ })
-    expect(action).toBeEnabled()
-    await act(async () => {
-      fireEvent.click(action)
-      fireEvent.click(action)
-    })
-    expect(mocked.execute).toHaveBeenCalledTimes(1)
-    expect(mocked.execute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        seasonId: 'live-run',
-        targetId: 'lia',
-        day: 7,
-        phase: 'social_1',
-        source: 'guided',
-        intent: { kind: 'social', actionId: 'protect' },
-      })
-    )
-    expect(mocked.send).not.toHaveBeenCalled()
+    const notice = screen.getByText('The Big Eye').closest('[role="status"]')!
+    expect(
+      within(notice as HTMLElement).getByText(/next game day has a fresh allowance/)
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Your message' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument()
+    expect(screen.getByText('Conversation history', { selector: 'summary' })).toBeInTheDocument()
   })
 
   it('keeps canonical action results and task reports visible when AI is unavailable', () => {
@@ -323,147 +275,9 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(screen.queryByText('Помня предложението ти за Нова.')).not.toBeInTheDocument()
     expect(screen.getByText('The protection promise is recorded.')).toBeInTheDocument()
     expect(screen.getByText('Dex told me he intends to nominate Finn.')).toBeInTheDocument()
-    expect(within(screen.getByRole('log')).getAllByRole('article')).toHaveLength(2)
-  })
-
-  it('blocks guided mutations while an AI request is unresolved or the season has ended', () => {
-    mocked.language = 'en-US'
-    mocked.choices = [
-      { id: 'protect', label: 'Offer protection', intent: { kind: 'social', actionId: 'protect' } },
-    ]
-    mocked.client.pending = {
-      requestId: 'pending',
-      kind: 'chat',
-      text: 'Wait',
-      context: {} as LiveSeasonContext,
-    }
-    const { rerender } = render(<LiveSeasonConversation target={lia} />)
-    fireEvent.click(screen.getByText('Choose a conversation action'))
-    expect(screen.getByRole('button', { name: 'Offer protection' })).toBeDisabled()
-    mocked.client.pending = null
-    mocked.state.finale = { isComplete: true } as RootState['finale']
-    rerender(<LiveSeasonConversation target={lia} />)
-    expect(screen.getByRole('button', { name: 'Offer protection' })).toBeDisabled()
-    expect(mocked.execute).not.toHaveBeenCalled()
-  })
-
-  it('passes the exact current incoming offer and choice IDs through the shared action', async () => {
-    mocked.language = 'en-US'
-    mocked.state.social.incomingInteractions = [
-      { id: 'offer-7', fromId: 'lia', text: 'Shall we protect each other?', resolved: false },
-    ] as RootState['social']['incomingInteractions']
-    mocked.choices = [
-      {
-        id: 'offer-7:accept',
-        label: 'Accept offer',
-        intent: { kind: 'incoming', interactionId: 'offer-7', choiceId: 'accept' },
-        costs: { energy: 0, influence: 0, info: 0 },
-      },
-    ]
-    render(<LiveSeasonConversation target={lia} />)
-    expect(screen.getByText('Shall we protect each other?')).toBeInTheDocument()
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Accept offer/ })))
-    expect(mocked.execute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        intent: { kind: 'incoming', interactionId: 'offer-7', choiceId: 'accept' },
-      })
-    )
-  })
-
-  it('collects a named group roster and sends one proposal with its actual resource price', async () => {
-    mocked.language = 'en-US'
-    mocked.choices = [
-      { id: 'found', label: 'Propose group', intent: { kind: 'alliance', actionId: 'found' } },
-    ]
-    render(<LiveSeasonConversation target={lia} />)
-    fireEvent.click(screen.getByText('Propose a group alliance'))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Alliance name' }), {
-      target: { value: 'Night owls' },
-    })
-    expect(screen.getByRole('button', { name: /Send proposal/ })).toBeDisabled()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Finn' }))
-    const proposal = screen.getByRole('button', { name: /Send proposal.*3 energy.*5 influence/ })
-    expect(proposal).toBeEnabled()
-    await act(async () => fireEvent.click(proposal))
-    expect(mocked.execute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        intent: {
-          kind: 'alliance',
-          actionId: 'found',
-          name: 'Night owls',
-          participantIds: ['lia', 'finn'],
-        },
-      })
-    )
-  })
-
-  it('manages alliance names and officers inside LIVE without the advanced grid', async () => {
-    mocked.language = 'en-US'
-    addSharedAlliance()
-    mocked.choices = [
-      {
-        id: 'rename',
-        label: 'Rename The Watch',
-        intent: { kind: 'alliance', actionId: 'rename', allianceId: 'watch' },
-      },
-      {
-        id: 'appoint',
-        label: 'Offer co-leader to Finn in The Watch',
-        intent: { kind: 'alliance', actionId: 'appoint', allianceId: 'watch', subjectId: 'finn' },
-      },
-    ]
-    render(<LiveSeasonConversation target={lia} />)
-    fireEvent.click(screen.getByText('Manage alliances'))
-    const name = screen.getByRole('textbox', { name: 'Rename The Watch' })
-    expect(name).toHaveAttribute('maxlength', '28')
-    fireEvent.change(name, { target: { value: 'X' } })
-    expect(screen.getByRole('button', { name: 'Submit name' })).toBeDisabled()
-    fireEvent.change(name, { target: { value: 'Night owls' } })
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Submit name' })))
-    expect(mocked.execute).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        intent: { kind: 'alliance', actionId: 'rename', allianceId: 'watch', name: 'Night owls' },
-      })
-    )
-    await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: 'Offer co-leader to Finn in The Watch' }))
-    )
-    expect(mocked.execute).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        intent: { kind: 'alliance', actionId: 'appoint', allianceId: 'watch', subjectId: 'finn' },
-      })
-    )
-    expect(screen.queryByRole('button', { name: 'Advanced game actions' })).not.toBeInTheDocument()
-  })
-
-  it('shows the named group being left and forwards an exact alliance-swap decision', async () => {
-    addSharedAlliance()
-    mocked.choices = [
-      {
-        id: 'accept-swap',
-        label: 'Accept and leave The Watch',
-        intent: {
-          kind: 'alliance',
-          actionId: 'accept',
-          interactionId: 'new-offer',
-          leaveAllianceId: 'watch',
-        },
-      },
-    ]
-    render(<LiveSeasonConversation target={lia} />)
-    await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: 'Приеми и напусни The Watch' }))
-    )
-    expect(mocked.execute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        intent: {
-          kind: 'alliance',
-          actionId: 'accept',
-          interactionId: 'new-offer',
-          leaveAllianceId: 'watch',
-        },
-      })
-    )
+    expect(
+      within(screen.getByRole('log', { hidden: true })).getAllByRole('article', { hidden: true })
+    ).toHaveLength(2)
   })
 
   it('keeps alliance and private histories separate and makes one rotating group reply request', async () => {
@@ -495,18 +309,6 @@ describe('LIVE conversation within the normal Social panel', () => {
         kind: 'chat',
       }
     )
-    mocked.choices = [
-      {
-        id: 'private-protect',
-        label: 'Private protection promise',
-        intent: { kind: 'social', actionId: 'protect' },
-      },
-      {
-        id: 'group-consult',
-        label: 'Discuss The Watch strategy',
-        intent: { kind: 'social', actionId: 'consult_alliance', allianceId: 'watch' },
-      },
-    ]
     mocked.send.mockImplementationOnce(async (context: LiveSeasonContext) => {
       mocked.client.session!.messages.push({
         id: 'group-finn',
@@ -521,7 +323,7 @@ describe('LIVE conversation within the normal Social panel', () => {
         kind: 'chat',
       })
     })
-    render(<LiveSeasonConversation target={lia} onToggleAdvancedActions={vi.fn()} />)
+    render(<LiveSeasonConversation target={lia} />)
     expect(
       screen.queryByText('Our group should discuss the next decision.')
     ).not.toBeInTheDocument()
@@ -532,9 +334,6 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(screen.getByText('Our group should discuss the next decision.')).toBeInTheDocument()
     expect(screen.queryByText('Помня предложението ти за Нова.')).not.toBeInTheDocument()
     expect(screen.queryByText('Not part of your conversation.')).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'Private protection promise' })
-    ).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Advanced game actions' })).not.toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Take turns · next Finn' })).toBeInTheDocument()
     fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), {
@@ -555,47 +354,6 @@ describe('LIVE conversation within the normal Social panel', () => {
     })
     expect(screen.getByText('Помня предложението ти за Нова.')).toBeInTheDocument()
     expect(screen.queryByText('I agree we should compare the options.')).not.toBeInTheDocument()
-  })
-
-  it('keeps group fallback actions in the selected audience and blocks them after membership changes', async () => {
-    mocked.language = 'en-US'
-    addSharedAlliance()
-    mocked.client.session!.available = false
-    mocked.choices = [
-      {
-        id: 'group-rename',
-        label: 'Rename The Watch',
-        intent: { kind: 'alliance', actionId: 'rename', allianceId: 'watch' },
-      },
-      {
-        id: 'group-leave',
-        label: 'Leave The Watch',
-        intent: { kind: 'alliance', actionId: 'leave', allianceId: 'watch' },
-      },
-    ]
-    const { rerender } = render(<LiveSeasonConversation target={lia} />)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Conversation' }), {
-      target: { value: 'watch' },
-    })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Rename The Watch' }), {
-      target: { value: 'Night owls' },
-    })
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Submit name' })))
-    expect(mocked.execute).toHaveBeenCalledTimes(1)
-    expect(mocked.execute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        allianceId: 'watch',
-        audienceIds: ['finn', 'human', 'lia'],
-        intent: { kind: 'alliance', actionId: 'rename', allianceId: 'watch', name: 'Night owls' },
-      })
-    )
-    mocked.state.social.reality.alliances.watch.memberIds = ['lia', 'finn']
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Leave The Watch' })))
-    expect(mocked.execute).toHaveBeenCalledTimes(1)
-    mocked.choices = []
-    rerender(<LiveSeasonConversation target={lia} />)
-    expect(screen.queryByRole('combobox', { name: 'Conversation' })).not.toBeInTheDocument()
-    expect(mocked.send).not.toHaveBeenCalled()
   })
 
   it('offers only the exact pending request for recovery', async () => {

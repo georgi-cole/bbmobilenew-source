@@ -149,6 +149,7 @@ export function scheduleLiveConversationInvestigation(command: LiveConversationC
       return {
         status: outcome.status === 'reported' ? ('completed' as const) : ('unavailable' as const),
         reply: outcome.result ?? 'I could not complete that request.',
+        replySpeaker: 'housemate' as const,
       }
     }
     const contact = game.players.find((player) => player.id === command.intent.subjectId)
@@ -185,6 +186,7 @@ export function scheduleLiveConversationInvestigation(command: LiveConversationC
         reply:
           prior.result ??
           `I already agreed to speak to ${contact.name}. I will report at the next game step.`,
+        replySpeaker: 'housemate' as const,
       }
     if (tasks.filter((task) => task.day === game.week).length >= 2)
       return unavailable('You have already delegated two information requests today.')

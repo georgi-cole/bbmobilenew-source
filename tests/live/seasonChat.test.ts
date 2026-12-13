@@ -191,6 +191,69 @@ function groupCommand(id = 'group-turn', actorId = 'lia', memberIds = ['human', 
   return request
 }
 
+describe('free-text alliance invitations', () => {
+  it('grounds a private invitation in the named group without extra terms', async () => {
+    const app = await connected(
+      vi.fn<typeof fetch>(async () =>
+        providerResponse(
+          JSON.stringify({
+            reply: 'I can consider it.',
+            effect: ZERO,
+            intent: { kind: 'alliance', actionId: 'admit', allianceId: 'unrelated', untilDay: 4 },
+          })
+        )
+      )
+    )
+    const request = command('named', {}, 'Do u want to join my other alliance we call the Clover')
+    request.context.actor.namedInvitationGroups = [{ id: 'clover', name: 'The Clover' }]
+    expect((await app.chat(request)).receipt?.intent).toEqual({
+      kind: 'alliance',
+      actionId: 'admit',
+      allianceId: 'clover',
+      subjectId: request.context.actor.id,
+    })
+    expect(
+      (
+        await app.chat({
+          ...request,
+          requestId: 'timed',
+          text: 'Please join the Clover until Day 4',
+        })
+      ).receipt?.intent
+    ).toBeUndefined()
+  })
+
+  it('resolves a follow-up invitation from the same group audience', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => providerResponse())
+    fetchImpl.mockImplementationOnce(async () =>
+      providerResponse(
+        JSON.stringify({
+          reply: 'Nova seems like a sharp player, and adding her perspective could help our group.',
+          effect: ZERO,
+        })
+      )
+    )
+    const app = await connected(fetchImpl)
+    await app.chat({
+      ...groupCommand('discussion'),
+      text: 'What do you think about Nova?',
+    })
+    const followup = groupCommand('invite', 'ali')
+    followup.text = 'Ok i am inviting her'
+    expect((await app.chat(followup)).receipt?.intent).toEqual({
+      kind: 'alliance',
+      actionId: 'admit',
+      allianceId: 'circle',
+      subjectId: 'nova',
+    })
+    const changedAudience = groupCommand('invite-changed', 'ali', ['human', 'lia', 'ali', 'rae'])
+    changedAudience.text = 'Ok i will invite her'
+    const response = await app.chat(changedAudience)
+    expect(response.receipt).toBeDefined()
+    expect(response.receipt?.intent).toBeUndefined()
+  })
+})
+
 describe('full-season local LIVE chat service', () => {
   it('configures without a provider call and rejects unauthorized or expanded requests', async () => {
     const app = service()
@@ -1046,6 +1109,7 @@ describe('unified LIVE conversation contract', () => {
         userText: 'Make a pact.',
         reply: 'The pact was declined.',
         status: 'declined',
+        speakerId: 'the-big-eye',
       },
     ]
     const data = JSON.parse(
@@ -1054,7 +1118,11 @@ describe('unified LIVE conversation contract', () => {
         exchange('pact', 1, 'Make a pact.', 'We are allies forever.')
       ).input
     )
-    expect(data.recentConversation[1].text).toBe('The pact was declined.')
+    expect(data.recentConversation[1]).toMatchObject({
+      role: 'system',
+      speakerId: 'the-big-eye',
+      text: 'The pact was declined.',
+    })
     expect(data.canonicalConversation[0].status).toBe('declined')
     expect(JSON.stringify(data)).not.toContain('We are allies forever.')
   })
@@ -1249,6 +1317,26 @@ describe('bounded alliance group dialogue', () => {
       check.prepare("SELECT value FROM live_season_chat_meta WHERE name='schema'").get()?.value
     ).toBe('2')
     check.close()
+  })
+
+  it.each([
+    'Hey guys, whoa re we voting out?',
+    'Which nominee should we vote for?',
+    'За кого ще гласуваме?',
+  ])('treats a group vote question as consultation: %s', (message) => {
+    const request = { ...groupCommand(), text: message }
+    const response = {
+      text: 'I prefer to talk privately.',
+      effect: { ...ZERO, trust: 1 },
+      intent: { kind: 'social' as const, actionId: 'rally_votes_against', subjectId: 'rae' },
+    }
+    expect(prepareLiveSeasonReply(request, response)).toMatchObject({
+      effect: ZERO,
+      intent: { kind: 'social', actionId: 'consult_alliance', allianceId: 'circle' },
+    })
+    expect(
+      prepareLiveSeasonReply({ ...request, text: 'Please vote Rae out.' }, response).intent
+    ).toEqual(response.intent)
   })
 
   it('routes group plan inquiries through scoped consultation and parses explicit invitation swaps', () => {

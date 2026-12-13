@@ -3,7 +3,7 @@ import type { AppDispatch, RootState } from '../../store/store'
 import { commitRealityDomainUpdate } from '../../social/socialSlice'
 import { appendRealityEvent } from '../../social/reality/events'
 import { remember } from '../../social/reality/memory'
-import type { LiveConversationEntry } from './conversationTypes'
+import { isLiveConversationSystemReply, type LiveConversationEntry } from './conversationTypes'
 
 /** Group members remember what was said, without treating every claim as true. */
 export function shareLiveAllianceConversation(
@@ -19,6 +19,10 @@ export function shareLiveAllianceConversation(
     !entry.audienceIds.includes(entry.targetId)
   )
     return
+  const systemReply = isLiveConversationSystemReply(entry)
+  if (systemReply && entry.status === 'unavailable') return
+  const speakerId = systemReply ? humanId : entry.targetId
+  const replyAuthor = systemReply ? 'The Big Eye' : entry.targetId
   const receiptId = `live-group:${state.game.gameId}:${entry.requestId}`
   if (state.social.reality.events.some((event) => event.interactionId === receiptId)) return
   const domain = createDraft(state.social.reality)
@@ -30,14 +34,20 @@ export function shareLiveAllianceConversation(
     phase: entry.phase,
     type: 'LIVE_ALLIANCE_CONVERSATION',
     interactionId: receiptId,
-    actorId: entry.targetId,
-    targetIds: [humanId],
+    actorId: speakerId,
+    targetIds: [systemReply ? entry.targetId : humanId],
     participantIds: audience,
     witnessIds: audience.filter((id) => id !== humanId && id !== entry.targetId),
     visibility: 'GROUP_VISIBLE',
     outcome: 'SUCCESS',
-    reason: `${humanId} said: ${(entry.userText ?? '').slice(0, 800)}\n${entry.targetId} replied: ${entry.reply.slice(0, 1200)}`,
-    allianceConsultationSummary: `${humanId}: ${(entry.userText ?? '').slice(0, 200)}\n${entry.targetId}: ${entry.reply.slice(0, 400)}`,
+    reason: [
+      ...(entry.userText ? [`${humanId} said: ${entry.userText.slice(0, 800)}`] : []),
+      `${replyAuthor}${systemReply ? '' : ' replied'}: ${entry.reply.slice(0, 1200)}`,
+    ].join('\n'),
+    allianceConsultationSummary: [
+      ...(entry.userText ? [`${humanId}: ${entry.userText.slice(0, 200)}`] : []),
+      `${replyAuthor}: ${entry.reply.slice(0, 400)}`,
+    ].join('\n'),
     tags: ['LIVE_ALLIANCE_CONVERSATION', 'STATEMENTS_NOT_VERIFIED'],
     allianceId: entry.allianceId,
     allianceSnapshot: {
@@ -63,7 +73,7 @@ export function shareLiveAllianceConversation(
       phase: entry.phase,
       participantIds: audience,
       sourceType: 'DIRECT',
-      sourceChain: [entry.targetId],
+      sourceChain: [speakerId],
       confidence: 1,
       importance: 0.35,
       surprise: 0,

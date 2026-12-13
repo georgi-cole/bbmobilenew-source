@@ -122,17 +122,18 @@ describe('reported alliance decision contexts', () => {
     expect(plan?.targetIds).toEqual([])
   })
 
-  it('keeps a nominated ally out of both double-elimination recommendations', () => {
+  it('records a nominated ally’s survival appeal without turning it into a double-elimination vote plan', () => {
     const { state, alliance } = fixture(['human', 'ally'])
     state.game.phase = 'social_2'
     state.game.nomineeIds = ['ally', 'nominee-a', 'nominee-b']
     state.game.doubleEviction = { ...state.game.doubleEviction!, weekActive: true }
     const plan = buildAllianceConsultationPlan(state, alliance, 'human')
     expect(plan?.agenda).toBe('eviction_vote')
-    expect(plan?.targetIds).toHaveLength(2)
-    expect(plan?.targetIds).not.toContain('ally')
+    expect(plan?.targetIds).toEqual([])
     expect(plan?.summary).toContain('cannot cast an eviction vote')
-    expect(plan?.summary).toContain('survival appeal')
+    expect(plan?.summary).toContain('survival appeal, ally urges the alliance to target')
+    expect(plan?.summary).toContain('No eligible recommendation for the group vote yet')
+    expect(plan?.summary).not.toContain('ally recommends')
   })
 
   it('expires New Pact on its third day and removes a stale projected new tag', () => {

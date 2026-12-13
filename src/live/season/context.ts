@@ -17,6 +17,16 @@ import { hasHouseWelcomeSafety } from '../../features/houseWelcome'
 import { isBellaHeirImmune } from '../../features/twists/bellasWill'
 import type { LiveSeasonContext } from './protocol'
 import { getLiveAllianceScope } from './groupScope'
+import {
+  hasLiveInvitationTerms,
+  isLiveAllianceInvitation,
+  mentionsLiveAllianceName,
+} from './allianceInvitation'
+import { allianceKind, isCurrentAlliance } from '../../social/reality/allianceIdentity'
+import {
+  LIVE_CONVERSATION_SYSTEM_SPEAKER,
+  isLiveConversationSystemReply,
+} from './conversationTypes'
 export { getLiveSeasonContextKey } from './protocol'
 
 export interface LiveSeasonContextState {
@@ -144,6 +154,24 @@ export function buildLiveSeasonContext(
           : {}),
       }
     })
+  const namedInvitationGroups =
+    !alliance && isLiveAllianceInvitation(message) && !hasLiveInvitationTerms(message)
+      ? Object.values(domain.alliances)
+          .filter(
+            (group) =>
+              isCurrentAlliance(group) &&
+              allianceKind(group) === 'GROUP' &&
+              group.memberIds.includes(human.id) &&
+              !group.memberIds.includes(targetId)
+          )
+          .flatMap((group) => {
+            const name = group.rosterKnowledgeByActor?.[human.id]?.name ?? group.name
+            return name && mentionsLiveAllianceName(message, name)
+              ? [{ id: group.id, name: clean(name, 80) }]
+              : []
+          })
+          .slice(0, 8)
+      : []
   const allianceOffers = Object.values(domain.allianceManagement?.requests ?? {})
     .filter(
       (request) =>
@@ -291,7 +319,9 @@ export function buildLiveSeasonContext(
       ...(entry.userText ? { userText: clean(entry.userText, 800) } : {}),
       reply: clean(entry.reply, 1200),
       status: entry.status,
-      speakerId: entry.targetId,
+      speakerId: isLiveConversationSystemReply(entry)
+        ? LIVE_CONVERSATION_SYSTEM_SPEAKER
+        : entry.targetId,
       ...(entry.allianceId
         ? { allianceId: entry.allianceId, audienceIds: [...(entry.audienceIds ?? [])] }
         : {}),
@@ -493,6 +523,7 @@ export function buildLiveSeasonContext(
       listenerDisclosure,
       incomingOffers,
       sharedAlliances,
+      ...(namedInvitationGroups.length ? { namedInvitationGroups } : {}),
       allianceOffers,
       canonicalConversation,
       tasks,

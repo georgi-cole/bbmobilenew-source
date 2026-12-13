@@ -3,6 +3,8 @@ import { createRealityAlliance } from '../../social/reality/relationshipForms'
 import { visibleRealityEvents } from '../../social/reality/events'
 import { replaceRealityDomain } from '../../social/socialSlice'
 import { recordLiveConversationEntry } from './conversationState'
+import { executeLiveConversationCommand } from './commands'
+import { conversationTimeline } from './conversationTimeline'
 import { createConversationFixture } from './conversationTestFixtures'
 import { liveConversationMiddleware } from './liveConversationMiddleware'
 import { getLiveAllianceScope } from './groupScope'
@@ -139,6 +141,28 @@ describe('shared LIVE alliance conversations', () => {
     expect(
       state().social.reality.events.filter((item) => item.type === 'LIVE_ALLIANCE_CONVERSATION')
     ).toHaveLength(1)
+  })
+
+  it('displays group rule warnings without creating a housemate memory of the warning', () => {
+    const { state, dispatch, command } = groupFixture()
+    const entry = dispatch(
+      executeLiveConversationCommand(
+        command({ kind: 'social', actionId: 'ask_loh_target' }, 'finn', {
+          allianceId: 'group-one',
+          userText: 'Can you tell me what the LOH is planning?',
+        })
+      )
+    )
+    expect(entry.status).toBe('unavailable')
+    expect(conversationTimeline([], [entry], undefined, 'group-one', 'human').at(-1)).toMatchObject(
+      {
+        role: 'system',
+        text: expect.stringContaining('private conversation'),
+      }
+    )
+    expect(
+      state().social.reality.events.some((item) => item.type === 'LIVE_ALLIANCE_CONVERSATION')
+    ).toBe(false)
   })
 
   it('rejects a reply for a changed membership instead of broadcasting it to a new audience', () => {

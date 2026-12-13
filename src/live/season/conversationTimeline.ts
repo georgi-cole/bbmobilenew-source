@@ -1,10 +1,10 @@
-import type { LiveConversationEntry } from './conversationTypes'
+import { isLiveConversationSystemReply, type LiveConversationEntry } from './conversationTypes'
 import type { LiveSeasonMessage } from './protocol'
 
 export interface LiveConversationLine {
   id: string
   requestId: string
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'system'
   text: string
   day: number
   source: 'ai' | 'guided' | 'task'
@@ -92,7 +92,7 @@ export function conversationTimeline(
       lines.push({
         id: `${requestId}:assistant`,
         requestId,
-        role: 'assistant',
+        role: isLiveConversationSystemReply(entry) ? 'system' : 'assistant',
         text: entry.reply,
         day: entry.day,
         source: entry.source,

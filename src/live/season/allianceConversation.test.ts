@@ -8,6 +8,7 @@ import { createConversationFixture } from './conversationTestFixtures'
 import { executeLiveConversationCommand, getLiveConversationChoices } from './commands'
 import { liveConversationMiddleware } from './liveConversationMiddleware'
 import { getLiveAllianceScope } from './groupScope'
+import { buildLiveSeasonContext } from './context'
 
 vi.mock('./runtime', () => ({ isLiveSeasonRuntime: true, isLocalLiveSeasonRuntime: true }))
 
@@ -50,6 +51,46 @@ function seedAgreement(
 }
 
 describe('complete LIVE alliance management', () => {
+  it('lets the human invite a named private chat partner without exposing other groups', () => {
+    const fixture = createConversationFixture()
+    seedAgreement(fixture, { id: 'clover', name: 'The Clover', members: ['human', 'finn', 'kai'] })
+    seedAgreement(fixture, {
+      id: 'hidden',
+      name: 'The Hidden',
+      members: ['human', 'finn', 'nico'],
+    })
+    const invited = buildLiveSeasonContext(fixture.state(), 'lia', 'Please join the Clover')!
+    expect(invited.actor.namedInvitationGroups).toEqual([{ id: 'clover', name: 'The Clover' }])
+    expect(invited.actor.sharedAlliances).toEqual([])
+    expect(
+      buildLiveSeasonContext(fixture.state(), 'lia', 'What is The Hidden?')?.actor
+        .namedInvitationGroups
+    ).toBeUndefined()
+
+    const intent = {
+      kind: 'alliance',
+      actionId: 'admit',
+      allianceId: 'clover',
+      subjectId: 'lia',
+    } as const
+    const unauthorized = fixture.dispatch(
+      executeLiveConversationCommand(fixture.command({ ...intent, subjectId: 'nico' }, 'lia'))
+    )
+    expect(unauthorized.status).toBe('unavailable')
+    const result = fixture.dispatch(
+      executeLiveConversationCommand(fixture.command(intent, 'lia', { source: 'ai' }))
+    )
+    expect(['pending', 'completed']).toContain(result.status)
+    expect(
+      Object.values(fixture.state().social.reality.allianceManagement.requests)[0]
+    ).toMatchObject({
+      kind: 'ADMIT',
+      proposerId: 'human',
+      allianceId: 'clover',
+      candidateId: 'lia',
+    })
+  })
+
   it('offers the leader all native controls and enforces member permissions even for forged intents', () => {
     const leader = createConversationFixture()
     seedAgreement(leader, { coLeader: 'finn', initialNamePending: true })
@@ -425,10 +466,12 @@ describe('group-scoped LIVE actions', () => {
       .state()
       .social.reality.events.find((event) => event.type === 'LIVE_ALLIANCE_CONVERSATION')!
     expect(heard.participantIds).toEqual(scope.memberIds)
+    expect(heard.actorId).toBe('human')
+    expect(heard.reason).toBe(`The Big Eye: ${result.reply}`)
     expect(getLiveConversationChoices(fixture.state(), 'finn', 'watch')).toEqual([])
   })
 
-  it('shares one actual strategy consultation and repeats its saved answer without another charge', () => {
+  it('shares one strategy recap and reports an unchanged decision without charging again', () => {
     const fixture = createConversationFixture()
     seedAgreement(fixture, { members: ['human', 'dex', 'finn', 'lia'] })
     const scope = getLiveAllianceScope(fixture.state(), 'watch', 'dex')!
@@ -440,6 +483,7 @@ describe('group-scoped LIVE actions', () => {
     )
     expect(first.status, first.reply).toBe('completed')
     expect(first.audienceIds).toEqual(scope.memberIds)
+    expect(first.replySpeaker).toBe('system')
     const remaining = fixture.state().social.energyBank.human
     expect(remaining).toBeLessThan(20)
     const second = fixture.dispatch(
@@ -447,7 +491,12 @@ describe('group-scoped LIVE actions', () => {
         fixture.command(intent, 'finn', { allianceId: scope.id, audienceIds: scope.memberIds })
       )
     )
-    expect(second.reply).toBe(first.reply)
+    expect(second).toMatchObject({
+      reply: 'The alliance has already discussed this decision. See the earlier discussion above.',
+      replySpeaker: 'system',
+      status: 'completed',
+    })
+    expect(second.reply).not.toBe(first.reply)
     expect(fixture.state().social.energyBank.human).toBe(remaining)
     expect(
       getLiveConversationChoices(fixture.state(), 'finn', 'watch').find(

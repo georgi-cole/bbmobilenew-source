@@ -94,11 +94,9 @@ they do not guarantee that the contact was truthful. Delegation costs 1 energy,
 with at most two requests per game day. An expired or failed attempt is reported
 honestly and does not invent an offscreen success.
 
-Free text, guided choices and supported Advanced actions share the same command
-records. The ordinary Social grid is hidden by default in LIVE; Advanced game
-actions remain available for less common native management operations. Other
-game modes retain their existing interface. This is a shared simulation with AI
-dialogue and proposals, not a claim that every NPC decision is made by an LLM.
+Use your own words in a LIVE conversation to request an action. The game checks
+the request and shows the outcome from The Big Eye when the rules decide it.
+Direct links to a specific action open its original Social card.
 
 ## Alliance management and group conversations
 
@@ -123,11 +121,11 @@ new members do not inherit earlier group messages or the participants' private
 conversation history. Membership changes invalidate an in-flight reply to the
 old audience.
 
-Group controls support the selected alliance's management and a strategy
-consultation under the existing alliance rules. Bilateral pacts, private offers,
-personal vote promises and delegated errands remain in private conversations.
-The system does not treat one NPC's answer as unanimous consent or a binding
-vote from every member. Guided group controls remain available without AI.
+Use the alliance conversation to discuss strategy or manage the selected group.
+For example, ask who the group plans to vote out, or name the player you want to
+invite. The Big Eye reports the strategy consultation and counts only eligible
+voters toward its consensus. Bilateral pacts, private offers, personal vote
+promises and delegated errands use private conversations.
 
 ## Save, reload and restart
 
@@ -175,13 +173,11 @@ conservative paid rates even when a Gemini project has a free quota; the display
 amount is not a bill. The service does not enable billing, top up a project,
 automatically change provider or retry a failed provider generation.
 
-When AI is unavailable, guided choices appear in the same conversation, with
-the same costs, offers, memories and commitments. They run local game rules and
-do not spend provider tokens or create simulated token usage. The free-text
-provider control is unavailable until AI access returns; guided actions do not
-pretend to understand arbitrary text offline. A daily reply limit can recover on the next game day; a
-provider cooldown can recover after waiting. Permanent season budget exhaustion
-does not reset on a browser refresh or server restart.
+When AI access is unavailable, The Big Eye explains why and Social shows the
+original action cards. The cards use the existing game costs and leave the
+conversation history, relationships and commitments available. A daily limit
+resets on the next game day. For a provider cooldown, use Refresh connection
+after waiting. The season budget is saved across reloads and restarts.
 
 ## Focused retest
 
@@ -201,8 +197,8 @@ does not reset on a browser refresh or server restart.
    “I will get back to you”.
 6. Open conversations in nomination results, Safety results and voting. Dialogue
    should match the current events; unavailable actions should explain their rule.
-7. Test with AI disconnected or its limit reached. Use the guided conversation
-   and continue the same season, then reload to verify the records survive.
+7. Test with AI disconnected or its limit reached. Use the original Social
+   cards, then reload and check that your game and conversation history return.
 8. Found a group, open its group conversation, and talk to two different members.
    Check one shared transcript, one reply per turn, separate private histories,
    and the same allowance counters. Test a leader operation and a refused

@@ -58,17 +58,29 @@ import {
   manageAlliance,
   type AllianceManagementContext,
 } from '../../../social/reality/allianceManagement'
+import type { LiveSeasonClientState } from '../../../live/season/client'
 import { markSocialTutorialHandled } from '../../../onboarding/tutorialGuidePreference'
 import type { WeekendInterludeState } from '../../../types'
 
-const liveRuntime = vi.hoisted(() => ({ enabled: false }))
+const liveRuntime = vi.hoisted(() => ({
+  enabled: false,
+  client: null as LiveSeasonClientState | null,
+}))
 vi.mock('../../../live/season/runtime', () => ({
   get isLiveSeasonRuntime() {
     return liveRuntime.enabled
   },
 }))
+vi.mock('../../../live/season/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../live/season/client')>()
+  return {
+    ...actual,
+    useLiveSeasonClient: () => liveRuntime.client ?? actual.liveSeasonClient.getSnapshot(),
+  }
+})
 afterEach(() => {
   liveRuntime.enabled = false
+  liveRuntime.client = null
 })
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -190,20 +202,72 @@ function allianceContextForStore(
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 describe('SocialPanelV2 – visibility', () => {
-  it('uses the LIVE thread by default and retains the old controls only behind advanced actions', () => {
-    liveRuntime.enabled = true
-    const store = makeStore({ phase: 'social_1', liveSeason: true })
-    const actor = store.getState().game.players.find((player) => !player.isUser)!
-    act(() => store.dispatch(openSocialPanel({ actionId: 'live_chat', targetId: actor.id })))
-    renderPanel(store)
-    expect(screen.queryByRole('button', { name: 'Execute' })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Recent Activity log')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced game actions' }))
-    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled()
-    expect(screen.getByLabelText('Recent Activity log')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Hide advanced game actions' }))
-    expect(screen.queryByRole('button', { name: 'Execute' })).not.toBeInTheDocument()
-  })
+  it.each(['daily_limit', 'season_limit', 'season_budget_limit', 'provider_quota_exhausted'])(
+    'switches from free-text chat to the original action cards after %s',
+    (reason) => {
+      liveRuntime.enabled = true
+      const store = makeStore({ phase: 'social_1', liveSeason: true })
+      const before = store.getState().game
+      const human = before.players.find((player) => player.isUser)!
+      const actor = before.players.find((player) => !player.isUser)!
+      const session: NonNullable<LiveSeasonClientState['session']> = {
+        seasonId: before.gameId,
+        csrfToken: 'test-csrf',
+        provider: 'gemini',
+        model: 'test-model',
+        configured: true,
+        verified: true,
+        available: true,
+        messages: [],
+        limit: {
+          dailyReplies: 30,
+          deliveredReplies: 29,
+          remainingReplies: 1,
+          seasonRequests: 1,
+          seasonRequestLimit: 200,
+          committedMicroEur: 1,
+          seasonLimitMicroEur: 400_000,
+          globalCommittedMicroEur: 1,
+          globalLimitMicroEur: 600_000,
+        },
+      }
+      liveRuntime.client = {
+        seasonId: before.gameId,
+        day: before.week,
+        session,
+        pending: null,
+        error: null,
+        notice: null,
+        busy: false,
+        loading: false,
+      }
+      store.dispatch(openSocialPanel({ actionId: 'live_chat', targetId: actor.id }))
+      initManeuvers(store)
+      const view = renderPanel(store)
+      expect(screen.getByRole('textbox', { name: 'Your message' })).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Advanced game actions' })
+      ).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Execute' })).not.toBeInTheDocument()
+
+      if (reason === 'provider_quota_exhausted') {
+        liveRuntime.client = { ...liveRuntime.client, error: reason }
+      } else {
+        liveRuntime.client = {
+          ...liveRuntime.client,
+          session: { ...session, available: false, reason },
+        }
+      }
+      act(() => store.dispatch(setEnergyBankEntry({ playerId: human.id, value: 10 })))
+      expect(screen.queryByRole('textbox', { name: 'Your message' })).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Recent Activity log')).toBeInTheDocument()
+      const originalAction = view.container.querySelector('[data-action-id="idle"]')!
+      fireEvent.click(originalAction)
+      fireEvent.click(screen.getByRole('button', { name: 'Execute' }))
+      expect(store.getState().social.sessionLogs.length).toBeGreaterThan(0)
+      expect(store.getState().game.liveSeason?.conversationEntries ?? []).toHaveLength(0)
+    }
+  )
 
   it('records an advanced LIVE target pitch through the same conversation command exactly once', () => {
     liveRuntime.enabled = true
@@ -246,11 +310,7 @@ describe('SocialPanelV2 – visibility', () => {
         source: 'guided',
         intent: { kind: 'social', actionId: 'pitch_target', subjectId: subject.id },
       })
-      expect(
-        within(screen.getByRole('log', { name: 'Conversation history' })).getByText(
-          receipts[0].reply
-        )
-      ).toBeInTheDocument()
+      expect(screen.getByLabelText('Recent Activity log')).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }

@@ -98,7 +98,12 @@ import RealitySocialTutorialTour, {
 import ContextualGuidePrompt from '../../onboarding/ContextualGuidePrompt'
 import LiveSeasonConversation from '../../live/season/LiveSeasonConversation'
 import { isLiveSeasonRuntime } from '../../live/season/runtime'
-import { liveSeasonClient, useLiveSeasonClient } from '../../live/season/client'
+import {
+  liveSeasonClient,
+  liveSeasonFallbackReason,
+  useLiveSeasonClient,
+} from '../../live/season/client'
+import { isLiveSeasonChatPhase } from '../../live/season/protocol'
 import {
   executeLiveConversationCommand,
   LIVE_CONVERSATION_SOCIAL_ACTIONS,
@@ -258,9 +263,12 @@ export default function SocialPanelV2() {
   // but stop Redux changes to the season and social world from rerendering it.
   // Opening the panel reselects the latest slices before rendering its content.
   const game = useAppSelector((state) => state.game, comparePanelState)
-  const liveConversationMode = isLiveSeasonRuntime && game.liveSeason?.enabled === true
+  const liveSeasonEnabled = isLiveSeasonRuntime && game.liveSeason?.enabled === true
   const liveClient = useLiveSeasonClient()
-  const liveActionPending = liveConversationMode && Boolean(liveClient.busy || liveClient.pending)
+  const livePhase = liveSeasonEnabled && isLiveSeasonChatPhase(game.phase)
+  const liveConversationMode =
+    livePhase && !liveSeasonFallbackReason(liveClient, game.gameId, game.week)
+  const liveActionPending = livePhase && Boolean(liveClient.busy || liveClient.pending)
   const settings = useAppSelector((state) => state.settings, comparePanelState)
   const vip = useAppSelector((state) => state.vip, comparePanelState)
   const socialState = useAppSelector((state) => state.social, comparePanelState)
@@ -410,7 +418,6 @@ export default function SocialPanelV2() {
   }, [dispatch, socialPanelOpen, socialModuleAvailability])
 
   const [selectedTargets, setSelectedTargets] = useState<Set<string>>(new Set())
-  const [advancedLiveActions, setAdvancedLiveActions] = useState(false)
   const [primaryTargetId, setPrimaryTargetId] = useState<string | null>(null)
   const selectedReunionGuestId =
     finaleReunionSocialOpen && primaryTargetId && reunionGuestIds.has(primaryTargetId)
@@ -450,12 +457,12 @@ export default function SocialPanelV2() {
       setSelectedTargets(new Set([panelFocus.targetId]))
       // A LIVE invitation selects a conversation, never an executable social move.
       setSelectedActionId(panelFocus.actionId === 'live_chat' ? null : panelFocus.actionId)
-      if (liveConversationMode) setAdvancedLiveActions(panelFocus.actionId !== 'live_chat')
       setSelectedSubjectId(panelFocus.subjectId ?? null)
       setMoveFilter('all')
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [panelFocus, socialPanelOpen, liveConversationMode])
+  }, [panelFocus, socialPanelOpen])
+  const requestedSocialAction = Boolean(panelFocus?.actionId && panelFocus.actionId !== 'live_chat')
   const selectedAllianceRecord = selectedAllianceId
     ? socialState.reality.alliances[selectedAllianceId]
     : undefined
@@ -544,6 +551,26 @@ export default function SocialPanelV2() {
       socialPanelOpen ? resolveSocialTutorialVariant(activeProfileId, isGuest, dramaMode) : null
   )
   const [socialTutorialTourOpen, setSocialTutorialTourOpen] = useState(false)
+
+  useEffect(() => {
+    if (
+      !liveConversationMode ||
+      !socialPanelOpen ||
+      requestedSocialAction ||
+      socialTutorialTourOpen
+    )
+      return
+    const frame = window.requestAnimationFrame(() => {
+      // A prepared card should not hide the roster when AI chat becomes available again.
+      setSelectedActionId(null)
+      setSelectedAllianceId(null)
+      setSelectedSubjectId(null)
+      setMultiSelectActive(false)
+      setSwaySubjectIds([])
+      setMoveFilter('all')
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [liveConversationMode, socialPanelOpen, requestedSocialAction, socialTutorialTourOpen])
   const [, refreshContextualGuides] = useState(0)
 
   useEffect(() => {
@@ -1737,7 +1764,7 @@ export default function SocialPanelV2() {
     // A provider receipt may still change this same social state. Settle that
     // exact request before accepting another action through the advanced surface.
     const pendingLiveRequest = liveSeasonClient.getSnapshot()
-    if (liveConversationMode && (pendingLiveRequest.busy || pendingLiveRequest.pending)) {
+    if (livePhase && (pendingLiveRequest.busy || pendingLiveRequest.pending)) {
       setFeedbackMsg('Finish the pending LIVE reply before choosing another action.')
       return
     }
@@ -2146,6 +2173,7 @@ export default function SocialPanelV2() {
     isAllianceSway,
     isAllianceConsultation,
     liveConversationMode,
+    livePhase,
     selectedAllianceId,
     swaySubjectIds,
     clearCurrentOutcome,
@@ -2450,6 +2478,11 @@ export default function SocialPanelV2() {
     socialTutorialVariant !== null && socialPanelOpen && !socialTutorialTourOpen
   const showSocialTutorialTour =
     socialTutorialVariant !== null && socialPanelOpen && socialTutorialTourOpen
+  const showOriginalActions =
+    !liveConversationMode ||
+    requestedSocialAction ||
+    finaleReunionSocialOpen ||
+    showSocialTutorialTour
   const showAllianceContextGuide =
     dramaMode &&
     socialPanelOpen &&
@@ -3093,17 +3126,16 @@ export default function SocialPanelV2() {
             </section>
           )}
 
-          {liveConversationMode && (
-            <div ref={conversationRef}>
-              <LiveSeasonConversation
-                target={focusedPlayer}
-                advancedActionsOpen={advancedLiveActions}
-                onToggleAdvancedActions={() => setAdvancedLiveActions((open) => !open)}
-              />
-            </div>
-          )}
+          {livePhase &&
+            !requestedSocialAction &&
+            !finaleReunionSocialOpen &&
+            !showSocialTutorialTour && (
+              <div ref={conversationRef}>
+                <LiveSeasonConversation target={focusedPlayer} />
+              </div>
+            )}
 
-          {(!liveConversationMode || advancedLiveActions) && (
+          {showOriginalActions && (
             <section
               ref={movesRef}
               className="sp2-moves"
@@ -3358,7 +3390,7 @@ export default function SocialPanelV2() {
           )}
         </div>
 
-        {(!liveConversationMode || advancedLiveActions) && (
+        {showOriginalActions && (
           <footer className="sp2-footer sp2-footer--unified" data-reality-tutorial="footer">
             {pregnancyCelebration && (
               <span className="sp2-pregnancy-burst" aria-hidden="true">

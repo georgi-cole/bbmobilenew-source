@@ -1528,11 +1528,12 @@ export function buildAllianceConsultationPlan(
   if (agenda === 'block_strategy' || agenda === 'eviction_vote') {
     const nomineeIds = nominees.map((nominee) => nominee.id)
     if (nomineeIds.length === 0) return null
+    const nominatedAdvisors = new Set(advisors.filter((id) => nomineeIds.includes(id)))
     const noncommittalAdvisors: string[] = []
     const preferences = advisors.flatMap((advisorId) => {
       const legalNomineeIds = getAiEvictionVoteTargets(state.game, advisorId, nomineeIds)
       if (legalNomineeIds.length === 0) {
-        noncommittalAdvisors.push(advisorId)
+        if (!nominatedAdvisors.has(advisorId)) noncommittalAdvisors.push(advisorId)
         return []
       }
       const targetId = chooseAiEvictionVote(
@@ -1542,7 +1543,7 @@ export function buildAllianceConsultationPlan(
         state.game.seed ?? 0
       )
       if (isAllianceProtectedGameUnit(state, alliance, targetId)) {
-        noncommittalAdvisors.push(advisorId)
+        if (!nominatedAdvisors.has(advisorId)) noncommittalAdvisors.push(advisorId)
         return []
       }
       const firstChoice = nomineeIds.find((id) => id === targetId)
@@ -1576,11 +1577,26 @@ export function buildAllianceConsultationPlan(
               ),
       }))
     })
+    const ballotPreferences = preferences.filter(
+      ({ advisorId }) => !nominatedAdvisors.has(advisorId)
+    )
+    const survivalAppeals = [...nominatedAdvisors]
+      .map((id) => {
+        const name = playerName(state, id)
+        const alternatives = preferences
+          .filter(({ advisorId }) => advisorId === id)
+          .map(({ targetId }) => playerName(state, targetId))
+        const appeal = alternatives.length
+          ? ` In a survival appeal, ${name} urges the alliance to target ${formatPlayerNames(alternatives)}.`
+          : ''
+        return `${name} is nominated and cannot cast an eviction vote.${appeal}`
+      })
+      .join(' ')
     const isDoubleElimination = state.game.doubleEviction?.weekActive === true
     const read = isDoubleElimination
       ? summarizeAllianceSlate(
           state,
-          preferences,
+          ballotPreferences,
           agenda === 'eviction_vote'
             ? 'Double elimination vote plan'
             : 'Double elimination strategy',
@@ -1588,7 +1604,7 @@ export function buildAllianceConsultationPlan(
         )
       : summarizeAlliancePreferences(
           state,
-          preferences,
+          ballotPreferences,
           agenda === 'eviction_vote'
             ? 'Vote consensus'
             : agenda === 'block_strategy'
@@ -1606,15 +1622,20 @@ export function buildAllianceConsultationPlan(
         ...read.fallbackTargetIds.map((id) => `fallback:${id}`),
       ],
       agenda,
-      summary: `${advisors
-        .filter((id) => nomineeIds.includes(id))
-        .map(
-          (id) =>
-            `${playerName(state, id)} is nominated and cannot cast an eviction vote; their advice is a survival appeal, not a vote promise.`
-        )
-        .join(
-          ' '
-        )} ${read.summary}${agenda === 'block_strategy' ? ' These are provisional targets: Safety and any backup nomination can still change the block.' : ''}${noncommittalAdvisors.length ? ` ${noncommittalAdvisors.map((id) => playerName(state, id)).join(', ')} would not commit to the proposed group vote.` : ''}`.trim(),
+      summary: [
+        survivalAppeals,
+        ballotPreferences.length
+          ? read.summary
+          : 'No eligible recommendation for the group vote yet.',
+        agenda === 'block_strategy'
+          ? 'Safety and any backup nomination can still change the block.'
+          : '',
+        noncommittalAdvisors.length
+          ? `${noncommittalAdvisors.map((id) => playerName(state, id)).join(', ')} would not commit to the proposed group vote.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
       excusedAbsentIds,
       memberPlanBeliefs: isDoubleElimination
         ? buildConsultationSlateBeliefs(attendeeIds, actorId, read)

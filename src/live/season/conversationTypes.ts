@@ -1,3 +1,5 @@
+export const LIVE_CONVERSATION_SYSTEM_SPEAKER = 'the-big-eye'
+
 /** Shared, data-only commands. Every command is revalidated by the normal game rules. */
 export interface LiveConversationIntent {
   kind: 'social' | 'incoming' | 'alliance' | 'vote_commitment' | 'investigate'
@@ -26,10 +28,22 @@ export interface LiveConversationEntry {
   source: 'ai' | 'guided' | 'task'
   userText?: string
   reply: string
+  replySpeaker?: 'system' | 'housemate'
   status: 'completed' | 'declined' | 'pending' | 'unavailable' | 'stale'
   intent?: LiveConversationIntent
   /** Canonical decision identity for free repeats of a completed plan inquiry. */
   decisionKey?: string
+}
+
+/** Older saves can still identify command and validation notices by their outcome. */
+export function isLiveConversationSystemReply(entry: LiveConversationEntry): boolean {
+  if (entry.replySpeaker) return entry.replySpeaker === 'system'
+  return (
+    entry.status === 'stale' ||
+    (entry.status === 'unavailable' && entry.source !== 'task') ||
+    entry.intent?.kind === 'alliance' ||
+    entry.intent?.kind === 'vote_commitment'
+  )
 }
 
 export interface LiveConversationChoice {

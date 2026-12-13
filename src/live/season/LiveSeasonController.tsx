@@ -7,7 +7,7 @@ import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
 import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntimeConfig'
 import { useAppSelector } from '../../store/hooks'
 import type { AppDispatch, RootState } from '../../store/store'
-import { liveSeasonClient, useLiveSeasonClient } from './client'
+import { liveSeasonClient, liveSeasonFallbackReason, useLiveSeasonClient } from './client'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
 import { applyLiveConversationReceipt } from './coordinator'
 import { scheduleSettledLiveInitiative } from './initiativeScheduling'
@@ -72,7 +72,8 @@ export default function LiveSeasonController({ active = true }: { active?: boole
       client.day !== day ||
       client.session?.seasonId !== seasonId ||
       !client.session.configured ||
-      !client.session.available
+      !client.session.available ||
+      liveSeasonFallbackReason(client, seasonId, day)
     )
       return
     const requestId = `initiative:${seasonId}:${day}`
@@ -102,6 +103,7 @@ export default function LiveSeasonController({ active = true }: { active?: boole
           currentClient.session?.seasonId !== seasonId ||
           !currentClient.session.configured ||
           !currentClient.session.available ||
+          liveSeasonFallbackReason(currentClient, seasonId, day) ||
           attemptedInitiatives.current.has(requestId) ||
           currentClient.session.messages.some(
             (message) => message.kind === 'initiative' && message.day === day

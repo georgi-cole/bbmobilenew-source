@@ -869,3 +869,8 @@ store listings or change configured prices.
 - 2026-12-07: Reviewed the shorter Reality Mode offer and its sign-in flow.
   Signing in from the offer starts the preview and enables Reality Mode for
   the player. The existing duration, availability and purchase terms apply.
+
+- 2026-12-13: Reviewed the local LIVE conversation playtest and its return to
+  the existing Social cards when the AI allowance is unavailable. The test
+  uses the existing season rules for Social actions and alliance decisions.
+  Store listings, pricing, and access rules are unchanged.

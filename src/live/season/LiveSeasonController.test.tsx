@@ -62,7 +62,8 @@ vi.mock('./context', () => ({
   getLiveSeasonContextKey: (context: LiveSeasonContext) =>
     `${context.seasonId}:${context.day}:${context.phase}:${context.actor.id}:${JSON.stringify(context.nomineeIds)}`,
 }))
-vi.mock('./client', () => ({
+vi.mock('./client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./client')>()),
   useLiveSeasonClient: () => mocked.client,
   liveSeasonClient: {
     setScope: mocked.setScope,

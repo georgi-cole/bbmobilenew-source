@@ -79,8 +79,8 @@ export function applyLiveConversationReceipt(
       status: 'stale',
       reply:
         context?.language === 'bg'
-          ? 'Ситуацията се промени, докато отговарях. Нека обсъдим актуалния план.'
-          : 'The situation changed while I was replying. Let’s discuss the current plan.',
+          ? 'Играта продължи, преди да пристигне отговорът. Можеш да попиташ отново за текущата ситуация.'
+          : 'The game moved on before the reply arrived. You can ask again about the current situation.',
     }
     dispatch(recordLiveConversationEntry({ seasonId: receipt.seasonId, entry: stale }))
     return stale

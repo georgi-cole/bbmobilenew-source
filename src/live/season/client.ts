@@ -369,6 +369,36 @@ export function useLiveSeasonClient() {
   )
 }
 
+export function liveSeasonFallbackReason(
+  client: LiveSeasonClientState,
+  seasonId: string,
+  day: number
+): string | null {
+  if (client.seasonId !== seasonId || client.day !== day || client.pending) return null
+
+  if (
+    client.error &&
+    [
+      'server_unavailable',
+      'invalid_session',
+      'invalid_csrf',
+      'provider_unavailable',
+      'provider_quota_exhausted',
+      'provider_rate_limited',
+      'provider_billing_required',
+      'provider_auth_error',
+      'invalid_api_key',
+      'provider_result_unknown',
+    ].includes(client.error)
+  )
+    return client.error
+
+  if (client.session?.available === false && client.session.reason !== 'chat_in_flight')
+    return client.session.reason ?? 'server_unavailable'
+
+  return null
+}
+
 /** Stable reason codes stay in the transport; the surface owns the selected language. */
 export function liveSeasonReason(reason: string | undefined | null, bg: boolean): string {
   const messages: Record<string, [string, string]> = {
@@ -471,6 +501,10 @@ export function liveSeasonReason(reason: string | undefined | null, bg: boolean)
     invalid_target: [
       'Този съквартирант вече не е достъпен за разговор.',
       'This housemate is no longer available for a conversation.',
+    ],
+    provider_result_incomplete: [
+      'AI отговорът е непълен. Действието не е изпълнено. Можеш да опиташ отново.',
+      'The AI reply was incomplete. No action was taken. You can try your message again.',
     ],
     provider_result_unknown: [
       'Отговорът не е потвърден. Резервът остава в предпазния бюджет.',

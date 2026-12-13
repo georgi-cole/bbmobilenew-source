@@ -131,6 +131,8 @@ export interface LiveSeasonContext {
       leaderId?: string
       coLeaderId?: string
     }>
+    /** Only groups named by the human in an invitation to this private chat partner. */
+    namedInvitationGroups?: Array<{ id: string; name: string }>
     allianceOffers?: Array<{
       id: string
       kind: string

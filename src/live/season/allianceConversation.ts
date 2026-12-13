@@ -98,11 +98,15 @@ export function toLiveAllianceManagementCommand(
     }
   }
   const alliance = intent.allianceId && state.social.reality.alliances[intent.allianceId]
+  // The candidate can receive an invitation in their own private thread before
+  // joining. All other management still requires a shared current alliance.
+  const invitingPrivateCandidate =
+    !command.allianceId && intent.actionId === 'admit' && intent.subjectId === command.targetId
   if (
     !alliance ||
     !isCurrentAlliance(alliance) ||
     !alliance.memberIds.includes(human.id) ||
-    !alliance.memberIds.includes(command.targetId)
+    (!alliance.memberIds.includes(command.targetId) && !invitingPrivateCandidate)
   )
     return 'Choose a current alliance that you and this housemate share.'
   if (intent.actionId === 'renew') {

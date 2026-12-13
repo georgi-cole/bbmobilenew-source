@@ -233,7 +233,7 @@ function cachedGroupConsultation(
   state: RootState,
   intent: LiveConversationIntent,
   allianceId: string | undefined
-): Pick<LiveConversationEntry, 'reply' | 'status'> | undefined {
+): Pick<LiveConversationEntry, 'reply' | 'replySpeaker' | 'status'> | undefined {
   if (!allianceId || intent.kind !== 'social' || intent.actionId !== 'consult_alliance')
     return undefined
   const key = groupConsultationDecisionKey(state, allianceId)
@@ -247,7 +247,14 @@ function cachedGroupConsultation(
         entry.intent.actionId === 'consult_alliance' &&
         (entry.status === 'completed' || entry.status === 'declined')
     )
-  return previous ? { reply: previous.reply, status: previous.status } : undefined
+  return previous
+    ? {
+        reply:
+          'The alliance has already discussed this decision. See the earlier discussion above.',
+        replySpeaker: 'system',
+        status: previous.status,
+      }
+    : undefined
 }
 
 function socialAvailability(
@@ -554,6 +561,7 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
       const pending: LiveConversationEntry = {
         ...entry,
         status: 'pending',
+        replySpeaker: 'system',
         reply: 'This request was already started. It will not be executed twice.',
       }
       dispatch(recordLiveConversationEntry({ seasonId: command.seasonId, entry: pending }))
@@ -573,7 +581,7 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
         ? { ...command.intent, allianceId: group.id }
         : command.intent
     entry.intent = intent
-    let outcome: Pick<LiveConversationEntry, 'status' | 'reply'>
+    let outcome: Pick<LiveConversationEntry, 'status' | 'reply' | 'replySpeaker'>
     let disclosedDecisionKey: string | undefined
     if (intent.kind === 'social') {
       const { reason } = socialAvailability(state, command.targetId, intent, group?.id)
@@ -602,6 +610,7 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
           // humanFlow adds the canonical LOH disclosure and final consent result
           // to summary after the compatibility engine builds contextualSummary.
           reply: result.summary,
+          ...(group && intent.actionId === 'consult_alliance' ? { replySpeaker: 'system' } : {}),
         }
         if (result.success && intent.actionId === 'pitch_target' && intent.subjectId) {
           const revision = dispatch(
@@ -651,12 +660,14 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
         const updated = getState().social.incomingInteractions.find(
           (item) => item.id === interaction.id
         )
+        const notice = updated?.resolved
+          ? (updated.receipt?.text ?? updated.outcomeText)
+          : undefined
+        const housemateReply = updated?.resolved ? updated.reactionText : updated?.dialogue?.reply
         outcome = {
           status: updated?.resolved ? 'completed' : 'pending',
-          reply:
-            (updated?.resolved
-              ? (updated.receipt?.text ?? updated.outcomeText ?? updated.reactionText)
-              : updated?.dialogue?.reply) ?? `Reply recorded: ${option.label}.`,
+          reply: notice ?? housemateReply ?? `Reply recorded: ${option.label}.`,
+          replySpeaker: notice || !housemateReply ? 'system' : 'housemate',
         }
       }
     } else if (intent.kind === 'alliance') {
