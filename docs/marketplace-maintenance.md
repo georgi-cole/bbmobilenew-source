@@ -44,6 +44,10 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-14: Reviewed the local LIVE Incoming popup and queue. Ignore uses
+  the game's existing relationship response. The Marketplace catalog still
+  describes the active prices, benefits and purchase access.
+
 - 2026-12-14: Reviewed the local LIVE playtest changes to the Faux TV Social
   prompts and the required Incoming gate. Opening a required LIVE conversation
   permits progression while its offer can still be answered. Existing

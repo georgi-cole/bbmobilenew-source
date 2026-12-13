@@ -1480,10 +1480,15 @@ describe('FloatingActionBar with important Incoming', () => {
     for (const offer of offers) store.dispatch(pushIncomingInteraction(offer))
     renderFAB(store)
     const play = screen.getByRole('button', { name: 'Advance to next phase' })
-    expect(screen.getByRole('button', { name: 'Incoming requests (2)' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Incoming requests (1)' })).toBeVisible()
     fireEvent.click(play)
     expect(store.getState().game.phase).toBe('social_1')
-    for (const [index, offer] of offers.entries()) {
+    expect(store.getState().social.incomingInteractions.filter((entry) => entry.read)).toHaveLength(
+      1
+    )
+    for (const offer of store
+      .getState()
+      .social.incomingInteractions.filter((entry) => !entry.read)) {
       const requestId = liveIncomingEntryId(offer.id)
       act(() => {
         store.dispatch(
@@ -1505,7 +1510,7 @@ describe('FloatingActionBar with important Incoming', () => {
         store.dispatch(markIncomingInteractionRead(offer.id))
       })
       expect(
-        screen.queryByRole('button', { name: `Incoming requests (${2 - index})` })
+        screen.queryByRole('button', { name: 'Incoming requests (1)' })
       ).not.toBeInTheDocument()
     }
     fireEvent.click(play)

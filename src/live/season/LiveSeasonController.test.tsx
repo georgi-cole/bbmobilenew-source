@@ -4,6 +4,8 @@ import type { RootState } from '../../store/store'
 import type { LiveSeasonClientState } from './client'
 import type { LiveSeasonContext, LiveSeasonReplyReceipt } from './protocol'
 import LiveSeasonController from './LiveSeasonController'
+import { addPresentationEventClaim } from '../../broadcasting/fauxTvPresentation'
+import { claimPresentationEvent } from '../../store/gameSlice'
 import { createIncomingInteraction } from '../../social/incomingInteractionFactory'
 import { LIVE_INITIATIVE_IDLE_MS, LIVE_INITIATIVE_POLL_MS } from './initiativeScheduling'
 
@@ -160,14 +162,28 @@ describe('normal-season LIVE controller', () => {
         text: 'Имам предложение.',
       },
     ]
-    render(<LiveSeasonController />)
+    const { rerender } = render(<LiveSeasonController />)
     expect(mocked.send).not.toHaveBeenCalled()
     expect(screen.getByText('Lia иска да говорите.')).toBeInTheDocument()
+    mocked.dispatch.mockImplementationOnce((action) =>
+      action(
+        (nested: unknown) => {
+          mocked.dispatch(nested)
+          if (claimPresentationEvent.match(nested))
+            mocked.state.game.presentationEventClaims = addPresentationEventClaim(
+              mocked.state.game.presentationEventClaims,
+              nested.payload
+            )
+        },
+        () => mocked.state
+      )
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Отвори разговора' }))
     expect(mocked.dispatch).toHaveBeenCalledWith({
       type: 'social/openSocialPanel',
       payload: { targetId: 'lia', actionId: 'live_chat' },
     })
+    rerender(<LiveSeasonController />)
     expect(screen.queryByText('Lia иска да говорите.')).not.toBeInTheDocument()
   })
 

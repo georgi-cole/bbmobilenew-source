@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useStore } from 'react-redux'
 import { useI18n } from '../../i18n'
-import { openSocialPanel } from '../../social/socialSlice'
 import { getStatus as getSocialDriverStatus } from '../../social/socialAIDriver'
 import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
 import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntimeConfig'
@@ -11,6 +10,12 @@ import { liveSeasonClient, liveSeasonFallbackReason, useLiveSeasonClient } from 
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
 import { applyLiveConversationReceipt } from './coordinator'
 import { scheduleSettledLiveInitiative } from './initiativeScheduling'
+import {
+  finishLiveIncoming,
+  finishLiveInitiative,
+  selectLiveInitiativePopup,
+  selectLiveIncomingPopup,
+} from './incoming'
 import { isLiveSeasonRuntime } from './runtime'
 import './LiveSeason.css'
 
@@ -23,14 +28,16 @@ export default function LiveSeasonController({ active = true }: { active?: boole
     (state) => isLiveSeasonRuntime && state.game.liveSeason?.enabled === true
   )
   const seasonId = useAppSelector((state) => state.game.gameId)
+  const game = useAppSelector((state) => state.game)
   const day = useAppSelector((state) => state.game.week)
   const phase = useAppSelector((state) => state.game.phase)
   const players = useAppSelector((state) => state.game.players)
   const complete = useAppSelector((state) => state.finale?.isComplete === true)
   const socialOpen = useAppSelector((state) => state.social.panelOpen)
+  const inboxOpen = useAppSelector((state) => state.social.incomingInboxOpen)
   const client = useLiveSeasonClient()
+  const popup = useAppSelector((state) => selectLiveIncomingPopup(state, client))
   const attemptedInitiatives = useRef(new Set<string>())
-  const [dismissedNotice, setDismissedNotice] = useState<string | null>(null)
   const human = players.find((player) => player.isUser)
   const canParticipate = Boolean(
     human &&
@@ -81,6 +88,7 @@ export default function LiveSeasonController({ active = true }: { active?: boole
       client.loading ||
       client.busy ||
       client.pending ||
+      popup ||
       client.seasonId !== seasonId ||
       client.day !== day ||
       client.session?.seasonId !== seasonId ||
@@ -128,7 +136,8 @@ export default function LiveSeasonController({ active = true }: { active?: boole
         if (
           state.social.incomingInteractions?.some(
             (interaction) =>
-              getIncomingInteractionResponsePolicy(interaction) === 'required' &&
+              !interaction.read &&
+              getIncomingInteractionResponsePolicy(interaction) !== 'readOnly' &&
               isCurrentIncomingConversation(state, interaction)
           )
         )
@@ -155,28 +164,46 @@ export default function LiveSeasonController({ active = true }: { active?: boole
         void liveSeasonClient.send(context, '', 'initiative', requestId).catch(() => undefined)
       },
     })
-  }, [enabled, active, canParticipate, seasonId, day, phase, client, appStore])
+  }, [enabled, active, canParticipate, seasonId, day, phase, client, appStore, popup])
 
-  const initiative =
-    client.session?.seasonId === seasonId
-      ? client.session.messages
-          .filter(
-            (message) =>
-              message.day === day && message.kind === 'initiative' && message.role === 'assistant'
-          )
-          .at(-1)
-      : undefined
+  const popupActor = popup && players.find(({ id }) => id === popup.fromId)
+  if (active && enabled && canParticipate && !socialOpen && !inboxOpen && popup && popupActor) {
+    const respond = (choice: 'open' | 'ignore') =>
+      (appStore.dispatch as AppDispatch)(finishLiveIncoming(popup.id, choice, client, bg))
+    return (
+      <aside
+        className="live-season-incoming"
+        aria-label={bg ? 'Нов LIVE разговор' : 'New LIVE conversation'}
+      >
+        <p role="status">
+          <span>LIVE</span>
+          <strong>{popupActor.name}</strong>
+        </p>
+        <p>{popup.text}</p>
+        <div>
+          <button type="button" onClick={() => respond('open')}>
+            {bg ? 'Отвори разговора' : 'Open conversation'}
+          </button>
+          <button type="button" onClick={() => respond('ignore')}>
+            {bg ? 'Игнорирай' : 'Ignore'}
+          </button>
+        </div>
+      </aside>
+    )
+  }
+
+  const initiative = selectLiveInitiativePopup(game, client)
   const actor = initiative && players.find((player) => player.id === initiative.targetId)
   if (
     !active ||
     !enabled ||
     !canParticipate ||
     socialOpen ||
+    inboxOpen ||
     phase !== 'social_1' ||
     !initiative ||
     !actor ||
-    ['evicted', 'jury'].includes(actor.status) ||
-    dismissedNotice === initiative.id
+    ['evicted', 'jury'].includes(actor.status)
   )
     return null
 
@@ -189,23 +216,23 @@ export default function LiveSeasonController({ active = true }: { active?: boole
         <span>LIVE</span>
         {bg ? `${actor.name} иска да говорите.` : `${actor.name} wants to talk.`}
       </p>
+      <p>{initiative.text}</p>
       <div>
         <button
           type="button"
-          onClick={() => {
-            setDismissedNotice(initiative.id)
-            appStore.dispatch(openSocialPanel({ targetId: actor.id, actionId: 'live_chat' }))
-          }}
+          onClick={() =>
+            (appStore.dispatch as AppDispatch)(finishLiveInitiative(initiative, 'open', bg))
+          }
         >
           {bg ? 'Отвори разговора' : 'Open conversation'}
         </button>
         <button
           type="button"
-          className="live-season-incoming__dismiss"
-          aria-label={bg ? 'Скрий известието' : 'Dismiss notification'}
-          onClick={() => setDismissedNotice(initiative.id)}
+          onClick={() =>
+            (appStore.dispatch as AppDispatch)(finishLiveInitiative(initiative, 'ignore', bg))
+          }
         >
-          ×
+          {bg ? 'Игнорирай' : 'Ignore'}
         </button>
       </div>
     </aside>

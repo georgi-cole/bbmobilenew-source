@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { LiveSeasonClient, liveSeasonFallbackReason } from './client'
+import { parseLiveSeasonChatRequest } from './chatRequest'
 import {
   getLiveSeasonContextKey,
   type LiveSeasonChatRequest,
@@ -80,6 +81,64 @@ function pendingStore() {
 }
 
 describe('full-season local AI client', () => {
+  it('keeps sending after older or oversized context would have caused a 422', async () => {
+    const c = context()
+    c.socialRevision = 'unchanged-game-evidence'
+    c.actor.events = [
+      {
+        day: c.day + 1,
+        phase: 'social_1',
+        actorId: 'lia',
+        kind: 'INCOMING',
+        targetIds: [],
+        outcome: 'SUCCESS',
+      },
+    ]
+    c.actor.canonicalConversation = Array.from({ length: 8 }, (_, i) => ({
+      requestId: `older-${i}`,
+      day: c.day,
+      phase: 'social_1',
+      status: 'completed',
+      userText: 'данни'.repeat(160),
+      reply: 'история'.repeat(170),
+    }))
+    c.actor.promises = Array.from({ length: 8 }, (_, i) => ({
+      id: `promise-${i}`,
+      kind: 'vote',
+      promisorId: 'lia',
+      beneficiaryIds: ['human'],
+      status: 'ACTIVE',
+      terms: Object.fromEntries(
+        Array.from({ length: 12 }, (_, key) => [`term${key}`, 'д'.repeat(240)])
+      ),
+    }))
+    c.moves = {
+      social: { ask_loh_target: null },
+      alliances: {},
+      pact: true,
+      found: false,
+      voteTargets: [],
+      investigationContacts: [],
+      reportContacts: [],
+    }
+    const fetchImpl = vi.fn<typeof fetch>(async (url, options) => {
+      if (String(url).startsWith('/live-season/session')) return response(status())
+      const body = String(options?.body)
+      const wire = parseLiveSeasonChatRequest(JSON.parse(body))
+      expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(48_000)
+      expect(wire?.context.actor.events).toEqual([])
+      expect(wire?.context.moves).toEqual(c.moves)
+      expect(wire && getLiveSeasonContextKey(wire.context)).toBe(getLiveSeasonContextKey(c))
+      return response({ status: 'ok', chat: status() })
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    await client.send(c, 'hey, who are we going to eleiminate today')
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(client.getSnapshot().pending).toBeNull()
+  })
+
   it('shares the initial cookie bootstrap across StrictMode refreshes before a cookie exists', async () => {
     let releaseCookie!: () => void
     const cookieGate = new Promise<void>((resolve) => {

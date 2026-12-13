@@ -342,13 +342,6 @@
   cursor: pointer;
 }
 
-.live-season-incoming .live-season-incoming__dismiss {
-  min-width: 2.75rem;
-  border-color: transparent;
-  background: transparent;
-  font-size: 1.3rem;
-}
-
 .live-season-incoming button:focus-visible {
   outline: 2px solid #e1c98e;
   outline-offset: 2px;
@@ -360,6 +353,48 @@
   gap: 0.6rem;
   min-height: 2.75rem;
   cursor: pointer;
+}
+
+.live-season-chat__thinking {
+  align-self: flex-start;
+  display: flex;
+  gap: 0.32rem;
+  padding: 0.75rem;
+  border-radius: 0.75rem;
+  background: #261b32;
+  color: #d7bdeb;
+}
+
+.live-season-chat__thinking span {
+  width: 0.32rem;
+  height: 0.32rem;
+  border-radius: 50%;
+  background: currentColor;
+  animation: live-season-thinking 1s ease-in-out infinite alternate;
+}
+
+.live-season-chat__thinking span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.live-season-chat__thinking span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes live-season-thinking {
+  from {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-0.2rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-season-chat__thinking span {
+    animation: none;
+  }
 }
 
 .live-season-settings__remember input {

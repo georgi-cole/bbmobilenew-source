@@ -10,6 +10,7 @@ export const LIVE_SEASON_TEST_POLICY = Object.freeze({
   dailyInitiatives: 1,
   maxTextCharacters: 800,
   maxInputBytes: 24_000,
+  maxRequestBytes: 48_000,
   maxOutputTokens: 480,
   reservationMicroEur: 20_000,
   globalLimitMicroEur: 600_000,

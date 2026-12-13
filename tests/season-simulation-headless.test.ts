@@ -33,6 +33,7 @@ import {
   getLiveConversationMoves,
 } from '../src/live/season/commands'
 import { bindLiveConversationMove } from '../server/live/seasonChatMoves'
+import { parseLiveSeasonChatRequest } from '../server/live/seasonChatContext'
 import { selectRequiredIncomingDecision } from '../src/social/incomingDecisions'
 import { respondToIncomingInteraction } from '../src/social/incomingInteractions'
 import {
@@ -585,6 +586,28 @@ async function runOneSeason(
             }
           }
           aiSocialActions += socialAIDriver.runCurrentPhaseSynchronously()
+          if (live && (currentPhase === 'social_1' || currentPhase === 'social_2')) {
+            const state = store.getState()
+            for (const actor of state.game.players.filter(
+              (p) => !p.isUser && !['evicted', 'jury'].includes(p.status)
+            )) {
+              const text = 'Who are we going to eliminate today?'
+              const context = buildLiveSeasonContext(state, actor.id, text)
+              if (!context?.humanActive) continue
+              const request = JSON.parse(
+                JSON.stringify({
+                  requestId: 'headless-chat-wire',
+                  kind: 'chat',
+                  text,
+                  context: { ...context, moves: getLiveConversationMoves(state, context) },
+                })
+              )
+              expect(
+                parseLiveSeasonChatRequest(request),
+                `LIVE chat wire contract on day ${state.game.week} ${currentPhase} for ${actor.id}`
+              ).not.toBeNull()
+            }
+          }
         })
       )
       const after = store.getState().game

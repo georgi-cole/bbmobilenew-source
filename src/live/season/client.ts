@@ -12,6 +12,7 @@ import {
   type LiveSeasonStatus,
 } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
+import { prepareLiveSeasonChatRequest } from './chatRequest'
 
 const PENDING_KEY = 'the-big-eye:live-season:pending:v1'
 type PendingStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
@@ -348,7 +349,12 @@ export class LiveSeasonClient {
       (!text.trim() || text.length > LIVE_SEASON_TEST_POLICY.maxTextCharacters)
     )
       throw new Error('invalid_message')
-    this.keepPending({ requestId, kind, text: text.trim(), context })
+    const request = prepareLiveSeasonChatRequest({ requestId, kind, text: text.trim(), context })
+    if (!request) {
+      this.update({ error: 'invalid_command' })
+      throw new Error('invalid_command')
+    }
+    this.keepPending(request)
     await this.retry(kind === 'chat')
   }
 
@@ -496,6 +502,8 @@ export function liveSeasonFallbackReason(
     [
       'server_unavailable',
       'network_unknown',
+      'invalid_command',
+      'context_limit',
       'invalid_session',
       'session_mismatch',
       'saved_key_mismatch',
@@ -549,8 +557,12 @@ export function liveSeasonReason(reason: string | undefined | null, bg: boolean)
       'The local connection is out of date. Refresh it, then send your message again.',
     ],
     invalid_command: [
-      'Заявката не беше приета. Отвори разговора отново в текущата игрова фаза.',
-      'The request was not accepted. Reopen the conversation in the current game phase.',
+      'AI разговорът не можа да се отвори с текущите данни за играта.',
+      'The AI conversation could not use the current game data.',
+    ],
+    context_limit: [
+      'Текущият контекст е твърде голям за AI отговор.',
+      'The current conversation context is too large for an AI reply.',
     ],
     provider_auth_error: [
       'AI доставчикът отхвърли ключа. Провери го в настройките.',

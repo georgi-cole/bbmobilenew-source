@@ -851,7 +851,7 @@ export function createLiveSeasonChat(options: {
         return response({ status: 'rejected', reason: 'invalid_content_type' }, 415)
       let body: unknown
       try {
-        body = await boundedJson(request, 48_000)
+        body = await boundedJson(request, LIMIT.maxRequestBytes)
       } catch {
         return response({ status: 'rejected', reason: 'invalid_command' }, 422)
       }

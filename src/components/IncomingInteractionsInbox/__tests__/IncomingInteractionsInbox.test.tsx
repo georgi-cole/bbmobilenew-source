@@ -121,8 +121,55 @@ describe('IncomingInteractionsInbox', () => {
       text: 'Can we agree to protect each other?',
     })
     act(() => store.dispatch(openIncomingInbox()))
-    fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
+    expect(screen.queryByRole('button', { name: 'Open conversation' })).not.toBeInTheDocument()
     expect(store.getState().game.liveSeason?.conversationEntries).toHaveLength(1)
+  })
+
+  it('resolves Ignore and adds The Big Eye’s walk-away notice once', () => {
+    liveRuntime.enabled = true
+    const game = createInitialGameState()
+    game.phase = 'social_1'
+    game.liveSeason = { enabled: true, version: 1, weekendsEnabled: false, appliedReplyIds: [] }
+    const store = makeInboxStoreForGame(game)
+    const actor = getNonUserPlayer(store)
+    const human = game.players.find((player) => player.isUser)!
+    const affinity = () =>
+      store.getState().social.relationships[actor.id]?.[human.id]?.affinity ?? 0
+    const initial = affinity()
+    store.dispatch(
+      pushIncomingInteraction({
+        id: 'walk-away',
+        fromId: actor.id,
+        type: 'check_in',
+        text: 'Can we talk?',
+        createdAt: 1,
+        createdWeek: game.week,
+        expiresAtWeek: game.week,
+        read: false,
+        resolved: false,
+        requiresResponse: true,
+      })
+    )
+    store.dispatch(openIncomingInbox())
+    renderInbox(store)
+    fireEvent.click(screen.getByRole('button', { name: 'Ignore' }))
+    expect(store.getState().social.incomingInteractions[0]).toMatchObject({
+      read: true,
+      resolved: true,
+      resolvedWith: 'ignore',
+    })
+    expect(affinity()).toBeLessThan(initial)
+    expect(selectRequiredIncomingDecision(store.getState())).toBeNull()
+    const timeline = conversationTimeline(
+      [],
+      store.getState().game.liveSeason?.conversationEntries ?? [],
+      actor.id
+    )
+    expect(timeline.map(({ role, text }) => [role, text])).toEqual([
+      ['assistant', 'Can we talk?'],
+      ['system', `You walked away and left ${actor.name} without a response.`],
+    ])
+    expect(screen.queryByRole('button', { name: 'Ignore' })).not.toBeInTheDocument()
   })
 
   it('moves an opened optional LIVE message out of Incoming', () => {

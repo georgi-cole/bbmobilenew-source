@@ -123,6 +123,7 @@ export function selectSocialOpportunity(
   visibleTipKind?: SocialOpportunity['kind']
 ): SocialOpportunity | null {
   const { game, social } = state
+  if (isLiveSeasonRuntime && game.liveSeason?.enabled) return null
   if (
     game.seasonFinale ||
     (game.voteResults && !game.awaitingTieBreak) ||
@@ -155,7 +156,7 @@ export function selectSocialOpportunity(
       if (label) return { kind: 'incoming', label, interactionId: interaction.id }
     }
   }
-  if ((isLiveSeasonRuntime && game.liveSeason?.enabled) || !canShowTip('social')) return null
+  if (!canShowTip('social')) return null
 
   const drama = getEffectiveSocialMode(state) === 'drama'
   const vox = game.voxPopuli?.status === 'active'

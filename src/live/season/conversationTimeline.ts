@@ -111,7 +111,7 @@ export function conversationTimeline(
           : {}),
         status: recoveredReply ? 'completed' : entry.status,
         initiative:
-          entry.source === 'incoming' ||
+          (entry.source === 'incoming' && entry.replySpeaker !== 'system') ||
           turn.messages.some((message) => message.kind === 'initiative'),
       })
       return lines

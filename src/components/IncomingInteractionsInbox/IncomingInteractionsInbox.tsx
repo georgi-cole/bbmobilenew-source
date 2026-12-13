@@ -55,6 +55,7 @@ import {
   type IncomingInteractionResponsePolicy,
 } from '../../social/socialRuntimeConfig'
 import {
+  isCurrentIncomingConversation,
   isRequiredIncomingDecision,
   selectRequiredIncomingDecision,
 } from '../../social/incomingDecisions'
@@ -83,10 +84,8 @@ import {
 import IncomingInteractionIcon from './IncomingInteractionIcon'
 import { isLiveSeasonRuntime } from '../../live/season/runtime'
 import { isLiveSeasonChatPhase } from '../../live/season/protocol'
-import {
-  liveIncomingEntryId,
-  recordLiveConversationEntry,
-} from '../../live/season/conversationState'
+import { liveIncomingEntryId } from '../../live/season/conversationState'
+import { finishLiveIncoming, recordLiveIncomingOpener } from '../../live/season/incoming'
 import { liveSeasonFallbackReason, useLiveSeasonClient } from '../../live/season/client'
 import './IncomingInteractionsInbox.css'
 
@@ -693,14 +692,12 @@ export default function IncomingInteractionsInbox() {
         ({ interaction, policy }) =>
           recentlyResolvedIds.has(interaction.id) ||
           (!interaction.resolved &&
-            !(
-              liveThreadsAvailable &&
-              policy === 'optional' &&
-              interaction.read &&
-              openedLiveEntries.has(liveIncomingEntryId(interaction.id))
-            ))
+            (!liveThreadsAvailable ||
+              policy === 'readOnly' ||
+              (!interaction.read &&
+                isCurrentIncomingConversation({ game, social: { reality } }, interaction))))
       ),
-    [sortedInteractions, recentlyResolvedIds, liveThreadsAvailable, openedLiveEntries]
+    [sortedInteractions, recentlyResolvedIds, liveThreadsAvailable, game, reality]
   )
   const resolvedInteractions = useMemo(
     () =>
@@ -828,31 +825,37 @@ export default function IncomingInteractionsInbox() {
             type="button"
             className="inbox-action inbox-action--positive"
             onClick={() => {
-              if (!opened)
+              if (interaction) {
                 dispatch(
-                  recordLiveConversationEntry({
-                    seasonId: game.gameId,
-                    entry: {
-                      id: requestId,
-                      requestId,
-                      targetId: actorId,
-                      day: interaction?.createdDay ?? interaction?.createdWeek ?? currentWeek,
-                      phase: interaction?.createdPhase ?? game.phase,
-                      createdAt: interaction?.createdAt ?? Date.now(),
-                      source: 'incoming',
-                      reply: text,
-                      replySpeaker: 'housemate',
-                      status: 'completed',
-                    },
-                  })
+                  finishLiveIncoming(interaction.id, 'open', liveClient, language.startsWith('bg'))
                 )
-              if (interaction) dispatch(markIncomingInteractionRead(interaction.id))
+                return
+              }
+              if (!opened) dispatch(recordLiveIncomingOpener(game, entryId, actorId, text))
               dispatch(closeIncomingInbox())
               dispatch(openSocialPanel({ targetId: actorId, actionId: 'live_chat' }))
             }}
           >
             {language.startsWith('bg') ? 'Отвори разговора' : 'Open conversation'}
           </button>
+          {interaction && (
+            <button
+              type="button"
+              className="inbox-action"
+              onClick={() =>
+                dispatch(
+                  finishLiveIncoming(
+                    interaction.id,
+                    'ignore',
+                    liveClient,
+                    language.startsWith('bg')
+                  )
+                )
+              }
+            >
+              {language.startsWith('bg') ? 'Игнорирай' : 'Ignore'}
+            </button>
+          )}
         </div>
       </article>
     )

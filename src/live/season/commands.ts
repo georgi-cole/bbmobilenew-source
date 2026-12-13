@@ -853,7 +853,7 @@ export function getLiveConversationChoices(
 }
 
 function addMoveSubject(actions: LiveMoveSubjects, actionId: string, subjectId?: string) {
-  actions[actionId] = subjectId ? [...(actions[actionId] ?? []), subjectId] : null
+  actions[actionId] = subjectId ? [...new Set([...(actions[actionId] ?? []), subjectId])] : null
 }
 
 /** Derive what the model can propose from the same choices the Social engine exposes. */
@@ -893,9 +893,10 @@ export function getLiveConversationMoves(
       interactionId &&
       choiceId &&
       visibleOffers.has(interactionId)
-    )
-      (incoming[interactionId] ??= []).push(choiceId)
-    else if (intent.kind === 'alliance' && alliancesOpen && actionId && !intent.interactionId) {
+    ) {
+      const options = (incoming[interactionId] ??= [])
+      if (!options.includes(choiceId)) options.push(choiceId)
+    } else if (intent.kind === 'alliance' && alliancesOpen && actionId && !intent.interactionId) {
       if (actionId === 'found') moves.found = true
       else if (intent.allianceId) {
         const group = visibleAlliances.get(intent.allianceId)

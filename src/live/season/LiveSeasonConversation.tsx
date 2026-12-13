@@ -55,6 +55,11 @@ export default function LiveSeasonConversation({
   const [threadSelections, setThreadSelections] = useState<Record<string, string>>({})
   const [speakerSelections, setSpeakerSelections] = useState<Record<string, string>>({})
   const [threadNotice, setThreadNotice] = useState<{ key: string; text: string } | null>(null)
+  const [presentingTurn, setPresentingTurn] = useState<{
+    key: string
+    requestId: string
+    text: string
+  } | null>(null)
   const log = useRef<HTMLDivElement>(null)
   const human = game.players.find((player) => player.isUser)
   const activeGroups = Object.values(social?.reality?.alliances ?? {}).filter(
@@ -141,8 +146,23 @@ export default function LiveSeasonConversation({
         settledRequestIds
       )
   const key = selectedAlliance ? `${game.gameId}:alliance:${selectedAlliance.id}` : privateKey
+  const inThreadTurn = presentingTurn?.key === key ? presentingTurn : null
+  const pending = client.pending
+  const recoveringTurn =
+    client.busy &&
+    pending?.kind === 'chat' &&
+    pending.context.seasonId === game.gameId &&
+    (selectedAlliance
+      ? pending.context.alliance?.id === selectedAlliance.id
+      : !pending.context.alliance && pending.context.actor.id === target?.id)
+      ? pending
+      : null
+  const thinking = inThreadTurn ?? recoveringTurn
+  const visibleMessages = thinking
+    ? messages.filter((message) => message.requestId !== thinking.requestId)
+    : messages
   const draft = drafts[key] ?? ''
-  const waiting = client.busy || client.loading
+  const waiting = Boolean(presentingTurn) || client.busy || client.loading
   const canSend = Boolean(
     targetActive &&
     phaseOpen &&
@@ -206,14 +226,14 @@ export default function LiveSeasonConversation({
     }
     return records.slice(-8)
   })()
-  const latestId = messages.at(-1)?.id
-  const latestText = messages.at(-1)?.text
+  const latestId = thinking?.requestId ?? visibleMessages.at(-1)?.id
+  const latestText = thinking?.text ?? visibleMessages.at(-1)?.text
   const serviceReason =
     client.error ?? (session?.reason === 'chat_in_flight' ? session.reason : null)
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [latestId, latestText, target?.id, selectedAlliance?.id])
+  }, [latestId, latestText, target?.id, selectedAlliance?.id, thinking?.requestId])
 
   async function send() {
     if (
@@ -226,10 +246,15 @@ export default function LiveSeasonConversation({
     const state = appStore.getState()
     const context = buildLiveSeasonContext(state, target.id, draft, selectedAlliance?.id)
     if (!context || !isLiveSeasonChatPhase(context.phase)) return
+    const requestId = crypto.randomUUID()
+    setPresentingTurn({ key, requestId, text: draft.trim() })
+    const minimumThinkingTime = new Promise<void>((resolve) => window.setTimeout(resolve, 420))
     try {
       await liveSeasonClient.send(
         { ...context, moves: getLiveConversationMoves(state, context) },
-        draft
+        draft,
+        'chat',
+        requestId
       )
       setThreadNotice(null)
       if (
@@ -243,6 +268,9 @@ export default function LiveSeasonConversation({
       setDrafts((previous) => (previous[key] === draft ? { ...previous, [key]: '' } : previous))
     } catch {
       // Unknown requests keep their exact identity and the player's draft.
+    } finally {
+      await minimumThinkingTime
+      setPresentingTurn((current) => (current?.requestId === requestId ? null : current))
     }
   }
 
@@ -398,7 +426,7 @@ export default function LiveSeasonConversation({
           aria-relevant="additions text"
           tabIndex={0}
         >
-          {messages.length === 0 && (
+          {visibleMessages.length === 0 && !thinking && (
             <p className="live-season-chat__empty">
               {target
                 ? bg
@@ -409,7 +437,7 @@ export default function LiveSeasonConversation({
                   : 'Choose a portrait from the roster above.'}
             </p>
           )}
-          {messages.map((message) => (
+          {visibleMessages.map((message) => (
             <article
               key={message.id}
               className={`live-season-chat__message live-season-chat__message--${message.role}`}
@@ -467,6 +495,25 @@ export default function LiveSeasonConversation({
               <p>{message.text}</p>
             </article>
           ))}
+          {thinking && !fallbackReason && (
+            <>
+              <article className="live-season-chat__message live-season-chat__message--user">
+                <header>
+                  <span>{bg ? 'Ти' : 'You'}</span>
+                </header>
+                <p>{thinking.text}</p>
+              </article>
+              <div
+                className="live-season-chat__thinking"
+                role="status"
+                aria-label={bg ? 'Обмисля отговора си' : 'Thinking'}
+              >
+                <span aria-hidden="true" />
+                <span aria-hidden="true" />
+                <span aria-hidden="true" />
+              </div>
+            </>
+          )}
         </div>
 
         {!selectedAlliance && commitments.length > 0 && (

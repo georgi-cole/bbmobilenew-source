@@ -225,13 +225,33 @@ describe('LIVE conversation within the normal Social panel', () => {
         actor: { id: 'lia' },
         moves: { social: { ask_loh_target: null } },
       }),
-      'Нека обсъдим следващия вот.'
+      'Нека обсъдим следващия вот.',
+      'chat',
+      expect.any(String)
     )
     expect(mocked.moves).toHaveBeenCalledWith(
       mocked.state,
       expect.objectContaining({ actor: { id: 'lia' } })
     )
     expect(input).toHaveValue('')
+  })
+
+  it('shows the submitted message and thinking dots even for an instant reply', async () => {
+    vi.useFakeTimers()
+    try {
+      mocked.language = 'en'
+      render(<LiveSeasonConversation target={lia} />)
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), {
+        target: { value: 'How are you, Lia?' },
+      })
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+      expect(within(screen.getByRole('log')).getByText('How are you, Lia?')).toBeInTheDocument()
+      expect(screen.getByRole('status', { name: 'Thinking' })).toBeVisible()
+      await act(async () => vi.advanceTimersByTimeAsync(420))
+      expect(screen.queryByRole('status', { name: 'Thinking' })).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('preserves a draft on failure and keeps separate drafts for each housemate', async () => {
@@ -363,7 +383,9 @@ describe('LIVE conversation within the normal Social panel', () => {
         actor: { id: 'finn' },
         alliance: { id: 'watch', name: 'The Watch', memberIds: ['finn', 'human', 'lia'] },
       }),
-      'What should our next step be?'
+      'What should our next step be?',
+      'chat',
+      expect.any(String)
     )
     expect(screen.getByRole('option', { name: 'Take turns · next Lia' })).toBeInTheDocument()
     fireEvent.change(screen.getByRole('combobox', { name: 'Conversation' }), {
