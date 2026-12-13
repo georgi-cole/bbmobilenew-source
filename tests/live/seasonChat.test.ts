@@ -16,6 +16,7 @@ import {
   LIVE_SEASON_TEST_POLICY,
   type LiveSeasonChatRequest,
   type LiveSeasonChatResponse,
+  type LiveSeasonConfessionalRequest,
   type LiveSeasonContext,
   type LiveSeasonMessage,
   type LiveSeasonStatus,
@@ -80,6 +81,22 @@ function command(
   text = 'Да използваме Али за пешка, а да изгоним Нова?'
 ): LiveSeasonChatRequest {
   return { requestId, kind: 'chat', text, context: context(changes) }
+}
+
+function confessional(requestId = 'diary-turn'): LiveSeasonConfessionalRequest {
+  return {
+    requestId,
+    kind: 'confessional',
+    text: 'I feel like I disappear when everyone starts talking.',
+    context: {
+      seasonId: 'test-season',
+      day: 1,
+      phase: 'social_1',
+      playerName: 'Alex',
+      history: [{ role: 'bb', text: 'Private Diary Room welcome.' }],
+      facts: ['The Hub has settled in for the night.'],
+    },
+  }
 }
 
 function providerResponse(
@@ -256,6 +273,45 @@ describe('free-text alliance invitations', () => {
 })
 
 describe('full-season local LIVE chat service', () => {
+  it('lets The Big Eye answer privately using the connected provider and the same allowance', async () => {
+    const reply = 'I have seen quiet players change a room. Who makes it easiest for you to speak?'
+    const fetchImpl = vi.fn<typeof fetch>(async () => providerResponse(JSON.stringify({ reply })))
+    fetchImpl.mockImplementationOnce(async () => providerResponse())
+    const app = await connected(fetchImpl)
+    await app.chat(command('private-social', {}, 'Lia, keep this Social conversation between us.'))
+    const request = confessional()
+    const result = await (await app.post('confessional', request)).json()
+    expect(result).toMatchObject({
+      status: 'ok',
+      confessionalReply: reply,
+      chat: { limit: { deliveredReplies: 2, remainingReplies: 28, seasonRequests: 2 } },
+    })
+    expect(result.receipt).toBeUndefined()
+    expect(result.chat.messages.map((message: LiveSeasonMessage) => message.requestId)).toEqual([
+      'private-social',
+      'private-social',
+    ])
+    const wire = JSON.parse(String(fetchImpl.mock.calls[1][1]?.body))
+    expect(wire.systemInstruction.parts[0].text).toContain('The Big Eye')
+    const prompt = wire.contents[0].parts[0].text
+    expect(prompt).toContain('Private Diary Room welcome.')
+    expect(prompt).toContain(request.text)
+    expect(prompt).not.toContain('keep this Social conversation')
+    expect(await (await app.post('confessional', request)).json()).toEqual(result)
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it('withholds invalid provider output and refuses unauthorized Confessional calls', async () => {
+    const app = await connected()
+    expect((await app.post('confessional', confessional(), { 'X-Live-CSRF': '' })).status).toBe(403)
+    expect(app.fetchImpl).not.toHaveBeenCalled()
+    expect(await (await app.post('confessional', confessional())).json()).toMatchObject({
+      status: 'fallback',
+      reason: 'provider_result_incomplete',
+      chat: { messages: [], limit: { deliveredReplies: 0, seasonRequests: 1 } },
+    })
+  })
+
   it('remembers an encrypted credential for its browser across runs and forgets it on disconnect', async () => {
     const credentialProtection = {
       seal: vi.fn(() => 'encrypted-test-fixture'),
@@ -690,15 +746,27 @@ describe('full-season local LIVE chat service', () => {
     expect(app.fetchImpl).toHaveBeenCalledTimes(1)
   })
 
-  it('counts 30 delivered replies per in-game day across actors, without resetting older days', async () => {
+  it('counts 30 delivered replies per day across housemates and the Confessional', async () => {
     const app = await connected()
-    for (let i = 1; i <= 30; i++) {
+    for (let i = 1; i < 30; i++) {
       clock += 61_000
       const request = command(`day1-${i}`)
       request.context.actor.id = i % 2 ? 'lia' : 'nova'
       expect((await app.chat(request)).status).toBe('ok')
     }
+    clock += 61_000
+    app.fetchImpl.mockImplementationOnce(async () =>
+      providerResponse('{"reply":"I am listening."}')
+    )
+    expect(await (await app.post('confessional', confessional())).json()).toMatchObject({
+      status: 'ok',
+    })
     expect(await app.chat(command('day1-over'))).toMatchObject({ reason: 'daily_limit' })
+    expect(await (await app.post('confessional', confessional('diary-over'))).json()).toMatchObject(
+      {
+        reason: 'daily_limit',
+      }
+    )
     expect((await app.chat(command('day2-first', { day: 2 }))).status).toBe('ok')
     expect((await app.get('test-season', 1)).limit).toMatchObject({
       deliveredReplies: 30,
@@ -1039,11 +1107,45 @@ describe('unified LIVE conversation contract', () => {
     const request = command('typed-pact', {}, 'Let us make a pact.')
     const first = await app.chat(request)
     expect(first.receipt).toMatchObject({
-      intent: { kind: 'social', actionId: 'proposeAlliance' },
+      intent: { kind: 'alliance', actionId: 'pact' },
       effect: ZERO,
     })
     expect((await app.chat(request)).receipt).toEqual(first.receipt)
     expect(app.fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads private pact proposals in context and keeps group founding and discussion distinct', () => {
+    const model = parseLiveSeasonReply(
+      JSON.stringify({
+        reply: 'I take making it official seriously.',
+        effect: ZERO,
+        intent: {
+          kind: 'alliance',
+          actionId: 'found',
+          participantIds: ['lia', 'human'],
+          allianceId: 'lia_user_pact',
+          name: 'Anchor Pact',
+          subjectId: 'human',
+        },
+      })
+    )!
+    expect(
+      prepareLiveSeasonReply(command('pair', {}, 'should we make it official pact?'), model).intent
+    ).toEqual({ kind: 'alliance', actionId: 'pact' })
+    expect(
+      prepareLiveSeasonReply(command('question', {}, 'What is a pact?'), model).intent
+    ).toBeUndefined()
+
+    const group = {
+      ...model,
+      intent: { ...model.intent!, participantIds: ['human', 'lia', 'finn'] },
+    }
+    expect(
+      prepareLiveSeasonReply(
+        command('group', {}, 'Let’s form a group with Finn called Anchor Pact.'),
+        group
+      ).intent
+    ).toEqual(group.intent)
   })
 
   it('allows dialogue at ordinary Social phases but respects explicit module and terminal gates', async () => {

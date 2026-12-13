@@ -8,6 +8,8 @@ import {
   LIVE_SEASON_TEST_POLICY,
   type LiveSeasonChatRequest,
   type LiveSeasonChatResponse,
+  type LiveSeasonConfessionalRequest,
+  type LiveSeasonConfessionalResponse,
   type LiveSeasonMessage,
   type LiveSeasonProvider,
   type LiveSeasonReplyReceipt,
@@ -30,12 +32,16 @@ import {
   validPreviewChatKey,
 } from './previewChatProviders'
 import {
+  buildLiveConfessionalInput,
   buildLiveSeasonChatInput,
   isLiveSeasonDay,
   isLiveSeasonId,
+  parseLiveConfessionalReply,
+  parseLiveConfessionalRequest,
   parseLiveSeasonChatRequest,
   parseLiveSeasonReply,
   prepareLiveSeasonReply,
+  LIVE_CONFESSIONAL_REPLY_SCHEMA,
   LIVE_SEASON_REPLY_SCHEMA,
 } from './seasonChatContext'
 
@@ -56,11 +62,13 @@ interface Season {
   owner_id: string
   budget_json: string
 }
+type LiveSeasonTurn = LiveSeasonChatRequest | LiveSeasonConfessionalRequest
+
 interface RequestRow {
   season_id: string
   request_id: string
   fingerprint: string
-  kind: 'chat' | 'initiative'
+  kind: LiveSeasonTurn['kind']
   day: number
   created_at: number
   state: 'pending' | 'uncertain' | 'settled'
@@ -71,6 +79,7 @@ interface Outcome {
   status: 'ok' | 'fallback'
   reason?: string
   receipt?: LiveSeasonReplyReceipt
+  confessionalReply?: string
 }
 
 function response(value: unknown, code = 200, cookie?: string): Response {
@@ -302,14 +311,16 @@ export function createLiveSeasonChat(options: {
     const delivered = Number(
       db
         .prepare(
-          "SELECT COUNT(*) AS n FROM live_season_chat_messages WHERE season_id=? AND day=? AND role='assistant' AND kind='chat'"
+          `SELECT
+            (SELECT COUNT(*) FROM live_season_chat_messages WHERE season_id=? AND day=? AND role='assistant' AND kind='chat') +
+            (SELECT COUNT(*) FROM live_season_chat_requests WHERE season_id=? AND day=? AND kind='confessional' AND state='settled' AND json_extract(outcome_json, '$.status')='ok') AS n`
         )
-        .get(seasonId, day)?.n ?? 0
+        .get(seasonId, day, seasonId, day)?.n ?? 0
     )
     const reserved = Number(
       db
         .prepare(
-          "SELECT COUNT(*) AS n FROM live_season_chat_requests WHERE season_id=? AND day=? AND state='pending' AND kind='chat'"
+          "SELECT COUNT(*) AS n FROM live_season_chat_requests WHERE season_id=? AND day=? AND state='pending' AND kind IN ('chat', 'confessional')"
         )
         .get(seasonId, day)?.n ?? 0
     )
@@ -377,7 +388,7 @@ export function createLiveSeasonChat(options: {
     session: Session,
     seasonId: string,
     day: number,
-    kind: 'chat' | 'initiative' = 'chat'
+    kind: LiveSeasonTurn['kind'] = 'chat'
   ): string | undefined {
     if (!credentials.has(session.owner_id)) return 'provider_unconfigured'
     const summary = summarizeLiveBudget(budget(seasonId))
@@ -386,13 +397,13 @@ export function createLiveSeasonChat(options: {
     if (cooldown() > Date.now()) return 'rate_limited'
     const count = counts(seasonId, day)
     if (count.total >= LIMIT.seasonRequests) return 'season_limit'
-    if (kind === 'chat' && count.delivered + count.reserved >= LIMIT.dailyReplies)
+    if (kind !== 'initiative' && count.delivered + count.reserved >= LIMIT.dailyReplies)
       return 'daily_limit'
     if (kind === 'initiative' && count.initiatives >= LIMIT.dailyInitiatives)
       return 'initiative_limit'
     if (globalCommitted() + LIMIT.reservationMicroEur > LIMIT.globalLimitMicroEur)
       return 'global_budget_limit'
-    const pool = kind === 'chat' ? 'chat' : 'npc'
+    const pool = kind === 'initiative' ? 'npc' : 'chat'
     if (
       summary.total.committedMicroEur + LIMIT.reservationMicroEur >
         LIVE_BUDGET_POLICY.aiLimitMicroEur ||
@@ -477,7 +488,7 @@ export function createLiveSeasonChat(options: {
 
   async function dispatch(
     session: Session,
-    request: LiveSeasonChatRequest,
+    request: LiveSeasonTurn,
     prompt: { instructions: string; input: string },
     provider: LiveSeasonProvider,
     key: string,
@@ -494,7 +505,9 @@ export function createLiveSeasonChat(options: {
             key,
             prompt,
             LIMIT.maxOutputTokens,
-            LIVE_SEASON_REPLY_SCHEMA
+            request.kind === 'confessional'
+              ? LIVE_CONFESSIONAL_REPLY_SCHEMA
+              : LIVE_SEASON_REPLY_SCHEMA
           )
           const received = await fetchImpl(wire.endpoint, {
             ...wire.init,
@@ -534,17 +547,24 @@ export function createLiveSeasonChat(options: {
           request.requestId,
           parsed.reason ?? 'provider_result_unknown'
         )
-      const parsedReply = parsed.reply
-        ? parseLiveSeasonReply(parsed.reply, request.kind === 'initiative')
-        : null
-      const reply = parsedReply
-        ? prepareLiveSeasonReply(request, parsedReply, previousMessages)
-        : null
+      const confessionalReply =
+        request.kind === 'confessional' && parsed.reply
+          ? parseLiveConfessionalReply(parsed.reply)
+          : null
+      const parsedReply =
+        request.kind !== 'confessional' && parsed.reply
+          ? parseLiveSeasonReply(parsed.reply, request.kind === 'initiative')
+          : null
+      const reply =
+        request.kind !== 'confessional' && parsedReply
+          ? prepareLiveSeasonReply(request, parsedReply, previousMessages)
+          : null
       return transaction(() => {
         const c = request.context
         const row = rowFor(c.seasonId, request.requestId)
         if (!row) throw new Error('Missing provider request')
-        const deliver = !!reply && !parsed.reason && row.state === 'pending'
+        const deliver =
+          Boolean(reply || confessionalReply) && !parsed.reason && row.state === 'pending'
         const settled = settleLiveBudget(budget(c.seasonId), {
           requestId: request.requestId,
           actualCostMicroEur: parsed.costMicroEur!,
@@ -556,9 +576,12 @@ export function createLiveSeasonChat(options: {
         let outcome: Outcome = {
           status: 'fallback',
           reason:
-            parsed.reason ?? (!reply ? 'provider_result_incomplete' : 'provider_result_unknown'),
+            parsed.reason ??
+            (reply || confessionalReply ? 'provider_result_unknown' : 'provider_result_incomplete'),
         }
-        if (deliver && reply) {
+        if (deliver && confessionalReply) outcome = { status: 'ok', confessionalReply }
+        if (deliver && request.kind !== 'confessional' && reply) {
+          const c = request.context
           const receipt: LiveSeasonReplyReceipt = {
             requestId: request.requestId,
             seasonId: c.seasonId,
@@ -603,6 +626,8 @@ export function createLiveSeasonChat(options: {
             c.alliance ? JSON.stringify(c.alliance.memberIds) : null
           )
           outcome = { status: 'ok', receipt }
+        }
+        if (deliver) {
           const configured = credentials.get(session.owner_id)
           if (configured && configured.key === key && configured.provider === provider)
             configured.verified = true
@@ -619,14 +644,14 @@ export function createLiveSeasonChat(options: {
     }
   }
 
-  function render(session: Session, request: LiveSeasonChatRequest, outcome: Outcome) {
-    const result: LiveSeasonChatResponse = {
+  function render(session: Session, request: LiveSeasonTurn, outcome: Outcome) {
+    const result: LiveSeasonChatResponse | LiveSeasonConfessionalResponse = {
       ...outcome,
       chat: status(session, request.context.seasonId, request.context.day),
     }
     return response(result)
   }
-  async function send(session: Session, request: LiveSeasonChatRequest): Promise<Response> {
+  async function send(session: Session, request: LiveSeasonTurn): Promise<Response> {
     const c = request.context
     seasonFor(session, c.seasonId)
     const digest = fingerprint(request)
@@ -642,14 +667,18 @@ export function createLiveSeasonChat(options: {
         return render(session, request, JSON.parse(previous.outcome_json) as Outcome)
       return reject('chat_in_flight')
     }
-    if (!c.humanActive || c.gameOver || !c.activeIds.includes(c.humanId))
-      return reject('invalid_actor')
-    if (!c.activeIds.includes(c.actor.id) || c.actor.id === c.humanId)
-      return reject('invalid_target', 422)
-    if (c.socialAvailable === false || !isLiveSeasonChatPhase(c.phase))
-      return reject('closed_window')
+    let previousMessages: LiveSeasonMessage[] = []
+    if (request.kind !== 'confessional') {
+      const social = request.context
+      if (!social.humanActive || social.gameOver || !social.activeIds.includes(social.humanId))
+        return reject('invalid_actor')
+      if (!social.activeIds.includes(social.actor.id) || social.actor.id === social.humanId)
+        return reject('invalid_target', 422)
+      if (social.socialAvailable === false || !isLiveSeasonChatPhase(social.phase))
+        return reject('closed_window')
+      previousMessages = history(social.seasonId, social.alliance ? undefined : social.actor.id)
+    }
     let prompt: { instructions: string; input: string }
-    const previousMessages = history(c.seasonId, c.alliance ? undefined : c.actor.id)
     try {
       // At the configured rates 24 KB can exceed the 20k-microEUR hold for
       // OpenAI's worst-case token/byte ratio; 16 KB leaves output/overhead room.
@@ -659,8 +688,23 @@ export function createLiveSeasonChat(options: {
         (credentials.get(session.owner_id)?.provider ?? session.provider) === 'openai'
           ? 16_000
           : LIMIT.maxInputBytes
-      const schemaBytes = Buffer.byteLength(JSON.stringify(LIVE_SEASON_REPLY_SCHEMA), 'utf8')
-      prompt = buildLiveSeasonChatInput(request, previousMessages, inputBudget - schemaBytes)
+      const schemaBytes = Buffer.byteLength(
+        JSON.stringify(
+          request.kind === 'confessional'
+            ? LIVE_CONFESSIONAL_REPLY_SCHEMA
+            : LIVE_SEASON_REPLY_SCHEMA
+        ),
+        'utf8'
+      )
+      prompt =
+        request.kind === 'confessional'
+          ? buildLiveConfessionalInput(request)
+          : buildLiveSeasonChatInput(request, previousMessages, inputBudget - schemaBytes)
+      if (
+        request.kind === 'confessional' &&
+        Buffer.byteLength(JSON.stringify(prompt), 'utf8') + schemaBytes > inputBudget
+      )
+        return reject('context_limit', 422)
     } catch {
       return reject('context_limit', 422)
     }
@@ -669,7 +713,7 @@ export function createLiveSeasonChat(options: {
       if (reason) return reason
       const reserved = reserveLiveBudget(budget(c.seasonId), {
         requestId: request.requestId,
-        purpose: request.kind === 'chat' ? 'chat' : 'npc',
+        purpose: request.kind === 'initiative' ? 'npc' : 'chat',
         maxCostMicroEur: LIMIT.reservationMicroEur,
       })
       if (reserved.status !== 'reserved') return 'budget_unavailable'
@@ -723,6 +767,7 @@ export function createLiveSeasonChat(options: {
           '/live-season/reconnect',
           '/live-season/disconnect',
           '/live-season/chat',
+          '/live-season/confessional',
         ].includes(url.pathname)
       )
         return response({ status: 'rejected', reason: 'not_found' }, 404)
@@ -894,7 +939,10 @@ export function createLiveSeasonChat(options: {
         })
         return response({ status: 'configured' })
       }
-      const parsed = parseLiveSeasonChatRequest(body)
+      const parsed =
+        url.pathname === '/live-season/confessional'
+          ? parseLiveConfessionalRequest(body)
+          : parseLiveSeasonChatRequest(body)
       if (!parsed) return response({ status: 'rejected', reason: 'invalid_command' }, 422)
       return await send(session, parsed)
     } catch (error) {

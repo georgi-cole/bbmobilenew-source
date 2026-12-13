@@ -4,9 +4,8 @@ import { isCurrentAlliance } from '../../social/reality/allianceIdentity'
 /**
  * DiaryRoom — private player confessional / game log screen.
  *
- * Privacy guarantee: verbatim messages exchanged in the Confess tab are stored
- * only in sessionStorage (key: `bb_dr_chat_<playerId>`) and are never dispatched to the
- * global tvFeed.  A single generic summary event is emitted to the tvFeed once
+ * The Confess tab keeps its transcript in sessionStorage. Optional AI replies
+ * use recent turns as context. Only a generic summary reaches the global tvFeed once
  * when the component unmounts after at least one message was sent — the summary
  * does NOT contain any private content.  The summary flag is persisted in
  * sessionStorage (key: `bb_dr_summary_emitted_<playerId>`) so it survives
@@ -105,6 +104,8 @@ import {
 } from '../../features/voxNominationRevealStorage'
 import { recordAdShown } from '../../store/adsSlice'
 import { showRewarded } from '../../services/ads/adsService'
+import { liveSeasonClient } from '../../live/season/client'
+import { isLiveSeasonRuntime } from '../../live/season/runtime'
 import type { RootState } from '../../store/store'
 import './DiaryRoom.css'
 
@@ -1437,6 +1438,32 @@ export default function DiaryRoom() {
           currentNames: Object.fromEntries(playerNameById),
         }),
       }
+      const liveReply =
+        isLiveSeasonRuntime && gameState.liveSeason?.enabled && !requestVipForThisTurn
+          ? () =>
+              liveSeasonClient.sendConfessional({
+                requestId: msgId,
+                kind: 'confessional',
+                text,
+                context: {
+                  seasonId: gameState.gameId,
+                  day: gameState.week,
+                  phase,
+                  playerName: playerName.slice(0, 80),
+                  history: messages
+                    .filter((message) => message.text.trim())
+                    .slice(-6)
+                    .map((message) => ({ role: message.role, text: message.text.slice(0, 360) })),
+                  facts: [
+                    `The contestant's status: ${historicalWorld.playerStatus}.`,
+                    ...(historicalWorld.historicalFacts ?? []),
+                    ...historicalWorld.recentPublicEvents,
+                  ]
+                    .slice(0, 10)
+                    .map((fact) => fact.slice(0, 220)),
+                },
+              })
+          : undefined
       const resp = await generateBigBrotherReply({
         diaryText: text,
         playerName,
@@ -1447,6 +1474,7 @@ export default function DiaryRoom() {
         memorySummary,
         world: historicalWorld,
         skipDirector: requestVipForThisTurn,
+        liveReply,
       })
       if (!isCurrent() || selectActiveConfessionalDecision(reduxStore.getState())) return
       let replyText = resp.text

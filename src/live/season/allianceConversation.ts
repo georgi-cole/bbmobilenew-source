@@ -54,6 +54,11 @@ export function toLiveAllianceManagementCommand(
     return 'Use a founding proposal to choose a new group roster.'
   if (intent.leaveAllianceId && intent.actionId !== 'accept')
     return 'Choose an alliance departure only when accepting an invitation that needs a free slot.'
+  if (intent.actionId === 'pact') {
+    if (command.allianceId || intent.allianceId || intent.subjectId)
+      return 'Make a personal pact in a private conversation with the person you are asking.'
+    return { ...shared, type: 'PROPOSE', kind: 'PACT', candidateId: command.targetId }
+  }
   if (intent.actionId === 'found') {
     const members = [...new Set([human.id, command.targetId, ...(intent.participantIds ?? [])])]
     if (members.length < 3)

@@ -42,6 +42,14 @@ export function isUnrequestedSocialIntent(
 ): boolean {
   if (isPlainPersonalDisclosure(message)) return true
   if (
+    intent.kind === 'alliance' &&
+    intent.actionId === 'pact' &&
+    /^(?:(?:what (?:is|are|does)|what['’]s|how (?:does|do))\b[^.!?]+\??|(?:what if|suppose)\b[^.!?]+\??)$/iu.test(
+      message.trim()
+    )
+  )
+    return true
+  if (
     intent.kind !== 'social' ||
     !privateRapportActions.has(intent.actionId ?? '') ||
     !privateTargetId ||

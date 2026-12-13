@@ -544,7 +544,7 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
         : undefined
       const groupAction =
         command.intent.kind === 'alliance' &&
-        !['found', 'renew'].includes(command.intent.actionId ?? '') &&
+        !['pact', 'found', 'renew'].includes(command.intent.actionId ?? '') &&
         !command.intent.leaveAllianceId &&
         (command.intent.allianceId ?? request?.allianceId) === group.id
       const groupConsultation =
@@ -683,6 +683,28 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
         const deliberatelyEnded =
           (proposal.type === 'WITHDRAW' && request?.status === 'WITHDRAWN') ||
           (proposal.type === 'RESPOND' && !proposal.accept && request?.status === 'DECLINED')
+        // A private decision belongs to the housemate who made it. The game
+        // reports procedure, failures and group outcomes in its own voice.
+        const addressedCandidate =
+          !group && proposal.type === 'PROPOSE' && proposal.candidateId === command.targetId
+        const consent =
+          addressedCandidate &&
+          result.status === 'APPLIED' &&
+          request &&
+          (request.status === 'ACCEPTED' || request.status === 'DECLINED')
+            ? request.consents[command.targetId]
+            : undefined
+        const housemateReply =
+          typeof consent === 'boolean'
+            ? (request?.responsesByActorId?.[command.targetId]?.reason ??
+              (consent ? 'I can agree to that.' : 'I am going to pass on that offer.'))
+            : addressedCandidate &&
+                proposal.kind === 'PACT' &&
+                result.status === 'NO_OP' &&
+                result.allianceId &&
+                !result.requestId
+              ? 'We already have a pact. I remember what we agreed.'
+              : undefined
         outcome = {
           status:
             result.status === 'REJECTED'
@@ -694,7 +716,8 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
                     ['DECLINED', 'EXPIRED', 'INVALIDATED', 'WITHDRAWN'].includes(request.status)
                   ? 'declined'
                   : 'completed',
-          reply: result.reason,
+          reply: housemateReply ?? result.reason,
+          replySpeaker: housemateReply ? 'housemate' : 'system',
         }
       }
     } else if (intent.kind === 'vote_commitment')

@@ -3,6 +3,8 @@ import {
   LIVE_SEASON_TEST_POLICY,
   type LiveSeasonChatRequest,
   type LiveSeasonChatResponse,
+  type LiveSeasonConfessionalRequest,
+  type LiveSeasonConfessionalResponse,
   type LiveSeasonContext,
   type LiveSeasonProvider,
   type LiveSeasonReplyReceipt,
@@ -152,7 +154,10 @@ export class LiveSeasonClient {
   private async request<T>(path: string, body?: unknown): Promise<T> {
     if (!this.enabled() || !this.state.seasonId) throw new Error('live_unavailable')
     const abort = new AbortController()
-    const timeout = setTimeout(() => abort.abort(), path === '/live-season/chat' ? 45_000 : 15_000)
+    const timeout = setTimeout(
+      () => abort.abort(),
+      path === '/live-season/chat' || path === '/live-season/confessional' ? 45_000 : 15_000
+    )
     try {
       const response = await this.fetchImpl(path, {
         method: body === undefined ? 'GET' : 'POST',
@@ -347,6 +352,55 @@ export class LiveSeasonClient {
       throw new Error('invalid_message')
     this.keepPending({ requestId, kind, text: text.trim(), context })
     await this.retry()
+  }
+
+  /** Private narration has an immediate local fallback, so it never enters the Social retry queue. */
+  async sendConfessional(request: LiveSeasonConfessionalRequest): Promise<string | null> {
+    const { seasonId, day } = request.context
+    if (!this.enabled() || this.state.seasonId !== seasonId || this.state.day !== day) return null
+    const epoch = this.scopeEpoch
+    const session = this.state.session
+    if (
+      !session ||
+      this.state.loading ||
+      session.reason === 'chat_in_flight' ||
+      (session.cooldownUntil !== undefined && session.cooldownUntil <= Date.now())
+    )
+      await this.refresh()
+    if (
+      epoch !== this.scopeEpoch ||
+      this.state.busy ||
+      this.state.pending ||
+      !this.state.session?.configured ||
+      !this.state.session.available
+    )
+      return null
+
+    this.mutationSequence += 1
+    this.update({ busy: true })
+    try {
+      const result = await this.request<LiveSeasonConfessionalResponse>(
+        '/live-season/confessional',
+        request
+      )
+      if (epoch !== this.scopeEpoch || !this.validSession(result.chat, seasonId)) return null
+      this.update({ session: result.chat })
+      return result.status === 'ok' && typeof result.confessionalReply === 'string'
+        ? result.confessionalReply.trim() || null
+        : null
+    } catch (error) {
+      if (
+        epoch === this.scopeEpoch &&
+        error instanceof LiveSeasonPreflightRejection &&
+        ['invalid_csrf', 'invalid_session'].includes(error.message)
+      )
+        this.update({ session: null })
+      return null
+    } finally {
+      this.mutationSequence += 1
+      this.update({ busy: false })
+      if (epoch !== this.scopeEpoch) void this.refresh()
+    }
   }
 
   async retry(): Promise<void> {

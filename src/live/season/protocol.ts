@@ -243,6 +243,24 @@ export interface LiveSeasonChatResponse {
   receipt?: LiveSeasonReplyReceipt
 }
 
+export interface LiveSeasonConfessionalRequest {
+  requestId: string
+  kind: 'confessional'
+  text: string
+  context: {
+    seasonId: string
+    day: number
+    phase: string
+    playerName: string
+    history: Array<{ role: 'user' | 'bb'; text: string }>
+    facts: string[]
+  }
+}
+
+export type LiveSeasonConfessionalResponse = Omit<LiveSeasonChatResponse, 'receipt'> & {
+  confessionalReply?: string
+}
+
 /** Dialogue follows ordinary Social availability; actions retain their phase-specific gates. */
 const LIVE_CONVERSATION_PHASES = new Set([
   'season_start',

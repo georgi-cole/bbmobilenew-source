@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { hydrateGame } from '../../store/gameSlice'
-import { recordLiveConversationReaction } from '../../social/socialSlice'
+import { recordLiveConversationReaction, replaceRealityDomain } from '../../social/socialSlice'
+import { getCurrentPact } from '../../social/reality/allianceIdentity'
 import { participationForDay } from '../../social/socialParticipation'
 import { applyLiveConversationReceipt } from './coordinator'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
@@ -31,6 +32,77 @@ function makeReceipt(
 }
 
 describe('canonical LIVE reply coordination', () => {
+  it('lets Lia decide a private pact and records the actual commitment exactly once', () => {
+    const fixture = createConversationFixture()
+    const { state, dispatch } = fixture
+    const domain = structuredClone(state().social.reality)
+    Object.assign(domain.relationships.lia.human, { trust: 95, reliability: 95 })
+    dispatch(replaceRealityDomain(domain))
+    const receipt = makeReceipt(fixture, {
+      targetId: 'lia',
+      text: 'I would love to make it official.',
+      intent: {
+        kind: 'alliance',
+        actionId: 'found',
+        subjectId: 'human',
+        participantIds: ['lia', 'human'],
+        allianceId: 'lia_user_pact',
+        name: 'Anchor Pact',
+      },
+    })
+    const text = 'should we make it official pact?'
+    const entry = applyLiveConversationReceipt(dispatch, state, receipt, text)
+    const reality = state().social.reality
+    const request = Object.values(reality.allianceManagement.requests)[0]
+    expect(entry).toMatchObject({
+      status: 'completed',
+      replySpeaker: 'housemate',
+      reply: request.responsesByActorId?.lia.reason,
+      intent: { kind: 'alliance', actionId: 'pact' },
+    })
+    expect(request).toMatchObject({ kind: 'PACT', status: 'ACCEPTED', consents: { lia: true } })
+    expect(getCurrentPact(reality, 'human', 'lia')?.id).toBe(request.resultAllianceId)
+    expect(reality.relationships.lia.human.loyalty).toBeGreaterThan(
+      domain.relationships.lia.human.loyalty
+    )
+    expect(conversationTimeline([], [entry!], 'lia').at(-1)?.role).toBe('assistant')
+    expect(applyLiveConversationReceipt(dispatch, state, receipt, text)).toEqual(entry)
+    expect(state().social.energyBank.human).toBe(18)
+    expect(Object.values(state().social.reality.alliances)).toHaveLength(1)
+  })
+
+  it('shows Lia’s actual refusal even if the provider drafted an acceptance', () => {
+    const fixture = createConversationFixture()
+    const domain = structuredClone(fixture.state().social.reality)
+    Object.assign(domain.relationships.lia.human, {
+      trust: -100,
+      warmth: -100,
+      reliability: -100,
+      suspicion: 100,
+      resentment: 100,
+    })
+    fixture.dispatch(replaceRealityDomain(domain))
+    const entry = applyLiveConversationReceipt(
+      fixture.dispatch,
+      fixture.state,
+      makeReceipt(fixture, {
+        targetId: 'lia',
+        intent: { kind: 'alliance', actionId: 'pact' },
+        text: 'Yes, we have a deal.',
+      }),
+      'Will you and I look out for each other from here on?'
+    )
+    const reality = fixture.state().social.reality
+    const request = Object.values(reality.allianceManagement.requests)[0]
+    expect(entry).toMatchObject({
+      status: 'declined',
+      replySpeaker: 'housemate',
+      reply: request.responsesByActorId?.lia.reason,
+    })
+    expect(entry?.reply).not.toContain('we have a deal')
+    expect(getCurrentPact(reality, 'human', 'lia')).toBeUndefined()
+  })
+
   it('records a meaningful private chat once, changes the correct relationship and counts participation', () => {
     const fixture = createConversationFixture()
     const { state, dispatch } = fixture

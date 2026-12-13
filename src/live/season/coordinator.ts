@@ -6,6 +6,7 @@ import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
 import { executeLiveConversationCommand } from './commands'
 import { recordLiveConversationEntry } from './conversationState'
 import { applyLiveSeasonReplyEffect } from './effects'
+import { normalizeLivePrivatePactIntent } from './allianceActions'
 import { canApplyLiveSeasonReply } from './receiptScope'
 import type { LiveSeasonReplyEffect, LiveSeasonReplyReceipt } from './protocol'
 import type { LiveConversationEntry } from './conversationTypes'
@@ -88,11 +89,20 @@ export function applyLiveConversationReceipt(
   }
   if (context.alliance) entry.audienceIds = [...context.alliance.memberIds]
 
+  const intent = receipt.intent
+    ? normalizeLivePrivatePactIntent(
+        receipt.intent,
+        context.humanId,
+        context.alliance ? undefined : receipt.targetId,
+        userText ?? ''
+      )
+    : undefined
+
   if (
     receipt.kind === 'chat' &&
-    receipt.intent &&
+    intent &&
     !isUnrequestedSocialIntent(
-      receipt.intent,
+      intent,
       userText ?? '',
       context.humanId,
       context.alliance ? undefined : receipt.targetId
@@ -109,7 +119,7 @@ export function applyLiveConversationReceipt(
         phase: receipt.phase,
         source: 'ai',
         userText,
-        intent: receipt.intent,
+        intent,
         ...(context.alliance
           ? { allianceId: context.alliance.id, audienceIds: context.alliance.memberIds }
           : {}),
