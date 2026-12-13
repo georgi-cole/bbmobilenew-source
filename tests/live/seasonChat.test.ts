@@ -1145,7 +1145,11 @@ describe('unified LIVE conversation contract', () => {
     expect(input.currentAllianceOffers[0].id).toBe('alliance-offer')
   })
 
-  it('keeps Lia’s supportive reply and discards the unsolicited action from the reported turn', async () => {
+  it.each([
+    ['i am quite nervous, this is my first reality', 'reassure'],
+    ['I need an achor as well...', 'build_quiet_bond'],
+    ['I hope we can stay in touch.', 'build_quiet_bond'],
+  ])('keeps Lia’s supportive reply to %s as dialogue', async (message, actionId) => {
     const reply = "It's normal to feel that way. Just take it one breath at a time."
     const app = await connected(
       vi.fn<typeof fetch>(async () =>
@@ -1155,7 +1159,7 @@ describe('unified LIVE conversation contract', () => {
             effect: ZERO,
             intent: {
               kind: 'social',
-              actionId: 'reassure',
+              actionId,
               subjectId: 'human',
               participantIds: ['lia', 'human'],
             },
@@ -1163,11 +1167,7 @@ describe('unified LIVE conversation contract', () => {
         )
       )
     )
-    const request = command(
-      'nervous',
-      { lohId: 'ali' },
-      'i am quite nervous, this is my first reality'
-    )
+    const request = command('disclosure', { lohId: 'ali' }, message)
     const result = await app.chat(request)
     expect(result.status).toBe('ok')
     expect(result.receipt?.text).toBe(reply)
@@ -1182,6 +1182,13 @@ describe('unified LIVE conversation contract', () => {
         { text: 'I can consider it.', effect: ZERO, intent }
       ).intent
     ).toEqual(intent)
+    const heartToHeart = { kind: 'social' as const, actionId: 'build_quiet_bond' }
+    expect(
+      prepareLiveSeasonReply(
+        { ...request, text: 'Can we talk one-on-one and get to know each other better?' },
+        { text: 'Of course, let’s find somewhere quiet.', effect: ZERO, intent: heartToHeart }
+      ).intent
+    ).toEqual(heartToHeart)
   })
 
   it('routes unambiguous own-plan questions to the canonical action without treating hypothetical discussion as consent', () => {

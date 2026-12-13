@@ -307,7 +307,7 @@ export function buildLiveSeasonContext(
   const canonicalConversation = (game.liveSeason.conversationEntries ?? [])
     .filter(
       (entry) =>
-        !wasMisreadPersonalDisclosure(entry) &&
+        !wasMisreadPersonalDisclosure(entry, entry.userText, human.id) &&
         entry.day <= game.week &&
         (alliance
           ? entry.allianceId === alliance.id && heardByGroup(entry.audienceIds ?? [])

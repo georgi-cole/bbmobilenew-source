@@ -63,14 +63,17 @@ describe('canonical LIVE reply coordination', () => {
     expect(state().game.liveSeason?.appliedReplyIds).toEqual(['reply-1'])
   })
 
-  it('keeps Lia’s reply to a personal disclosure, including an older saved misclassification', () => {
+  it.each([
+    ['i am quite nervous, this is my first reality', 'reassure'],
+    ['I need an achor as well...', 'build_quiet_bond'],
+    ['I hope we can stay in touch.', 'build_quiet_bond'],
+  ])('keeps Lia’s reply to %s and recovers older saved dialogue', (text, actionId) => {
     const fixture = createConversationFixture()
     const { state, dispatch, command } = fixture
-    const text = 'i am quite nervous, this is my first reality'
     const reply = 'Take it one breath at a time. You are not alone in this.'
     const intent = {
       kind: 'social' as const,
-      actionId: 'reassure',
+      actionId,
       subjectId: 'human',
       participantIds: ['lia', 'human'],
     }
@@ -102,7 +105,9 @@ describe('canonical LIVE reply coordination', () => {
         },
       ],
       [old],
-      'lia'
+      'lia',
+      undefined,
+      'human'
     )
     expect(history.at(-1)).toMatchObject({ role: 'assistant', text: reply, status: 'completed' })
     const oldRuleNotice = {

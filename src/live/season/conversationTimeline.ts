@@ -77,7 +77,7 @@ export function conversationTimeline(
         }))
       const user = turn.messages.find((message) => message.role === 'user')?.text ?? entry.userText
       // Older misclassified turns still have the original housemate reply in the local gateway.
-      const recoveredReply = wasMisreadPersonalDisclosure(entry, user)
+      const recoveredReply = wasMisreadPersonalDisclosure(entry, user, viewerId)
         ? turn.messages.find((message) => message.role === 'assistant')?.text
         : undefined
       const lines: LiveConversationLine[] = []

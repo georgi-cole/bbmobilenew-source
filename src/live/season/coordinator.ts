@@ -91,7 +91,12 @@ export function applyLiveConversationReceipt(
   if (
     receipt.kind === 'chat' &&
     receipt.intent &&
-    !isUnrequestedSocialIntent(receipt.intent, userText ?? '', context.humanId)
+    !isUnrequestedSocialIntent(
+      receipt.intent,
+      userText ?? '',
+      context.humanId,
+      context.alliance ? undefined : receipt.targetId
+    )
   ) {
     dispatch(markLiveSeasonReplyApplied(receipt))
     if (!getState().game.liveSeason?.appliedReplyIds.includes(receipt.requestId)) return null
