@@ -212,6 +212,8 @@ export interface LiveSeasonStatus {
   model: string
   configured: boolean
   verified: boolean
+  credentialStorageAvailable?: boolean
+  credentialRemembered?: boolean
   messages: LiveSeasonMessage[]
   limit: {
     dailyReplies: number

@@ -138,6 +138,7 @@ export function createLiveSeasonChat(options: {
   databasePath: string
   fetchImpl?: typeof fetch
   timeoutMs?: number
+  credentialProtection?: { seal: (key: string) => string; unseal: (ciphertext: string) => string }
 }) {
   const timeoutMs = options.timeoutMs ?? 20_000
   if (!options.databasePath?.trim() || options.databasePath === ':memory:')
@@ -148,10 +149,12 @@ export function createLiveSeasonChat(options: {
   closeSync(openSync(options.databasePath, 'a', 0o600))
   const db = new DatabaseSync(options.databasePath)
   const fetchImpl = options.fetchImpl ?? fetch
+  const protection = options.credentialProtection
+  const failedRestores = new Set<string>()
   let closed = false
   const credentials = new Map<
     string,
-    { provider: LiveSeasonProvider; key: string; verified: boolean }
+    { provider: LiveSeasonProvider; key: string; verified: boolean; remembered: boolean }
   >()
   const pending = new Map<string, Promise<Outcome>>()
   const controllers = new Set<AbortController>()
@@ -159,6 +162,7 @@ export function createLiveSeasonChat(options: {
     CREATE TABLE IF NOT EXISTS live_season_chat_meta(name TEXT PRIMARY KEY,value TEXT NOT NULL) STRICT;
     INSERT INTO live_season_chat_meta(name,value) VALUES('schema','2') ON CONFLICT(name) DO NOTHING;
     CREATE TABLE IF NOT EXISTS live_season_chat_sessions(token_hash TEXT PRIMARY KEY,owner_id TEXT UNIQUE NOT NULL,csrf_token TEXT NOT NULL,provider TEXT NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS live_season_chat_credentials(owner_id TEXT PRIMARY KEY,provider TEXT NOT NULL,ciphertext TEXT NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS live_season_chat_runs(season_id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,budget_json TEXT NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS live_season_chat_requests(
       season_id TEXT NOT NULL,request_id TEXT NOT NULL,fingerprint TEXT NOT NULL,kind TEXT NOT NULL,day INTEGER NOT NULL,
@@ -336,6 +340,34 @@ export function createLiveSeasonChat(options: {
         .get(session.owner_id)
     )
   }
+  function restoreCredential(session: Session) {
+    if (!protection || credentials.has(session.owner_id) || failedRestores.has(session.owner_id))
+      return
+    const saved = db
+      .prepare('SELECT provider,ciphertext FROM live_season_chat_credentials WHERE owner_id=?')
+      .get(session.owner_id)
+    if (!saved) return
+    try {
+      if (!isPreviewChatProvider(saved.provider) || typeof saved.ciphertext !== 'string')
+        throw new Error('Invalid stored credential')
+      const key = protection.unseal(saved.ciphertext)
+      if (!validPreviewChatKey(saved.provider, key)) throw new Error('Invalid stored credential')
+      credentials.set(session.owner_id, {
+        provider: saved.provider,
+        key,
+        verified: false,
+        remembered: true,
+      })
+    } catch {
+      failedRestores.add(session.owner_id)
+    }
+  }
+  function forgetCredential(ownerId: string) {
+    db.prepare('DELETE FROM live_season_chat_credentials WHERE owner_id=?').run(ownerId)
+    credentials.delete(ownerId)
+    failedRestores.delete(ownerId)
+  }
+
   function unavailable(
     session: Session,
     seasonId: string,
@@ -380,6 +412,9 @@ export function createLiveSeasonChat(options: {
       model: LIVE_PREVIEW_CHAT_PROVIDERS[key?.provider ?? session.provider].model,
       configured: !!key,
       verified: key?.verified ?? false,
+      ...(protection
+        ? { credentialStorageAvailable: true, credentialRemembered: key?.remembered ?? false }
+        : {}),
       messages: history(seasonId),
       limit: {
         dailyReplies: LIMIT.dailyReplies,
@@ -479,7 +514,7 @@ export function createLiveSeasonChat(options: {
       ])
       if (closed) return { status: 'fallback', reason: 'provider_result_unknown' }
       const parsed = previewChatProviderResult(provider, result)
-      if (parsed.invalidateKey) credentials.delete(session.owner_id)
+      if (parsed.invalidateKey) forgetCredential(session.owner_id)
       if (result.status === 429)
         setMeta(
           'cooldown',
@@ -677,9 +712,12 @@ export function createLiveSeasonChat(options: {
         return response({ status: 'rejected', reason: 'invalid_origin' }, 403)
       const isGet = url.pathname === '/live-season/session'
       if (
-        !['/live-season/session', '/live-season/configure', '/live-season/chat'].includes(
-          url.pathname
-        )
+        ![
+          '/live-season/session',
+          '/live-season/configure',
+          '/live-season/disconnect',
+          '/live-season/chat',
+        ].includes(url.pathname)
       )
         return response({ status: 'rejected', reason: 'not_found' }, 404)
       if (request.method !== (isGet ? 'GET' : 'POST'))
@@ -731,6 +769,7 @@ export function createLiveSeasonChat(options: {
           )
           cookie = `${COOKIE}=${token}; Path=/live-season; HttpOnly; SameSite=Strict; Max-Age=31536000`
         }
+        restoreCredential(session)
         return response(status(session, seasonId, day), 200, cookie)
       }
       if (url.search) return response({ status: 'rejected', reason: 'not_found' }, 404)
@@ -745,24 +784,58 @@ export function createLiveSeasonChat(options: {
       } catch {
         return response({ status: 'rejected', reason: 'invalid_command' }, 422)
       }
+      if (url.pathname === '/live-season/disconnect') {
+        if (!exact(body, []))
+          return response({ status: 'rejected', reason: 'invalid_command' }, 422)
+        if (ownerPending(session))
+          return response({ status: 'rejected', reason: 'chat_in_flight' }, 409)
+        forgetCredential(session.owner_id)
+        return response({ status: 'disconnected' })
+      }
       if (url.pathname === '/live-season/configure') {
         if (
-          !exact(body, ['provider', 'apiKey']) ||
+          !(
+            exact(body, ['provider', 'apiKey']) ||
+            (exact(body, ['provider', 'apiKey', 'remember']) && typeof body.remember === 'boolean')
+          ) ||
           !isPreviewChatProvider(body.provider) ||
           !validPreviewChatKey(body.provider, body.apiKey)
         )
           return response({ status: 'rejected', reason: 'invalid_api_key' }, 422)
         if (ownerPending(session))
           return response({ status: 'rejected', reason: 'chat_in_flight' }, 409)
-        credentials.set(session.owner_id, {
-          provider: body.provider,
-          key: body.apiKey,
-          verified: false,
+        const { provider, apiKey } = body
+        const remember = body.remember === true
+        let ciphertext: string | undefined
+        if (remember) {
+          try {
+            ciphertext = protection?.seal(apiKey)
+            if (!ciphertext) throw new Error('Key protection unavailable')
+          } catch {
+            return response({ status: 'rejected', reason: 'credential_storage_unavailable' }, 503)
+          }
+        }
+        transaction(() => {
+          db.prepare('UPDATE live_season_chat_sessions SET provider=? WHERE owner_id=?').run(
+            provider,
+            session.owner_id
+          )
+          if (ciphertext)
+            db.prepare(
+              'INSERT INTO live_season_chat_credentials VALUES(?,?,?) ON CONFLICT(owner_id) DO UPDATE SET provider=excluded.provider,ciphertext=excluded.ciphertext'
+            ).run(session.owner_id, provider, ciphertext)
+          else
+            db.prepare('DELETE FROM live_season_chat_credentials WHERE owner_id=?').run(
+              session.owner_id
+            )
         })
-        db.prepare('UPDATE live_season_chat_sessions SET provider=? WHERE owner_id=?').run(
-          body.provider,
-          session.owner_id
-        )
+        failedRestores.delete(session.owner_id)
+        credentials.set(session.owner_id, {
+          provider,
+          key: apiKey,
+          verified: false,
+          remembered: remember,
+        })
         return response({ status: 'configured' })
       }
       const parsed = parseLiveSeasonChatRequest(body)

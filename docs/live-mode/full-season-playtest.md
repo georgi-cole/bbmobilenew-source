@@ -144,9 +144,10 @@ The gateway keeps per-NPC transcripts, request receipts and estimated spending i
 server preserves these records. The browser cookie identifies their local owner;
 clearing browser data or changing hostname does not transfer ownership.
 
-API keys are held only in the server process. Enter the same key again after a
-restart. It is not saved into the game, SQLite, browser storage or the repository.
-No new key is required just because the server was restarted.
+On Windows, **Remember this key** saves an encrypted copy under the current Windows
+user for the same browser session. The connection survives a preview restart and
+new seasons. **Disconnect AI** removes the saved key. Without remembering, the
+key stays in server memory until shutdown.
 
 An interrupted request stays identifiable. **Провери същата заявка** retries the
 same request ID and exact payload; it cannot silently charge for a new model

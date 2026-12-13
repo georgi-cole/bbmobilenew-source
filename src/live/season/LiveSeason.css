@@ -160,7 +160,7 @@
 
 .live-season-chat textarea,
 .live-season-chat select,
-.live-season-settings input,
+.live-season-settings input[type='password'],
 .live-season-settings select {
   box-sizing: border-box;
   width: 100%;
@@ -352,4 +352,19 @@
 .live-season-incoming button:focus-visible {
   outline: 2px solid #e1c98e;
   outline-offset: 2px;
+}
+
+.live-season-settings .live-season-settings__remember {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.live-season-settings__remember input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: #dac695;
 }

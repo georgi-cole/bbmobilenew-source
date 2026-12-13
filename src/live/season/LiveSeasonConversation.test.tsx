@@ -525,11 +525,13 @@ describe('local LIVE provider settings', () => {
     expect(input).toHaveValue('')
   })
 
-  it('uses the game language for English UI and explains persistent saves', () => {
+  it('shows how Windows remembers the AI connection in English', () => {
     mocked.language = 'en-US'
+    mocked.client.session!.credentialStorageAvailable = true
     render(<LiveSeasonSettings />)
     expect(screen.getByRole('button', { name: 'Connect AI' })).toBeInTheDocument()
-    expect(screen.getByText(/your saved season and conversations remain/)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Remember this key' })).toBeChecked()
+    expect(screen.getByText(/Windows can protect and reload this key/)).toBeInTheDocument()
     expect(screen.getByText(/it is not an invoice/)).toBeInTheDocument()
     expect(screen.queryByText(/Day 1/)).not.toBeInTheDocument()
   })

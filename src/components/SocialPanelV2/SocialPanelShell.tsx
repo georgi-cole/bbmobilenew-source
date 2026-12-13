@@ -14,6 +14,7 @@ export interface SocialPanelShellProps {
   skipLabel?: string
   bodyId?: string
   modalClassName?: string
+  fullscreen?: boolean
   dialogRef?: Ref<HTMLDivElement>
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>
   overlays?: ReactNode
@@ -33,6 +34,7 @@ export default function SocialPanelShell({
   skipLabel = 'Skip to actions',
   bodyId = 'sp2-body',
   modalClassName = '',
+  fullscreen = false,
   dialogRef,
   onKeyDown,
   overlays,
@@ -41,7 +43,7 @@ export default function SocialPanelShell({
     <div
       ref={dialogRef}
       onKeyDown={onKeyDown}
-      className={`sp2-backdrop${weekendActive ? ' sp2-backdrop--weekend' : ''}`}
+      className={`sp2-backdrop${weekendActive ? ' sp2-backdrop--weekend' : ''}${fullscreen ? ' sp2-backdrop--live-season' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={dialogLabel}

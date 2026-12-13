@@ -99,11 +99,12 @@ function providerResponse(
 
 function service(
   fetchImpl = vi.fn<typeof fetch>(async () => providerResponse()),
-  timeoutMs = 1000
+  timeoutMs = 1000,
+  credentialProtection?: Parameters<typeof createLiveSeasonChat>[0]['credentialProtection']
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'live-season-chat-'))
   const databasePath = join(directory, 'chat.sqlite')
-  let app = createLiveSeasonChat({ databasePath, fetchImpl, timeoutMs })
+  let app = createLiveSeasonChat({ databasePath, fetchImpl, timeoutMs, credentialProtection })
   let cookie = ''
   let csrfToken = ''
   cleanups.push(() => {
@@ -146,7 +147,7 @@ function service(
       (await (await post('chat', body)).json()) as LiveSeasonChatResponse,
     restart: () => {
       app.close()
-      app = createLiveSeasonChat({ databasePath, fetchImpl, timeoutMs })
+      app = createLiveSeasonChat({ databasePath, fetchImpl, timeoutMs, credentialProtection })
     },
     close: () => app.close(),
     handle: (request: Request) => app.handle(request),
@@ -255,6 +256,62 @@ describe('free-text alliance invitations', () => {
 })
 
 describe('full-season local LIVE chat service', () => {
+  it('remembers an encrypted credential for its browser across runs and forgets it on disconnect', async () => {
+    const credentialProtection = {
+      seal: vi.fn(() => 'encrypted-test-fixture'),
+      unseal: vi.fn(() => TEST_KEY),
+    }
+    const app = service(undefined, 1000, credentialProtection)
+    await app.get()
+    const saved = await app.post('configure', {
+      provider: 'gemini',
+      apiKey: TEST_KEY,
+      remember: true,
+    })
+    expect(await saved.json()).toEqual({ status: 'configured' })
+    expect(credentialProtection.seal).toHaveBeenCalledWith(TEST_KEY)
+    app.restart()
+
+    const restored = await app.get('another-season')
+    expect(restored).toMatchObject({ configured: true, credentialRemembered: true })
+    expect(JSON.stringify(restored)).not.toContain(TEST_KEY)
+    expect(credentialProtection.unseal).toHaveBeenCalledWith('encrypted-test-fixture')
+    const otherBrowser = await app.handle(
+      new Request(ORIGIN + '/live-season/session?seasonId=other-browser&day=1')
+    )
+    expect(await otherBrowser.json()).toMatchObject({ configured: false })
+    expect((await app.post('disconnect', {})).status).toBe(200)
+    app.restart()
+    expect(await app.get('another-season')).toMatchObject({
+      configured: false,
+      credentialRemembered: false,
+    })
+    expect(readFileSync(app.databasePath).includes(TEST_KEY)).toBe(false)
+  })
+
+  it('reports a key protection failure and can still connect for this server session', async () => {
+    const app = service(undefined, 1000, {
+      seal: () => {
+        throw new Error('test encryption failure')
+      },
+      unseal: () => {
+        throw new Error('no credential was stored')
+      },
+    })
+    await app.get()
+    const failed = await app.post('configure', {
+      provider: 'gemini',
+      apiKey: TEST_KEY,
+      remember: true,
+    })
+    expect(failed.status).toBe(503)
+    expect(await failed.json()).toMatchObject({ reason: 'credential_storage_unavailable' })
+    expect(await app.get()).toMatchObject({ configured: false })
+    expect((await app.configure()).status).toBe(200)
+    expect(await app.get()).toMatchObject({ configured: true, credentialRemembered: false })
+    app.restart()
+    expect(await app.get()).toMatchObject({ configured: false })
+  })
   it('configures without a provider call and rejects unauthorized or expanded requests', async () => {
     const app = service()
     const initial = await app.get()

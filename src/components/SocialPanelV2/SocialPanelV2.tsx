@@ -2542,6 +2542,7 @@ export default function SocialPanelV2() {
       onClose={handleClose}
       dramaMode={dramaMode}
       weekendActive={weekendActive}
+      fullscreen={liveSeasonEnabled}
       overlays={
         <>
           {pregnancyRolePromptOpen && (

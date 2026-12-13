@@ -253,21 +253,37 @@ export class LiveSeasonClient {
     return this.state.session
   }
 
-  async configure(provider: LiveSeasonProvider, apiKey: string): Promise<void> {
+  async configure(provider: LiveSeasonProvider, apiKey: string, remember = false): Promise<void> {
+    await this.changeConnection(
+      'configure',
+      { provider, apiKey, ...(remember ? { remember } : {}) },
+      'configured'
+    )
+  }
+
+  async disconnect(): Promise<void> {
+    await this.changeConnection('disconnect', {}, 'disconnected')
+  }
+
+  private async changeConnection(
+    action: 'configure' | 'disconnect',
+    body: unknown,
+    success: 'configured' | 'disconnected'
+  ): Promise<void> {
     this.ready()
     this.mutationSequence += 1
     this.update({ busy: true, error: null, notice: null })
     try {
       const result = await this.request<{ status: string; reason?: string }>(
-        '/live-season/configure',
-        { provider, apiKey }
+        '/live-season/' + action,
+        body
       )
-      if (result.status !== 'configured') {
+      if (result.status !== success) {
         this.update({ error: result.reason ?? 'configuration_failed' })
         throw new Error(result.reason ?? 'configuration_failed')
       }
       await this.refresh()
-      this.update({ notice: 'configured' })
+      this.update({ notice: success })
     } catch (error) {
       if (!this.state.error)
         this.update({
@@ -429,6 +445,10 @@ export function liveSeasonReason(reason: string | undefined | null, bg: boolean)
     provider_auth_error: [
       'AI доставчикът отхвърли ключа. Провери го в настройките.',
       'The AI provider rejected this key. Check it in settings.',
+    ],
+    credential_storage_unavailable: [
+      'Windows не можа да запази ключа. Опитай отново или изключи запазването.',
+      'Windows could not save the key. Try again or clear Remember this key.',
     ],
     configuration_failed: [
       'Ключът не е потвърден. Провери връзката с локалния сървър.',

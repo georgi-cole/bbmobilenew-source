@@ -3041,3 +3041,44 @@
     font-size: 0.52rem;
   }
 }
+
+/* The LIVE conversation and its settings share one full-height scroll area. */
+.sp2-backdrop.sp2-backdrop--live-season {
+  padding-top: 0;
+  justify-content: flex-start;
+}
+
+.sp2-backdrop--live-season > .sp2-modal {
+  box-sizing: border-box;
+  flex: 1 1 100%;
+  height: 100dvh;
+  min-height: 0;
+  max-height: 100dvh;
+  margin-block: 0;
+  border-radius: 0;
+}
+
+.sp2-backdrop--live-season .sp2-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sp2-backdrop--live-season .sp2-body > * {
+  flex-shrink: 0;
+}
+
+.sp2-backdrop--live-season .sp2-body > .sp2-moves {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.sp2-backdrop--live-season .sp2-body .sp2-action-grid {
+  flex: 0 0 auto;
+  overflow: visible;
+}

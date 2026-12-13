@@ -14,6 +14,7 @@ export default function LiveSeasonSettings() {
   const client = useLiveSeasonClient()
   const [provider, setProvider] = useState<LiveSeasonProvider>(client.session?.provider ?? 'gemini')
   const [apiKey, setApiKey] = useState('')
+  const [remember, setRemember] = useState(true)
   const session = client.session
   const busy = client.busy || client.loading
   const blocked = busy || Boolean(client.pending) || !session
@@ -30,7 +31,11 @@ export default function LiveSeasonSettings() {
     const key = apiKey.trim()
     // Clear the secret from the input before the asynchronous request starts.
     setApiKey('')
-    await liveSeasonClient.configure(provider, key).catch(() => undefined)
+    const update =
+      session?.credentialStorageAvailable && remember
+        ? liveSeasonClient.configure(provider, key, true)
+        : liveSeasonClient.configure(provider, key)
+    await update.catch(() => undefined)
   }
 
   if (!isLiveSeasonRuntime || !enabled) return null
@@ -86,6 +91,17 @@ export default function LiveSeasonSettings() {
           onChange={(event) => setApiKey(event.target.value)}
           required
         />
+        {session?.credentialStorageAvailable && (
+          <label className="live-season-settings__remember">
+            <input
+              type="checkbox"
+              checked={remember}
+              disabled={busy}
+              onChange={(event) => setRemember(event.target.checked)}
+            />
+            {bg ? 'Запази този ключ' : 'Remember this key'}
+          </label>
+        )}
         <button type="submit" disabled={blocked || !apiKey.trim()}>
           {busy ? (bg ? 'Изчакване…' : 'Please wait…') : bg ? 'Свържи AI' : 'Connect AI'}
         </button>
@@ -104,9 +120,17 @@ export default function LiveSeasonSettings() {
         </a>
       </p>
       <p>
-        {bg
-          ? 'Ключът остава само в паметта на локалния сървър. При рестарт го въведи отново; запазеният сезон и разговорите остават.'
-          : 'The key stays only in the local server’s memory. Enter it again after restarting; your saved season and conversations remain.'}
+        {session?.credentialStorageAvailable
+          ? session.credentialRemembered
+            ? bg
+              ? 'Ключът е защитен от Windows и е запазен за този браузър.'
+              : 'Windows protects the saved key for this browser.'
+            : bg
+              ? 'Windows може да запази ключа за този браузър и да го зарежда след рестарт.'
+              : 'Windows can protect and reload this key for this browser after a restart.'
+          : bg
+            ? 'Ключът се пази в паметта на сървъра до рестарт.'
+            : 'The server keeps the key in memory until it restarts.'}
       </p>
       {session && (
         <p className="live-season-settings__budget">
@@ -129,6 +153,18 @@ export default function LiveSeasonSettings() {
       </p>
       {client.notice === 'configured' && (
         <p role="status">{bg ? 'Ключът е зареден.' : 'The key is loaded.'}</p>
+      )}
+      {client.notice === 'disconnected' && (
+        <p role="status">{bg ? 'AI връзката е прекъсната.' : 'AI connection disconnected.'}</p>
+      )}
+      {session?.configured && (
+        <button
+          type="button"
+          disabled={blocked}
+          onClick={() => void liveSeasonClient.disconnect().catch(() => undefined)}
+        >
+          {bg ? 'Прекъсни AI връзката' : 'Disconnect AI'}
+        </button>
       )}
       {client.error && (
         <p role="alert" className="live-season-chat__error">

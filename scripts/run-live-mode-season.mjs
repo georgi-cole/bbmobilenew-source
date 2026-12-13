@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build, createServer } from 'vite'
+import { createWindowsLiveCredentialProtection } from './live-season-windows-key.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const REQUEST_LIMIT = 64_000
@@ -127,7 +128,11 @@ export async function runLiveSeason(options) {
     const { createLiveSeasonChat } = await import(
       pathToFileURL(join(temporaryDirectory, 'season-chat.mjs')).href
     )
-    chat = createLiveSeasonChat({ databasePath: join(options.dataDirectory, 'chat.sqlite') })
+    const credentialProtection = createWindowsLiveCredentialProtection()
+    chat = createLiveSeasonChat({
+      databasePath: join(options.dataDirectory, 'chat.sqlite'),
+      credentialProtection,
+    })
     // build() leaves NODE_ENV=production in this shared process. The browser
     // server needs development for both React's transform and refresh runtime;
     // keep it set until shutdown, including request-time dependency transforms.
@@ -195,7 +200,7 @@ export async function runLiveSeason(options) {
     process.once('SIGINT', shutdown)
     process.once('SIGTERM', shutdown)
     console.log(
-      `\nTHE BIG EYE · LIVE — full local season\nOpen ${origin}/#/?menu=play\nChoose LIVE, then configure Gemini in Settings.\nChat history and estimated budget: ${options.dataDirectory}\nAPI keys stay in memory; enter the key again after restarting.\nPress Ctrl+C to stop.\n`
+      `\nTHE BIG EYE · LIVE — full local season\nOpen ${origin}/#/?menu=play\nChoose LIVE, then configure Gemini in Settings.\nChat history and estimated budget: ${options.dataDirectory}\nOn Windows, choose Remember this key in AI settings to reconnect across restarts.\nPress Ctrl+C to stop.\n`
     )
     return { shutdown, origin }
   } catch (error) {
