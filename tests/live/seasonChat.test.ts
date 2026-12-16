@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createLiveSeasonChat } from '../../server/live/seasonChat'
+import { createLiveSeasonChat, createLiveTesterAuth } from '../../server/live/seasonChat'
 import {
   buildLiveSeasonChatInput,
   parseLiveSeasonChatRequest,
@@ -117,11 +117,18 @@ function providerResponse(
 function service(
   fetchImpl = vi.fn<typeof fetch>(async () => providerResponse()),
   timeoutMs = 1000,
-  credentialProtection?: Parameters<typeof createLiveSeasonChat>[0]['credentialProtection']
+  credentialProtection?: Parameters<typeof createLiveSeasonChat>[0]['credentialProtection'],
+  localRecovery?: Parameters<typeof createLiveSeasonChat>[0]['localRecovery']
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'live-season-chat-'))
   const databasePath = join(directory, 'chat.sqlite')
-  let app = createLiveSeasonChat({ databasePath, fetchImpl, timeoutMs, credentialProtection })
+  let app = createLiveSeasonChat({
+    databasePath,
+    fetchImpl,
+    timeoutMs,
+    credentialProtection,
+    localRecovery,
+  })
   let cookie = ''
   let csrfToken = ''
   cleanups.push(() => {
@@ -177,6 +184,86 @@ async function connected(fetchImpl?: ReturnType<typeof vi.fn<typeof fetch>>) {
   expect((await app.configure()).status).toBe(200)
   return app
 }
+
+describe('private native LIVE pilot', () => {
+  it('uses the server key across seasons and restarts and checks the account on every request', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'live-season-pilot-'))
+    const tester = '00000000-0000-0000-0000-000000000001'
+    const other = '00000000-0000-0000-0000-000000000002'
+    const unlisted = '00000000-0000-0000-0000-000000000003'
+    const token = (id: string) => `Bearer ${id}`
+    const verify = vi.fn<typeof fetch>(async (_url, init) => {
+      const id = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '')
+      return Response.json({ id, is_anonymous: false, email_confirmed_at: '2026-12-17' })
+    })
+    const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+      expect(new Headers(init?.headers).get('x-goog-api-key')).toBe(TEST_KEY)
+      expect(new Headers(init?.headers).has('authorization')).toBe(false)
+      return providerResponse()
+    })
+    const options = {
+      databasePath: join(directory, 'chat.sqlite'),
+      fetchImpl,
+      managedGeminiKey: TEST_KEY,
+      authenticateTester: createLiveTesterAuth(
+        {
+          supabaseUrl: 'https://testproject.supabase.co',
+          publishableKey: 'sb_publishable_fake',
+          accountIds: [tester, other],
+        },
+        verify
+      ),
+    }
+    let app = createLiveSeasonChat(options)
+    cleanups.push(() => {
+      app.close()
+      rmSync(directory, { recursive: true, force: true })
+    })
+    const call = (path: string, id?: string, body?: unknown) =>
+      app.handle(
+        new Request(`https://pilot.example.test/live-season/${path}`, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: {
+            Origin: 'capacitor://localhost',
+            'Content-Type': 'application/json',
+            ...(id ? { Authorization: token(id) } : {}),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        })
+      )
+
+    expect((await call('access')).status).toBe(401)
+    expect((await call('chat', unlisted, command())).status).toBe(401)
+    expect((await call('configure', tester, { apiKey: TEST_KEY })).status).toBe(404)
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect((await call('access', tester)).status).toBe(200)
+    const session = await call('session?seasonId=test-season&day=1', tester)
+    expect(session.headers.has('set-cookie')).toBe(false)
+    const status = await session.text()
+    expect(JSON.parse(status)).toMatchObject({ configured: true, managedConnection: true })
+    expect(status).not.toContain(TEST_KEY)
+    const first = await call('chat', tester, command())
+    expect(await first.json()).toMatchObject({ status: 'ok' })
+
+    app.close()
+    app = createLiveSeasonChat(options)
+    expect((await call('session?seasonId=test-season&day=1', other)).status).toBe(403)
+    expect(await (await call('check-reply', tester, command())).json()).toMatchObject({
+      status: 'ok',
+      chat: { messages: [{ role: 'user' }, { role: 'assistant' }] },
+    })
+    expect(
+      await (await call('chat', tester, command('new', { seasonId: 'new-season' }))).json()
+    ).toMatchObject({ status: 'ok', chat: { seasonId: 'new-season' } })
+    expect(verify).toHaveBeenCalledWith(
+      new URL('https://testproject.supabase.co/auth/v1/user'),
+      expect.objectContaining({
+        headers: { apikey: 'sb_publishable_fake', Authorization: token(tester) },
+      })
+    )
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+})
 
 function exchange(id: string, day: number, human: string, reply: string, targetId = 'lia') {
   return (['user', 'assistant'] as const).map(
@@ -343,6 +430,62 @@ describe('full-season local LIVE chat service', () => {
       credentialRemembered: false,
     })
     expect(readFileSync(app.databasePath).includes(TEST_KEY)).toBe(false)
+  })
+
+  it('checks a reply without spending budget on a message the server did not receive', async () => {
+    const app = service()
+    await app.get()
+    await app.configure()
+    const turn = command()
+    const missing = await app.post('check-reply', turn)
+    expect(await missing.json()).toMatchObject({
+      status: 'rejected',
+      reason: 'request_not_received',
+      chat: { limit: { seasonRequests: 0 } },
+    })
+    expect(app.fetchImpl).not.toHaveBeenCalled()
+    const original = await app.chat(turn)
+    expect(original.status).toBe('ok')
+    const recovered = await app.post('check-reply', turn)
+    expect(await recovered.json()).toMatchObject({ status: 'ok', receipt: original.receipt })
+    expect(app.fetchImpl).toHaveBeenCalledOnce()
+  })
+
+  it('restores a season and remembers a replacement key using a one-time desktop recovery code', async () => {
+    const protection = { seal: vi.fn(() => 'encrypted-fixture'), unseal: () => TEST_KEY }
+    const code = 'fixture-desktop-recovery'
+    const app = service(undefined, 1000, protection, { code, expiresAt: Date.now() + 60_000 })
+    await app.get()
+    await app.configure()
+    const receipt = await app.chat()
+    expect(receipt.status).toBe('ok')
+    const recover = (recoveryCode: string) =>
+      app.post(
+        'reconnect',
+        {
+          seasonId: 'test-season',
+          provider: 'gemini',
+          apiKey: TEST_KEY,
+          recoveryCode,
+        },
+        { Cookie: '' }
+      )
+    expect((await recover('wrong-code')).status).toBe(403)
+    const restored = await recover(code)
+    expect(restored.status).toBe(200)
+    const cookie = restored.headers.get('set-cookie')!.split(';')[0]
+    expect((await recover(code)).status).toBe(403)
+    const status = await app.handle(
+      new Request(ORIGIN + '/live-season/session?seasonId=test-season&day=1', {
+        headers: { Cookie: cookie },
+      })
+    )
+    expect(await status.json()).toMatchObject({
+      configured: true,
+      credentialRemembered: true,
+      messages: receipt.chat.messages,
+    })
+    expect(protection.seal).toHaveBeenCalledOnce()
   })
 
   it('restores a saved season after browser-session loss only with its remembered key', async () => {

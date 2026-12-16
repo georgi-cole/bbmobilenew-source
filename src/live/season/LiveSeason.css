@@ -220,10 +220,6 @@
   outline-offset: 2px;
 }
 
-.live-season-chat__settings {
-  margin-top: 0.55rem;
-}
-
 .live-season-chat__scope,
 .live-season-chat__group-context {
   display: grid;
@@ -262,19 +258,6 @@
 .live-season-chat__commitments ul {
   margin: 0 0 0.4rem;
   padding-left: 1.2rem;
-}
-
-.live-season-chat__settings summary {
-  min-height: 2.75rem;
-  align-content: center;
-  color: #d2b7e9;
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-
-.live-season-chat__settings .live-season-settings {
-  margin-top: 0.35rem;
-  padding: 0.7rem;
 }
 
 .live-season-settings a {

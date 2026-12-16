@@ -29,6 +29,29 @@ test('store uploads require an explicit run with a selectable platform', () => {
   )
 })
 
+test('only opt-in iOS TestFlight builds receive the LIVE pilot origin', () => {
+  const { live_pilot } = workflow.on.workflow_dispatch.inputs
+  assert.equal(live_pilot.type, 'boolean')
+  assert.equal(live_pilot.default, false)
+  const check = workflow.jobs.quality.steps.find(
+    ({ if: condition }) => condition === 'inputs.live_pilot'
+  )
+  assert.match(check.run, /refs\/heads\/release\/testflight-/)
+  assert.match(check.run, /"\$PLATFORM" == ios/)
+  assert.match(check.run, /tester_access_required/)
+  const build = workflow.jobs.upload.steps.find(({ run }) => run === 'npm run sync:ios')
+  assert.equal(
+    build.env.VITE_LIVE_SEASON_PILOT_ORIGIN,
+    "${{ inputs.live_pilot && vars.LIVE_SEASON_PILOT_ORIGIN || '' }}"
+  )
+  const upload = workflow.jobs.upload.steps.find(({ run }) => run?.includes('altool --upload-app'))
+  assert.match(upload.run, /testFlightInternalTestingOnly -bool YES/)
+  assert.match(upload.run, /destination -string upload/)
+  assert.match(upload.run, /else\s+xcrun altool --upload-app/)
+  assert.doesNotMatch(JSON.stringify(workflow), /GEMINI_KEY|GEMINI_API_KEY/)
+  assert.doesNotMatch(JSON.stringify(workflow.jobs.android), /LIVE_SEASON_PILOT/)
+})
+
 test('signing jobs require successful source validation and use read-only repository access', () => {
   assert.equal(workflow.permissions.contents, 'read')
   assert.ok(workflow.jobs.quality.steps.some((step) => step.run === 'npm run check:pr'))

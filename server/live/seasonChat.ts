@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+export { createLiveTesterAuth } from './testerAuth'
 import {
   getLiveSeasonContextKey,
   isLiveSeasonChatPhase,
@@ -144,28 +145,39 @@ function fingerprint(input: unknown): string {
 }
 
 /**
- * Opt-in loopback playtest only. Redux supplies a validated, bounded projection;
- * this service owns credentials, chat receipts and money, not production gameplay.
+ * Opt-in playtest. Redux supplies a validated, bounded projection and the service
+ * owns credentials, chat receipts and money.
  */
 export function createLiveSeasonChat(options: {
   databasePath: string
   fetchImpl?: typeof fetch
   timeoutMs?: number
   credentialProtection?: { seal: (key: string) => string; unseal: (ciphertext: string) => string }
+  localRecovery?: { code: string; expiresAt: number }
+  managedGeminiKey?: string
+  authenticateTester?: (request: Request) => Promise<string | null>
 }) {
   const timeoutMs = options.timeoutMs ?? 20_000
   if (!options.databasePath?.trim() || options.databasePath === ':memory:')
     throw new Error('Persistent local chat path required')
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000)
     throw new Error('Invalid chat timeout')
+  const { managedGeminiKey, authenticateTester } = options
+  if (
+    (managedGeminiKey !== undefined && !validPreviewChatKey('gemini', managedGeminiKey)) ||
+    (authenticateTester && !managedGeminiKey)
+  )
+    throw new Error('Invalid or missing managed LIVE Gemini credential')
   mkdirSync(dirname(options.databasePath), { recursive: true, mode: 0o700 })
   closeSync(openSync(options.databasePath, 'a', 0o600))
   const db = new DatabaseSync(options.databasePath)
   const fetchImpl = options.fetchImpl ?? fetch
   const protection = options.credentialProtection
   const failedRestores = new Set<string>()
+  let localRecovery = options.localRecovery
   let recoveryWindow = { expires: 0, attempts: 0 }
   let closed = false
+  let managedKeyRejected = false
   const credentials = new Map<
     string,
     { provider: LiveSeasonProvider; key: string; verified: boolean; remembered: boolean }
@@ -360,6 +372,16 @@ export function createLiveSeasonChat(options: {
     )
   }
   function restoreCredential(session: Session) {
+    if (managedGeminiKey) {
+      if (!credentials.has(session.owner_id))
+        credentials.set(session.owner_id, {
+          provider: 'gemini',
+          key: managedGeminiKey,
+          verified: false,
+          remembered: false,
+        })
+      return
+    }
     if (!protection || credentials.has(session.owner_id) || failedRestores.has(session.owner_id))
       return
     const saved = db
@@ -393,6 +415,7 @@ export function createLiveSeasonChat(options: {
     day: number,
     kind: LiveSeasonTurn['kind'] = 'chat'
   ): string | undefined {
+    if (managedKeyRejected) return 'provider_auth_error'
     if (!credentials.has(session.owner_id)) return 'provider_unconfigured'
     const summary = summarizeLiveBudget(budget(seasonId))
     if (meta('frozen') || summary.frozen) return 'accounting_frozen'
@@ -430,8 +453,9 @@ export function createLiveSeasonChat(options: {
       provider: key?.provider ?? session.provider,
       model: LIVE_PREVIEW_CHAT_PROVIDERS[key?.provider ?? session.provider].model,
       configured: !!key,
+      ...(managedGeminiKey ? { managedConnection: true } : {}),
       verified: key?.verified ?? false,
-      ...(protection
+      ...(protection && !managedGeminiKey
         ? { credentialStorageAvailable: true, credentialRemembered: key?.remembered ?? false }
         : {}),
       messages: history(seasonId),
@@ -535,7 +559,10 @@ export function createLiveSeasonChat(options: {
       ])
       if (closed) return { status: 'fallback', reason: 'provider_result_unknown' }
       const parsed = previewChatProviderResult(provider, result)
-      if (parsed.invalidateKey) forgetCredential(session.owner_id)
+      if (parsed.invalidateKey) {
+        if (managedGeminiKey) managedKeyRejected = true
+        else forgetCredential(session.owner_id)
+      }
       if (result.status === 429)
         setMeta(
           'cooldown',
@@ -654,7 +681,11 @@ export function createLiveSeasonChat(options: {
     }
     return response(result)
   }
-  async function send(session: Session, request: LiveSeasonTurn): Promise<Response> {
+  async function send(
+    session: Session,
+    request: LiveSeasonTurn,
+    checkOnly = false
+  ): Promise<Response> {
     const c = request.context
     seasonFor(session, c.seasonId)
     const digest = fingerprint(request)
@@ -665,11 +696,12 @@ export function createLiveSeasonChat(options: {
     if (previous) {
       if (previous.fingerprint !== digest) return reject('idempotency_conflict')
       const existing = pending.get(pendingKey)
-      if (existing) return render(session, request, await existing)
+      if (existing && !checkOnly) return render(session, request, await existing)
       if (previous.outcome_json)
         return render(session, request, JSON.parse(previous.outcome_json) as Outcome)
       return reject('chat_in_flight')
     }
+    if (checkOnly) return reject('request_not_received', 404)
     let previousMessages: LiveSeasonMessage[] = []
     if (request.kind !== 'confessional') {
       const social = request.context
@@ -753,15 +785,24 @@ export function createLiveSeasonChat(options: {
       const url = new URL(request.url)
       const origin = request.headers.get('origin')
       if (
-        url.protocol !== 'http:' ||
-        !['localhost', '127.0.0.1'].includes(url.hostname) ||
-        url.username ||
-        url.password ||
-        (origin !== null && origin !== url.origin) ||
-        request.headers.get('sec-fetch-site') === 'cross-site' ||
-        (request.headers.has('host') && request.headers.get('host') !== url.host)
+        !authenticateTester &&
+        (url.protocol !== 'http:' ||
+          !['localhost', '127.0.0.1'].includes(url.hostname) ||
+          url.username ||
+          url.password ||
+          (origin !== null && origin !== url.origin) ||
+          request.headers.get('sec-fetch-site') === 'cross-site' ||
+          (request.headers.has('host') && request.headers.get('host') !== url.host))
       )
         return response({ status: 'rejected', reason: 'invalid_origin' }, 403)
+      const managedAccess = url.pathname === '/live-season/access'
+      const credentialRoute = [
+        '/live-season/configure',
+        '/live-season/reconnect',
+        '/live-season/disconnect',
+      ].includes(url.pathname)
+      if ((managedGeminiKey && credentialRoute) || (managedAccess && !authenticateTester))
+        return response({ status: 'rejected', reason: 'not_found' }, 404)
       const isGet = url.pathname === '/live-season/session'
       if (
         ![
@@ -770,12 +811,18 @@ export function createLiveSeasonChat(options: {
           '/live-season/reconnect',
           '/live-season/disconnect',
           '/live-season/chat',
+          '/live-season/check-reply',
           '/live-season/confessional',
+          '/live-season/access',
         ].includes(url.pathname)
       )
         return response({ status: 'rejected', reason: 'not_found' }, 404)
-      if (request.method !== (isGet ? 'GET' : 'POST'))
+      if (request.method !== (isGet || managedAccess ? 'GET' : 'POST'))
         return response({ status: 'rejected', reason: 'method_not_allowed' }, 405)
+      const testerId = authenticateTester ? await authenticateTester(request) : null
+      if (authenticateTester && !testerId)
+        return response({ status: 'rejected', reason: 'tester_access_required' }, 401)
+      if (managedAccess) return response({ available: true })
       // Browsers share cookies across ports; distinct names prevent parallel previews
       // from overwriting one another. Existing valid sessions migrate on the first GET.
       const cookieName = COOKIE + '_' + (url.port || '80')
@@ -785,10 +832,11 @@ export function createLiveSeasonChat(options: {
         .map((part) => part.trim())
       const cookieValue = (name: string) =>
         cookies?.find((part) => part.startsWith(name + '='))?.slice(name.length + 1)
-      const currentCookie = cookieValue(cookieName)
-      const rawCookie = currentCookie ?? cookieValue(COOKIE)
-      let session =
-        rawCookie && /^[a-f0-9]{64}$/.test(rawCookie)
+      const currentCookie = testerId ? undefined : cookieValue(cookieName)
+      const rawCookie = testerId ? undefined : (currentCookie ?? cookieValue(COOKIE))
+      let session: Session | undefined = testerId
+        ? { owner_id: `tester:${testerId}`, csrf_token: 'bearer', provider: 'gemini' }
+        : rawCookie && /^[a-f0-9]{64}$/.test(rawCookie)
           ? (db
               .prepare(
                 'SELECT owner_id,csrf_token,provider FROM live_season_chat_sessions WHERE token_hash=?'
@@ -844,7 +892,7 @@ export function createLiveSeasonChat(options: {
           return response({ status: 'rejected', reason: 'invalid_origin' }, 403)
       } else {
         if (!session) return response({ status: 'rejected', reason: 'invalid_session' }, 401)
-        if (request.headers.get(CSRF) !== session.csrf_token)
+        if (!testerId && request.headers.get(CSRF) !== session.csrf_token)
           return response({ status: 'rejected', reason: 'invalid_csrf' }, 403)
       }
       if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))
@@ -857,7 +905,8 @@ export function createLiveSeasonChat(options: {
       }
       if (isRecovery) {
         if (
-          !exact(body, ['seasonId', 'provider', 'apiKey']) ||
+          (!exact(body, ['seasonId', 'provider', 'apiKey']) &&
+            !exact(body, ['seasonId', 'provider', 'apiKey', 'recoveryCode'])) ||
           !isLiveSeasonId(body.seasonId) ||
           !isPreviewChatProvider(body.provider) ||
           !validPreviewChatKey(body.provider, body.apiKey)
@@ -868,26 +917,72 @@ export function createLiveSeasonChat(options: {
         if (recoveryWindow.attempts >= 6)
           return response({ status: 'rejected', reason: 'rate_limited' }, 429)
         recoveryWindow.attempts += 1
+        const digest = (value: string) => createHash('sha256').update(value).digest()
+        const useLocalRecovery = Object.hasOwn(body, 'recoveryCode')
+        if (
+          useLocalRecovery &&
+          (!localRecovery ||
+            Date.now() >= localRecovery.expiresAt ||
+            typeof body.recoveryCode !== 'string' ||
+            !timingSafeEqual(digest(localRecovery.code), digest(body.recoveryCode)))
+        )
+          return response({ status: 'rejected', reason: 'invalid_recovery_code' }, 403)
         const failure = () => response({ status: 'rejected', reason: 'saved_key_mismatch' }, 403)
         const owner = db
           .prepare(
-            'SELECT s.owner_id,s.csrf_token,c.provider FROM live_season_chat_runs r JOIN live_season_chat_sessions s ON r.owner_id=s.owner_id JOIN live_season_chat_credentials c ON c.owner_id=s.owner_id WHERE r.season_id=?'
+            'SELECT s.owner_id,s.csrf_token,s.provider,c.provider AS remembered_provider FROM live_season_chat_runs r JOIN live_season_chat_sessions s ON r.owner_id=s.owner_id LEFT JOIN live_season_chat_credentials c ON c.owner_id=s.owner_id WHERE r.season_id=?'
           )
-          .get(body.seasonId) as Session | undefined
-        if (!owner || owner.provider !== body.provider || !protection) return failure()
-        restoreCredential(owner)
-        const key = credentials.get(owner.owner_id)?.key
-        const digest = (value: string) => createHash('sha256').update(value).digest()
-        if (!key || !timingSafeEqual(digest(key), digest(body.apiKey))) return failure()
+          .get(body.seasonId) as
+          | (Session & { remembered_provider: LiveSeasonProvider | null })
+          | undefined
+        if (!owner || !protection) return failure()
+        if (!useLocalRecovery) {
+          if (owner.remembered_provider !== body.provider) return failure()
+          restoreCredential(owner)
+          const key = credentials.get(owner.owner_id)?.key
+          if (!key || !timingSafeEqual(digest(key), digest(body.apiKey))) return failure()
+        }
         if (ownerPending(owner))
           return response({ status: 'rejected', reason: 'chat_in_flight' }, 409)
         const token = randomBytes(32).toString('hex')
-        db.prepare(
-          'UPDATE live_season_chat_sessions SET token_hash=?,csrf_token=? WHERE owner_id=?'
-        ).run(digest(token).toString('hex'), randomBytes(32).toString('hex'), owner.owner_id)
+        const { provider, apiKey } = body
+        let ciphertext: string | undefined
+        if (useLocalRecovery) {
+          try {
+            ciphertext = protection.seal(apiKey)
+            if (!ciphertext) throw new Error('Key protection unavailable')
+          } catch {
+            return response({ status: 'rejected', reason: 'credential_storage_unavailable' }, 503)
+          }
+        }
+        transaction(() => {
+          db.prepare(
+            'UPDATE live_season_chat_sessions SET token_hash=?,csrf_token=?,provider=? WHERE owner_id=?'
+          ).run(
+            digest(token).toString('hex'),
+            randomBytes(32).toString('hex'),
+            provider,
+            owner.owner_id
+          )
+          if (ciphertext)
+            db.prepare(
+              'INSERT INTO live_season_chat_credentials VALUES(?,?,?) ON CONFLICT(owner_id) DO UPDATE SET provider=excluded.provider,ciphertext=excluded.ciphertext'
+            ).run(owner.owner_id, provider, ciphertext)
+        })
+        if (ciphertext) {
+          localRecovery = undefined
+          failedRestores.delete(owner.owner_id)
+          credentials.set(owner.owner_id, {
+            provider,
+            key: apiKey,
+            verified: false,
+            remembered: true,
+          })
+        }
         return response({ status: 'configured' }, 200, sessionCookie(cookieName, token))
       }
       if (!session) return response({ status: 'rejected', reason: 'invalid_session' }, 401)
+      if (managedGeminiKey) restoreCredential(session)
       if (url.pathname === '/live-season/disconnect') {
         if (!exact(body, []))
           return response({ status: 'rejected', reason: 'invalid_command' }, 422)
@@ -947,7 +1042,7 @@ export function createLiveSeasonChat(options: {
           ? parseLiveConfessionalRequest(body)
           : parseLiveSeasonChatRequest(body)
       if (!parsed) return response({ status: 'rejected', reason: 'invalid_command' }, 422)
-      return await send(session, parsed)
+      return await send(session, parsed, url.pathname === '/live-season/check-reply')
     } catch (error) {
       const wrongOwner = error instanceof Error && error.message === 'season_owner_mismatch'
       return response(

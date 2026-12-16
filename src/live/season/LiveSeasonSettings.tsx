@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n'
 import { useAppSelector } from '../../store/hooks'
 import { liveSeasonClient, liveSeasonReason, useLiveSeasonClient } from './client'
 import type { LiveSeasonProvider } from './protocol'
-import { isLiveSeasonRuntime } from './runtime'
+import { isLocalLiveSeasonRuntime } from './runtime'
 import './LiveSeason.css'
 
 export default function LiveSeasonSettings() {
@@ -14,10 +14,14 @@ export default function LiveSeasonSettings() {
   const client = useLiveSeasonClient()
   const [provider, setProvider] = useState<LiveSeasonProvider>(client.session?.provider ?? 'gemini')
   const [apiKey, setApiKey] = useState('')
+  const [recoveryCode, setRecoveryCode] = useState('')
   const [remember, setRemember] = useState(true)
   const session = client.session
   const busy = client.busy || client.loading
   const blocked = busy || Boolean(client.pending && session?.configured)
+  const needsRecovery =
+    !session &&
+    ['session_mismatch', 'saved_key_mismatch', 'invalid_recovery_code'].includes(client.error ?? '')
   const amount = (micro: number) =>
     new Intl.NumberFormat(language, {
       style: 'currency',
@@ -30,14 +34,19 @@ export default function LiveSeasonSettings() {
     if (blocked || !apiKey.trim()) return
     const key = apiKey.trim()
     try {
-      await liveSeasonClient.configure(provider, key, remember)
+      if (needsRecovery && recoveryCode.trim()) {
+        await liveSeasonClient.configure(provider, key, remember, recoveryCode.trim())
+        setRecoveryCode('')
+      } else {
+        await liveSeasonClient.configure(provider, key, remember)
+      }
       setApiKey((current) => (current.trim() === key ? '' : current))
     } catch {
       // A local restart should leave the pasted key available for another attempt.
     }
   }
 
-  if (!isLiveSeasonRuntime || !enabled) return null
+  if (!isLocalLiveSeasonRuntime || !enabled || session?.managedConnection) return null
 
   return (
     <section className="live-season-settings" aria-labelledby={`${id}-title`}>
@@ -101,6 +110,18 @@ export default function LiveSeasonSettings() {
             {bg ? 'Запази този ключ' : 'Remember this key'}
           </label>
         )}
+        {needsRecovery && (
+          <label>
+            {bg ? 'Еднократен код за възстановяване' : 'One-time recovery code'}
+            <input
+              type="password"
+              autoComplete="off"
+              disabled={busy}
+              value={recoveryCode}
+              onChange={(event) => setRecoveryCode(event.target.value)}
+            />
+          </label>
+        )}
         <button type="submit" disabled={blocked || !apiKey.trim()}>
           {busy ? (bg ? 'Изчакване…' : 'Please wait…') : bg ? 'Свържи AI' : 'Connect AI'}
         </button>
@@ -118,19 +139,21 @@ export default function LiveSeasonSettings() {
           {bg ? 'Отвори управлението на API ключове' : 'Open API key management'}
         </a>
       </p>
-      <p>
-        {session?.credentialStorageAvailable
-          ? session.credentialRemembered
-            ? bg
-              ? 'Ключът е защитен от Windows и е запазен за този браузър.'
-              : 'Windows protects the saved key for this browser.'
+      {session && (
+        <p>
+          {session.credentialStorageAvailable
+            ? session.credentialRemembered
+              ? bg
+                ? 'Ключът е защитен от Windows и е запазен за този браузър.'
+                : 'Windows protects the saved key for this browser.'
+              : bg
+                ? 'Windows може да запази ключа за този браузър и да го зарежда след рестарт.'
+                : 'Windows can protect and reload this key for this browser after a restart.'
             : bg
-              ? 'Windows може да запази ключа за този браузър и да го зарежда след рестарт.'
-              : 'Windows can protect and reload this key for this browser after a restart.'
-          : bg
-            ? 'Ключът се пази в паметта на сървъра до рестарт.'
-            : 'The server keeps the key in memory until it restarts.'}
-      </p>
+              ? 'Ключът се пази в паметта на сървъра до рестарт.'
+              : 'The server keeps the key in memory until it restarts.'}
+        </p>
+      )}
       {session && (
         <p className="live-season-settings__budget">
           {bg

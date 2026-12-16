@@ -29,6 +29,9 @@ vi.mock('react-redux', () => ({
 }))
 vi.mock('../../i18n', () => ({ useI18n: () => ({ language: mocked.language }) }))
 vi.mock('./runtime', () => ({
+  get isLocalLiveSeasonRuntime() {
+    return mocked.local
+  },
   get isLiveSeasonRuntime() {
     return mocked.local
   },
@@ -65,7 +68,7 @@ vi.mock('./client', async (importOriginal) => {
     liveSeasonClient: {
       send: mocked.send,
       configure: mocked.configure,
-      retry: mocked.retry,
+      checkReply: mocked.retry,
       refresh: mocked.refresh,
     },
   }
@@ -180,6 +183,14 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('LIVE conversation within the normal Social panel', () => {
+  it('shows the Classic fallback message without exposing AI setup controls', () => {
+    mocked.language = 'en-US'
+    mocked.client.error = 'provider_auth_error'
+    render(<LiveSeasonConversation target={lia} />)
+    expect(screen.getByText('Free-text chat is currently unavailable.')).toBeInTheDocument()
+    expect(screen.queryByText('AI settings and limits')).not.toBeInTheDocument()
+    expect(screen.queryByText(/provider rejected/)).not.toBeInTheDocument()
+  })
   it('supports later game days and shows only the selected housemate history across days', () => {
     const { rerender } = render(<LiveSeasonConversation target={lia} />)
     expect(screen.getByRole('textbox', { name: 'Твоето съобщение' })).toBeEnabled()
@@ -400,13 +411,13 @@ describe('LIVE conversation within the normal Social panel', () => {
       requestId: 'pending-id',
       kind: 'chat',
       text: 'Saved request',
-      context: {} as LiveSeasonContext,
+      context: { seasonId: 'live-run', day: 7, actor: { id: 'lia' } } as LiveSeasonContext,
     }
     render(<LiveSeasonConversation target={lia} />)
     expect(screen.queryByRole('button', { name: 'Изпрати' })).not.toBeInTheDocument()
     expect(screen.getByText('Можеш да продължиш с действията в Social.')).toBeInTheDocument()
     await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: 'Провери същата заявка' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Провери за отговор' }))
     )
     expect(mocked.retry).toHaveBeenCalledTimes(1)
     expect(mocked.send).not.toHaveBeenCalled()
@@ -554,6 +565,11 @@ describe('canonical LIVE transcript', () => {
 })
 
 describe('local LIVE provider settings', () => {
+  it('hides credential settings when the connection is managed', () => {
+    mocked.client.session!.managedConnection = true
+    const { container } = render(<LiveSeasonSettings />)
+    expect(container).toBeEmptyDOMElement()
+  })
   it('submits the selected provider and clears the key after connecting', async () => {
     render(<LiveSeasonSettings />)
     const input = screen.getByLabelText('API ключ за локалния тест')

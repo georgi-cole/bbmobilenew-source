@@ -215,6 +215,7 @@ export interface LiveSeasonStatus {
   provider: LiveSeasonProvider
   model: string
   configured: boolean
+  managedConnection?: boolean
   verified: boolean
   credentialStorageAvailable?: boolean
   credentialRemembered?: boolean

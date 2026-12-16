@@ -23,6 +23,7 @@ import {
 import { loadSeasonArchives } from '../../store/archivePersistence'
 import { withLiveSeasonLaunch, withSeasonLaunchIntent } from '../../modes/seasonLaunchIntent'
 import { isLiveSeasonRuntime } from '../../live/season/runtime'
+import { fetchLiveSeasonPilot, liveSeasonPilotOrigin } from '../../live/season/pilotTransport'
 import { hydrateFinale } from '../../store/finaleSlice'
 import { hydrateSocial } from '../../social/socialSlice'
 import { hydratePublicOpinion } from '../../publicOpinion/publicOpinionSlice'
@@ -444,6 +445,7 @@ export default function HomeHub() {
   const [welcomeDialog, setWelcomeDialog] = useState<'offer' | 'confirm' | 'failed'>()
   const [welcomeRuleset, setWelcomeRuleset] = useState<SeasonRuleset>('classic')
   const welcomeChecking = useRef(false)
+  const [liveLaunchError, setLiveLaunchError] = useState<'access' | 'unavailable'>()
   const requestedMenu = new URLSearchParams(location.search).get('menu')
   const [playSelectionOpen, setPlaySelectionOpen] = useState(requestedMenu === 'play')
   const [housematesBioOpen, setHousematesBioOpen] = useState(false)
@@ -660,6 +662,32 @@ export default function HomeHub() {
     }
 
     if (welcomeChecking.current) return
+    if (live && liveSeasonPilotOrigin) {
+      welcomeChecking.current = true
+      try {
+        if (!(await getCurrentPlayerAccount())) {
+          navigate('/profile/account', { state: { entryFrom: '/?menu=play' } })
+          return
+        }
+        if (isGuest || !activeProfileId) {
+          openPlayProfileEntry()
+          return
+        }
+        const access = await fetchLiveSeasonPilot('/live-season/access', {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(10_000),
+        })
+        if (!access.ok || (await access.json()).available !== true) {
+          setLiveLaunchError(access.status === 401 ? 'access' : 'unavailable')
+          return
+        }
+      } catch {
+        setLiveLaunchError('unavailable')
+        return
+      } finally {
+        welcomeChecking.current = false
+      }
+    }
     const archives =
       !isGuest && activeProfileId
         ? (loadSeasonArchives(archiveKeyForProfile(activeProfileId)) ?? [])
@@ -1046,6 +1074,20 @@ export default function HomeHub() {
         ))}
 
       {preloading && <AssetPreloaderOverlay destination={gameRoute} />}
+
+      <ConfirmExitModal
+        open={liveLaunchError !== undefined}
+        title="LIVE"
+        description={
+          liveLaunchError === 'access'
+            ? 'Sign in with the player account approved for this LIVE playtest.'
+            : 'LIVE is temporarily unavailable. Try again shortly.'
+        }
+        confirmLabel="OK"
+        showCancel={false}
+        onConfirm={() => setLiveLaunchError(undefined)}
+        onCancel={() => setLiveLaunchError(undefined)}
+      />
 
       <ConfirmExitModal
         open={splashDone && weatherPermissionOpen}

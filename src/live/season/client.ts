@@ -13,11 +13,13 @@ import {
 } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
 import { prepareLiveSeasonChatRequest } from './chatRequest'
+import { fetchLiveSeasonPilot, liveSeasonPilotOrigin } from './pilotTransport'
+import { subscribeBackendAuth } from '../../services/backend/supabaseTransport'
 
 const PENDING_KEY = 'the-big-eye:live-season:pending:v1'
 type PendingStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 const PREFLIGHT_REJECTIONS: Readonly<Record<number, readonly string[]>> = {
-  401: ['invalid_session'],
+  401: ['invalid_session', 'tester_access_required'],
   403: ['invalid_csrf', 'invalid_origin'],
   415: ['invalid_content_type'],
   422: ['invalid_command'],
@@ -63,7 +65,7 @@ function browserPendingStorage(): PendingStorage | undefined {
   }
 }
 
-/** Local transport only. Keys never enter this state or browser persistence. */
+/** Provider credentials never enter this state or browser persistence. */
 export class LiveSeasonClient {
   private state: LiveSeasonClientState
   private readonly listeners = new Set<() => void>()
@@ -76,6 +78,8 @@ export class LiveSeasonClient {
   private scopeEpoch = 0
   private refreshSequence = 0
   private mutationSequence = 0
+  private accountEpoch = 0
+  private accountRequests = new AbortController()
   private refreshInFlight: {
     epoch: number
     mutation: number
@@ -154,11 +158,25 @@ export class LiveSeasonClient {
     this.update({ pending })
   }
 
+  resetAccount() {
+    this.accountEpoch += 1
+    this.accountRequests.abort()
+    this.accountRequests = new AbortController()
+    const { seasonId, day } = this.state
+    this.keepPending(null)
+    this.setScope(null, day)
+    this.setScope(seasonId, day)
+    void this.refresh()
+  }
+
   private async request<T>(path: string, body?: unknown): Promise<T> {
     if (!this.enabled() || !this.state.seasonId) throw new Error('live_unavailable')
     const abort = new AbortController()
+    const accountSignal = this.accountRequests.signal
+    const cancel = () => abort.abort()
+    accountSignal.addEventListener('abort', cancel, { once: true })
     const timeout = setTimeout(
-      () => abort.abort(),
+      cancel,
       path === '/live-season/chat' || path === '/live-season/confessional' ? 45_000 : 15_000
     )
     try {
@@ -189,6 +207,7 @@ export class LiveSeasonClient {
       return value
     } finally {
       clearTimeout(timeout)
+      accountSignal.removeEventListener('abort', cancel)
     }
   }
 
@@ -250,9 +269,16 @@ export class LiveSeasonClient {
       this.update({ session, error: this.state.pending ? this.state.error : null })
     } catch (error) {
       if (epoch === this.scopeEpoch && sequence === this.refreshSequence) {
+        const access =
+          error instanceof LiveSeasonPreflightRejection &&
+          error.message === 'tester_access_required'
         const mismatch = error instanceof Error && error.message === 'session_mismatch'
         this.update(
-          mismatch ? { session: null, error: 'session_mismatch' } : { error: 'server_unavailable' }
+          access
+            ? { session: null, error: 'tester_access_required' }
+            : mismatch
+              ? { session: null, error: 'session_mismatch' }
+              : { error: 'server_unavailable' }
         )
       }
     } finally {
@@ -270,7 +296,20 @@ export class LiveSeasonClient {
     return this.state.session
   }
 
-  async configure(provider: LiveSeasonProvider, apiKey: string, remember = false): Promise<void> {
+  async configure(
+    provider: LiveSeasonProvider,
+    apiKey: string,
+    remember = false,
+    recoveryCode?: string
+  ): Promise<void> {
+    if (recoveryCode && this.state.seasonId) {
+      await this.changeConnection(
+        'reconnect',
+        { provider, apiKey, seasonId: this.state.seasonId, recoveryCode },
+        'configured'
+      )
+      return
+    }
     if ((!this.state.session || this.state.error === 'server_unavailable') && !this.state.busy) {
       const epoch = this.scopeEpoch
       await this.refresh()
@@ -396,7 +435,7 @@ export class LiveSeasonClient {
       if (
         epoch === this.scopeEpoch &&
         error instanceof LiveSeasonPreflightRejection &&
-        ['invalid_csrf', 'invalid_session'].includes(error.message)
+        ['invalid_csrf', 'invalid_session', 'tester_access_required'].includes(error.message)
       )
         this.update({ session: null })
       return null
@@ -407,8 +446,12 @@ export class LiveSeasonClient {
     }
   }
 
-  private async requestChat(pending: LiveSeasonChatRequest): Promise<LiveSeasonChatResponse> {
-    const result = await this.request<LiveSeasonChatResponse>('/live-season/chat', pending)
+  private async requestChat(
+    pending: LiveSeasonChatRequest,
+    checkOnly: boolean
+  ): Promise<LiveSeasonChatResponse> {
+    const path = checkOnly ? '/live-season/check-reply' : '/live-season/chat'
+    const result = await this.request<LiveSeasonChatResponse>(path, pending)
     if (
       !['ok', 'rejected', 'fallback'].includes(result.status) ||
       !this.validSession(result.chat, pending.context.seasonId)
@@ -417,10 +460,17 @@ export class LiveSeasonClient {
     return result
   }
 
-  async retry(recoverTransport = false): Promise<void> {
+  async checkReply(): Promise<void> {
+    if (!this.state.session) await this.refresh()
+    if (!this.state.session) throw new Error(this.state.error ?? 'server_unavailable')
+    await this.retry(false, true)
+  }
+
+  async retry(recoverTransport = false, checkOnly = false): Promise<void> {
     const pending = this.state.pending
     if (!pending || this.state.busy || !this.state.session || !this.enabled()) return
     const epoch = this.scopeEpoch
+    const accountEpoch = this.accountEpoch
     let terminal = false
     this.mutationSequence += 1
     this.update({ busy: true, error: null, notice: null })
@@ -428,31 +478,37 @@ export class LiveSeasonClient {
       let result: LiveSeasonChatResponse
       try {
         try {
-          result = await this.requestChat(pending)
+          result = await this.requestChat(pending, checkOnly)
         } catch (error) {
           if (!recoverTransport || error instanceof LiveSeasonPreflightRejection) throw error
           // Keep the composer blocked during one bounded, exact-ID transport recovery.
           await new Promise<void>((resolve) => setTimeout(resolve, 750))
           if (epoch !== this.scopeEpoch) throw error
-          result = await this.requestChat(pending)
+          result = await this.requestChat(pending, checkOnly)
         }
       } catch (error) {
+        if (accountEpoch !== this.accountEpoch) throw new Error('stale_context')
         if (error instanceof LiveSeasonPreflightRejection) {
-          terminal = true
-          this.keepPending(null)
+          const needsSession = [
+            'invalid_csrf',
+            'invalid_session',
+            'tester_access_required',
+          ].includes(error.message)
+          terminal = !checkOnly || !needsSession
+          if (terminal) this.keepPending(null)
           if (epoch === this.scopeEpoch) {
             this.update({
               error: error.message,
-              ...(['invalid_csrf', 'invalid_session'].includes(error.message)
-                ? { session: null }
-                : {}),
+              ...(needsSession ? { session: null } : {}),
             })
           }
           throw error
         }
-        this.update({ error: 'network_unknown' })
-        throw new Error('network_unknown')
+        const reason = checkOnly ? 'server_unavailable' : 'network_unknown'
+        if (epoch === this.scopeEpoch) this.update({ error: reason })
+        throw new Error(reason)
       }
+      if (accountEpoch !== this.accountEpoch) throw new Error('stale_context')
       if (result.status !== 'rejected' || result.reason !== 'chat_in_flight') this.keepPending(null)
       terminal = this.state.pending === null
       const currentScope =
@@ -460,8 +516,11 @@ export class LiveSeasonClient {
         this.state.seasonId === pending.context.seasonId &&
         this.state.day === pending.context.day
       if (result.status !== 'ok') {
-        if (currentScope)
-          this.update({ session: result.chat, error: result.reason ?? 'provider_unavailable' })
+        if (epoch === this.scopeEpoch)
+          this.update({
+            ...(currentScope ? { session: result.chat } : {}),
+            error: result.reason ?? 'provider_unavailable',
+          })
         throw new Error(result.reason ?? 'provider_unavailable')
       }
       if (result.receipt) {
@@ -469,6 +528,7 @@ export class LiveSeasonClient {
       }
       // Canonical action receipts exist before subscribers can render AI prose.
       if (currentScope) this.update({ session: result.chat })
+      if (checkOnly && epoch === this.scopeEpoch) this.update({ notice: 'reply_recovered' })
     } finally {
       this.mutationSequence += 1
       this.update({ busy: false })
@@ -480,7 +540,23 @@ export class LiveSeasonClient {
   }
 }
 
-export const liveSeasonClient = new LiveSeasonClient({ storage: browserPendingStorage() })
+export const liveSeasonClient = new LiveSeasonClient({
+  storage: browserPendingStorage(),
+  ...(liveSeasonPilotOrigin
+    ? { fetchImpl: (path, init) => fetchLiveSeasonPilot(String(path), init) }
+    : {}),
+})
+
+if (liveSeasonPilotOrigin) {
+  let accountId: string | null | undefined
+  const stop = subscribeBackendAuth('player_account', (id) => {
+    if (accountId === id) return
+    const initialAccount = accountId === undefined && id !== null
+    accountId = id
+    if (!initialAccount) liveSeasonClient.resetAccount()
+  })
+  if (import.meta.hot) import.meta.hot.dispose(stop)
+}
 
 export function useLiveSeasonClient() {
   return useSyncExternalStore(
@@ -505,8 +581,10 @@ export function liveSeasonFallbackReason(
       'invalid_command',
       'context_limit',
       'invalid_session',
+      'tester_access_required',
       'session_mismatch',
       'saved_key_mismatch',
+      'invalid_recovery_code',
       'invalid_csrf',
       'provider_unavailable',
       'provider_quota_exhausted',
@@ -523,6 +601,26 @@ export function liveSeasonFallbackReason(
     return client.session.reason ?? 'server_unavailable'
 
   return client.pending && !client.loading ? 'request_pending' : null
+}
+
+export function liveSeasonPlayerNotice(reason: string, bg: boolean): string {
+  if (
+    [
+      'provider_unconfigured',
+      'provider_auth_error',
+      'provider_billing_required',
+      'invalid_api_key',
+      'server_unavailable',
+      'invalid_csrf',
+      'invalid_session',
+      'session_mismatch',
+      'tester_access_required',
+    ].includes(reason)
+  )
+    return bg
+      ? 'Свободният чат в момента е недостъпен.'
+      : 'Free-text chat is currently unavailable.'
+  return liveSeasonReason(reason, bg)
 }
 
 /** Stable reason codes stay in the transport; the surface owns the selected language. */
@@ -546,7 +644,11 @@ export function liveSeasonReason(reason: string | undefined | null, bg: boolean)
     ],
     saved_key_mismatch: [
       'Ключът не съвпада със запазения ключ за този сезон.',
-      'That key does not match the key previously saved for this season.',
+      'The original key could not restore this season. Use a one-time recovery code from the local preview server.',
+    ],
+    invalid_recovery_code: [
+      'Кодът за възстановяване е невалиден или е изтекъл.',
+      'The recovery code is invalid, expired, or already used.',
     ],
     invalid_session: [
       'Локалната сесия трябва да се обнови. Провери AI връзката и изпрати съобщението отново.',
@@ -622,7 +724,15 @@ export function liveSeasonReason(reason: string | undefined | null, bg: boolean)
     ],
     network_unknown: [
       'Връзката прекъсна. Провери същата заявка, преди да изпратиш нова.',
-      'The connection was interrupted. Check the same request before sending a new one.',
+      'The connection was interrupted. Check whether your message got a reply, or continue with Social actions.',
+    ],
+    request_not_received: [
+      'Сървърът не е получил съобщението. Можеш да го изпратиш отново.',
+      'The server did not receive the message. You can send it again.',
+    ],
+    reply_recovered: [
+      'Отговорът е възстановен. Виж историята на разговора.',
+      'Reply recovered. See the conversation history.',
     ],
     request_pending: [
       'Предишната AI заявка още не е потвърдена.',

@@ -1,10 +1,11 @@
-import { builtinModules } from 'node:module'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { randomBytes } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build, createServer } from 'vite'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
+import { buildLiveSeasonChat } from './build-live-season-chat.mjs'
 import { createWindowsLiveCredentialProtection } from './live-season-windows-key.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -21,11 +22,14 @@ export function parseLiveSeasonOptions(args) {
     if (option === '--open') {
       options.open = true
       index -= 1
+    } else if (option === '--recover') {
+      options.recover = true
+      index -= 1
     } else if (option === '--port' && /^\d+$/.test(value ?? '')) options.port = Number(value)
     else if (option === '--data-dir' && value) options.dataDirectory = resolve(value)
     else
       throw new Error(
-        'Usage: node scripts/run-live-mode-season.mjs [--port 8768] [--data-dir PATH] [--open]'
+        'Usage: node scripts/run-live-mode-season.mjs [--port 8768] [--data-dir PATH] [--open] [--recover]'
       )
   }
   if (!Number.isInteger(options.port) || options.port < 1024 || options.port > 65535)
@@ -77,7 +81,6 @@ async function toWebRequest(request, origin) {
 export async function runLiveSeason(options) {
   const inheritedNodeEnv = process.env.NODE_ENV
   const origin = `http://127.0.0.1:${options.port}`
-  const temporaryDirectory = await mkdtemp(join(tmpdir(), 'big-eye-live-season-'))
   await mkdir(options.dataDirectory, { recursive: true })
   let vite
   let chat
@@ -88,7 +91,6 @@ export async function runLiveSeason(options) {
     try {
       if (vite) await vite.close()
       if (chat) await chat.close()
-      await rm(temporaryDirectory, { recursive: true, force: true })
     } finally {
       if (inheritedNodeEnv === undefined) delete process.env.NODE_ENV
       else process.env.NODE_ENV = inheritedNodeEnv
@@ -106,32 +108,18 @@ export async function runLiveSeason(options) {
         windowsHide: true,
       })
     }
-    await build({
-      root,
-      configFile: false,
-      envFile: false,
-      envPrefix: [],
-      publicDir: false,
-      logLevel: 'error',
-      ssr: { noExternal: true },
-      build: {
-        ssr: resolve(root, 'server/live/seasonChat.ts'),
-        outDir: temporaryDirectory,
-        emptyOutDir: false,
-        target: 'es2022',
-        rollupOptions: {
-          external: [...builtinModules, ...builtinModules.map((name) => `node:${name}`)],
-          output: { entryFileNames: 'season-chat.mjs' },
-        },
-      },
-    })
-    const { createLiveSeasonChat } = await import(
-      pathToFileURL(join(temporaryDirectory, 'season-chat.mjs')).href
-    )
+    const { createLiveSeasonChat } = await buildLiveSeasonChat()
     const credentialProtection = createWindowsLiveCredentialProtection()
+    if (options.recover && !credentialProtection)
+      throw new Error('Local season recovery requires Windows key protection')
+    const localRecovery = options.recover
+      ? { code: randomBytes(16).toString('hex'), expiresAt: Date.now() + 30 * 60_000 }
+      : undefined
     chat = createLiveSeasonChat({
       databasePath: join(options.dataDirectory, 'chat.sqlite'),
       credentialProtection,
+      localRecovery,
+      managedGeminiKey: process.env.BIG_EYE_LIVE_GEMINI_KEY,
     })
     // build() leaves NODE_ENV=production in this shared process. The browser
     // server needs development for both React's transform and refresh runtime;
@@ -197,6 +185,8 @@ export async function runLiveSeason(options) {
       ],
     })
     await vite.listen()
+    if (localRecovery)
+      console.log(`One-time LIVE recovery code (30 minutes): ${localRecovery.code}`)
     process.once('SIGINT', shutdown)
     process.once('SIGTERM', shutdown)
     console.log(

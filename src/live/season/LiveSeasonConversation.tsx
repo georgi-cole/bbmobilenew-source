@@ -9,6 +9,7 @@ import { getSocialModuleAvailability } from '../../social/socialModuleAvailabili
 import {
   liveSeasonClient,
   liveSeasonFallbackReason,
+  liveSeasonPlayerNotice,
   liveSeasonReason,
   useLiveSeasonClient,
 } from './client'
@@ -18,7 +19,6 @@ import { conversationTimeline } from './conversationTimeline'
 import { getLiveAllianceScope } from './groupScope'
 import { isLiveSeasonChatPhase, LIVE_SEASON_TEST_POLICY } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
-import LiveSeasonSettings from './LiveSeasonSettings'
 import './LiveSeason.css'
 
 function canConverse(state: RootState, targetId?: string, allianceId?: string): boolean {
@@ -55,6 +55,7 @@ export default function LiveSeasonConversation({
   const [threadSelections, setThreadSelections] = useState<Record<string, string>>({})
   const [speakerSelections, setSpeakerSelections] = useState<Record<string, string>>({})
   const [threadNotice, setThreadNotice] = useState<{ key: string; text: string } | null>(null)
+  const [checkingReply, setCheckingReply] = useState(false)
   const [presentingTurn, setPresentingTurn] = useState<{
     key: string
     requestId: string
@@ -276,19 +277,29 @@ export default function LiveSeasonConversation({
 
   async function retryPending() {
     const pending = client.pending
-    if (!pending) return
+    if (!pending || checkingReply) return
+    const { seasonId, actor, alliance } = pending.context
+    const pendingKey = alliance
+      ? [seasonId, 'alliance', alliance.id].join(':')
+      : [seasonId, actor.id].join(':')
+    setCheckingReply(true)
     try {
-      await liveSeasonClient.retry()
+      await liveSeasonClient.checkReply()
       if (pending.kind !== 'chat') return
-      const { seasonId, actor, alliance } = pending.context
-      const pendingKey = alliance
-        ? [seasonId, 'alliance', alliance.id].join(':')
-        : [seasonId, actor.id].join(':')
       setDrafts((previous) =>
         previous[pendingKey]?.trim() === pending.text ? { ...previous, [pendingKey]: '' } : previous
       )
-    } catch {
-      // The exact receipt can still be recovered without resending the draft as a new turn.
+    } catch (error) {
+      if (
+        pending.kind === 'chat' &&
+        error instanceof Error &&
+        error.message === 'request_not_received'
+      )
+        setDrafts((previous) =>
+          previous[pendingKey] ? previous : { ...previous, [pendingKey]: pending.text }
+        )
+    } finally {
+      setCheckingReply(false)
     }
   }
 
@@ -299,7 +310,7 @@ export default function LiveSeasonConversation({
       {fallbackReason && (
         <div className="live-season-chat__fallback" role="status">
           <strong>{hostName}</strong>
-          <p className="live-season-chat__notice">{liveSeasonReason(fallbackReason, bg)}</p>
+          <p className="live-season-chat__notice">{liveSeasonPlayerNotice(fallbackReason, bg)}</p>
           <p className="live-season-chat__notice">
             {bg
               ? 'Можеш да продължиш с действията в Social.'
@@ -536,16 +547,27 @@ export default function LiveSeasonConversation({
       )}
       {!fallbackReason && serviceReason && (
         <p className="live-season-chat__notice live-season-chat__error" role="alert">
-          <strong>{hostName}</strong> {liveSeasonReason(serviceReason, bg)}
+          <strong>{hostName}</strong> {liveSeasonPlayerNotice(serviceReason, bg)}
         </p>
       )}
-      {client.pending && !client.busy && (
+      {client.notice === 'reply_recovered' && (
+        <p className="live-season-chat__notice" role="status">
+          {liveSeasonReason(client.notice, bg)}
+        </p>
+      )}
+      {((client.pending && !client.busy) || checkingReply) && (
         <button
           type="button"
-          disabled={!session || client.loading}
+          disabled={checkingReply || client.loading}
           onClick={() => void retryPending()}
         >
-          {bg ? 'Провери същата заявка' : 'Check the same request'}
+          {checkingReply
+            ? bg
+              ? 'Проверявам за отговор…'
+              : 'Checking for a reply…'
+            : bg
+              ? 'Провери за отговор'
+              : 'Check for a reply'}
         </button>
       )}
       {!fallbackReason && (
@@ -585,10 +607,6 @@ export default function LiveSeasonConversation({
           </div>
         </form>
       )}
-      <details className="live-season-chat__settings">
-        <summary>{bg ? 'Настройки за AI и лимити' : 'AI settings and limits'}</summary>
-        <LiveSeasonSettings />
-      </details>
     </section>
   )
 }
