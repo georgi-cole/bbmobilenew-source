@@ -20,6 +20,7 @@ const mocked = vi.hoisted(() => ({
   driverRunning: false,
   runtimeEnabled: true,
   pilotOrigin: null as string | null,
+  adultAgeConfirmed: true,
   checkAccess: vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(),
   storeListeners: new Set<() => void>(),
 }))
@@ -60,7 +61,10 @@ vi.mock('./pilotTransport', () => ({
 }))
 vi.mock('../../safety/playerSafety', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../safety/playerSafety')>()),
-  canUseAdultServices: () => true,
+  canUseAdultServices: () => mocked.adultAgeConfirmed,
+}))
+vi.mock('../../safety/usePlayerSafety', () => ({
+  usePlayerSafety: () => (mocked.adultAgeConfirmed ? { ageBand: 'adult' } : null),
 }))
 vi.mock('./coordinator', () => ({
   applyLiveConversationReceipt: (...args: unknown[]) => mocked.applyEffect(...args),
@@ -104,6 +108,7 @@ beforeEach(() => {
   mocked.driverRunning = false
   mocked.runtimeEnabled = true
   mocked.pilotOrigin = null
+  mocked.adultAgeConfirmed = true
   mocked.checkAccess.mockReset()
   mocked.storeListeners.clear()
   mocked.receiptHandler = null
@@ -178,6 +183,26 @@ describe('normal-season LIVE controller', () => {
     expect(mocked.dispatch.mock.calls.map(([action]) => action.type)).toEqual([
       'game/configureClassicLiveChat',
     ])
+  })
+
+  it('checks hosted access after age confirmation during the same Classic season', async () => {
+    mocked.pilotOrigin = 'https://live.example.test'
+    mocked.adultAgeConfirmed = false
+    mocked.state.game.liveSeason = undefined
+    mocked.state.profiles = { isGuest: false, activeProfileId: 'player' } as RootState['profiles']
+    mocked.checkAccess.mockResolvedValue(Response.json({ available: true }))
+
+    const { rerender } = render(<LiveSeasonController />)
+    expect(mocked.checkAccess).not.toHaveBeenCalled()
+
+    await act(async () => {
+      mocked.adultAgeConfirmed = true
+      rerender(<LiveSeasonController />)
+    })
+    expect(mocked.checkAccess).toHaveBeenCalledTimes(1)
+    expect(mocked.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'game/configureClassicLiveChat' })
+    )
   })
 
   it('starts at most one initiative per game day and waits for that day status', () => {
