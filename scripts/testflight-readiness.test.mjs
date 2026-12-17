@@ -57,7 +57,7 @@ function fixture({
     if (method === 'PATCH') return { data: target }
     if (method === 'GET' && endpoint.includes('/relationships/betaGroups'))
       throw new Error('Apple does not support GET on this build relationship.')
-    if (method === 'POST' && endpoint === '/v1/betaGroups/internal/relationships/builds') {
+    if (method === 'POST' && endpoint === '/v1/builds/current/relationships/betaGroups') {
       grouped = true
       return null
     }
@@ -123,8 +123,8 @@ test('copies the approved answer, adds the existing internal group, and verifies
     calls.find((entry) => entry.method === 'POST'),
     {
       method: 'POST',
-      endpoint: '/v1/betaGroups/internal/relationships/builds',
-      body: { data: [{ type: 'builds', id: 'current' }] },
+      endpoint: '/v1/builds/current/relationships/betaGroups',
+      body: { data: [{ type: 'betaGroups', id: 'internal' }] },
     }
   )
   const lookup = new URL(
