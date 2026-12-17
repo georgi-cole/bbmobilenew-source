@@ -7,6 +7,7 @@ import test from 'node:test'
 import {
   inspectPlayConnection,
   publishPlayInternal,
+  publishPlayStartupHotfix,
   PLAY_PACKAGE,
   PLAY_TRACK,
 } from './publish-google-play-internal.mjs'
@@ -19,9 +20,12 @@ async function fixture(options = {}) {
   await writeFile(bundlePath, bytes)
   const calls = []
   let edits = 0
+  const track = options.production ? 'production' : 'internal'
+  const code = options.production ? 1799999999 : 20
+  const publisher = options.production ? publishPlayStartupHotfix : publishPlayInternal
   let current = options.current ?? {
-    track: 'internal',
-    releases: [{ status: 'completed', versionCodes: ['12'] }],
+    track,
+    releases: [{ status: 'completed', versionCodes: [options.production ? '1796979498' : '12'] }],
   }
   let staged
   const json = (value, status = 200) =>
@@ -32,19 +36,28 @@ async function fixture(options = {}) {
     calls.push({ url, method, init })
     assert.equal(init.headers.Authorization, 'Bearer test-secret-token')
     assert.equal(parsed.hostname, 'androidpublisher.googleapis.com')
-    assert.ok(!parsed.pathname.includes('/production'))
+    assert.ok(!parsed.pathname.includes(options.production ? '/internal' : '/production'))
     assert.ok(!parsed.pathname.includes('/testers'))
     if (options.denied) return json({ error: { message: 'denied test-secret-token' } }, 403)
     if (method === 'POST' && parsed.pathname.endsWith('/edits'))
       return json({ id: String(++edits) })
-    if (method === 'GET' && parsed.pathname.endsWith('/tracks/internal'))
-      return json(
-        edits > 1 && options.verifyMissing ? { track: 'internal', releases: [] } : current
-      )
+    if (method === 'GET' && parsed.pathname.endsWith(`/tracks/${track}`))
+      return json(edits > 1 && options.verifyMissing ? { track, releases: [] } : current)
+    if (method === 'GET' && parsed.pathname.endsWith('/tracks/production/releases')) {
+      assert.ok(options.production)
+      return json({
+        releases: [
+          {
+            activeArtifacts: [{ versionCode: code }],
+            releaseLifecycleState: 'RELEASE_LIFECYCLE_STATE_IN_REVIEW',
+          },
+        ],
+      })
+    }
     if (method === 'GET' && parsed.pathname.endsWith('/bundles'))
       return json({
         bundles: options.existing
-          ? [{ versionCode: 20, sha256: options.wrongHash ? 'wrong' : digest }]
+          ? [{ versionCode: code, sha256: options.wrongHash ? 'wrong' : digest }]
           : [],
       })
     if (method === 'POST' && parsed.pathname.startsWith('/upload/')) {
@@ -53,14 +66,14 @@ async function fixture(options = {}) {
       for await (const chunk of init.body) chunks.push(chunk)
       assert.deepEqual(Buffer.concat(chunks), bytes)
       return json({
-        versionCode: options.wrongVersion ? 21 : 20,
+        versionCode: options.wrongVersion ? code + 1 : code,
         sha256: options.wrongHash ? 'wrong' : digest,
       })
     }
-    if (method === 'PUT' && parsed.pathname.endsWith('/tracks/internal')) {
+    if (method === 'PUT' && parsed.pathname.endsWith(`/tracks/${track}`)) {
       staged = JSON.parse(init.body)
-      assert.equal(staged.track, 'internal')
-      assert.deepEqual(staged.releases[0].versionCodes, ['20'])
+      assert.equal(staged.track, track)
+      assert.deepEqual(staged.releases[0].versionCodes, [String(code)])
       assert.equal(staged.releases[0].status, 'completed')
       return json(staged)
     }
@@ -78,9 +91,9 @@ async function fixture(options = {}) {
   return {
     calls,
     publish: (extra = {}) =>
-      publishPlayInternal({
+      publisher({
         token: 'test-secret-token',
-        versionCode: '20',
+        versionCode: String(code),
         bundlePath,
         sourceSha: 'a'.repeat(40),
         fetchImpl,
@@ -231,5 +244,46 @@ test('connection detection exposes only a valid service-account email and never 
       () => inspectPlayConnection(input),
       (error) => !error.message.includes('private-test-key')
     )
+  }
+})
+
+test('submits only the production startup hotfix and reports its actual review state', async () => {
+  const f = await fixture({ production: true })
+  try {
+    assert.deepEqual(await f.publish(), {
+      packageName: 'com.georgicole.thebigeye',
+      track: 'production',
+      versionCode: '1799999999',
+      alreadyReleased: false,
+      lifecycle: 'RELEASE_LIFECYCLE_STATE_IN_REVIEW',
+    })
+    const update = f.calls.find((c) => c.method === 'PUT')
+    assert.ok(update.url.endsWith('/tracks/production'))
+    assert.match(
+      JSON.parse(update.init.body).releases[0].releaseNotes[0].text,
+      /opening on Android/
+    )
+  } finally {
+    await f.cleanup()
+  }
+})
+
+test('protects production if a different release is serving or another review is pending', async () => {
+  const newer = await fixture({
+    production: true,
+    current: {
+      track: 'production',
+      releases: [{ status: 'completed', versionCodes: ['1797531108'] }],
+    },
+  })
+  const reviewing = await fixture({ production: true, inReview: true })
+  try {
+    await assert.rejects(newer.publish(), /Production must be serving exactly 1796979498/)
+    assert.ok(!newer.calls.some((c) => c.method === 'PUT' || c.url.includes('/upload/')))
+    await assert.rejects(reviewing.publish(), /HTTP 409/)
+    assert.equal(reviewing.calls.filter((c) => c.url.includes(':commit')).length, 1)
+  } finally {
+    await newer.cleanup()
+    await reviewing.cleanup()
   }
 })
