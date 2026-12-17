@@ -476,6 +476,20 @@ jobs:
             > "$RUNNER_TEMP/android-signature-verification.txt"
           cat "$RUNNER_TEMP/android-signature-verification.txt"
           grep -q 'jar verified.' "$RUNNER_TEMP/android-signature-verification.txt"
+          dexdump="$(find "$ANDROID_HOME/build-tools" -type f -name dexdump | sort -V | tail -n 1)"
+          test -x "$dexdump"
+          release_dex="$(mktemp -d)"
+          unzip -jq android/app/build/outputs/bundle/release/app-release.aab 'base/dex/classes*.dex' -d "$release_dex"
+          "$dexdump" "$release_dex"/classes*.dex > "$RUNNER_TEMP/android-release-dex.txt"
+          if ! awk -F"'" '
+            /Class descriptor/ { database = ($2 == "Landroidx/work/impl/WorkDatabase_Impl;"); method = "" }
+            database && /^[[:space:]]*name[[:space:]]*:/ { method = $2 }
+            database && method == "<init>" && /^[[:space:]]*type[[:space:]]*:/ && $2 == "()V" { found = 1 }
+            END { exit !found }
+          ' "$RUNNER_TEMP/android-release-dex.txt"; then
+            echo "::error::Signed release is missing the WorkManager database constructor required at launch."
+            exit 1
+          fi
           test -s android/app/build/outputs/mapping/release/mapping.txt
           unzip -Z1 android/app/build/outputs/bundle/release/app-release.aab \
             > "$RUNNER_TEMP/android-bundle-entries.txt"
