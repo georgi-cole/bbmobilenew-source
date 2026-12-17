@@ -1,12 +1,11 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RootState } from '../../store/store'
 import type { LiveSeasonClientState } from './client'
 import type { LiveSeasonContext, LiveSeasonReplyReceipt } from './protocol'
 import LiveSeasonController from './LiveSeasonController'
-import { addPresentationEventClaim } from '../../broadcasting/fauxTvPresentation'
-import { claimPresentationEvent } from '../../store/gameSlice'
 import { createIncomingInteraction } from '../../social/incomingInteractionFactory'
+import { selectLiveInitiative } from './incoming'
 import { LIVE_INITIATIVE_IDLE_MS, LIVE_INITIATIVE_POLL_MS } from './initiativeScheduling'
 
 const mocked = vi.hoisted(() => ({
@@ -205,7 +204,7 @@ describe('normal-season LIVE controller', () => {
     expect(mocked.send.mock.calls[1][3]).toBe('initiative:live-run:3')
   })
 
-  it('does not request another initiative when the saved day already has one', () => {
+  it('keeps the saved initiative available for Incoming without requesting another', () => {
     mocked.client.session!.messages = [
       {
         id: 'initiative-2',
@@ -218,29 +217,14 @@ describe('normal-season LIVE controller', () => {
         text: 'Имам предложение.',
       },
     ]
-    const { rerender } = render(<LiveSeasonController />)
+    const { container } = render(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS))
+    expect(container).toBeEmptyDOMElement()
     expect(mocked.send).not.toHaveBeenCalled()
-    expect(screen.getByText('Lia иска да говорите.')).toBeInTheDocument()
-    mocked.dispatch.mockImplementationOnce((action) =>
-      action(
-        (nested: unknown) => {
-          mocked.dispatch(nested)
-          if (claimPresentationEvent.match(nested))
-            mocked.state.game.presentationEventClaims = addPresentationEventClaim(
-              mocked.state.game.presentationEventClaims,
-              nested.payload
-            )
-        },
-        () => mocked.state
-      )
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Отвори разговора' }))
-    expect(mocked.dispatch).toHaveBeenCalledWith({
-      type: 'social/openSocialPanel',
-      payload: { targetId: 'lia', actionId: 'live_chat' },
+    expect(selectLiveInitiative(mocked.state.game, mocked.client)).toMatchObject({
+      id: 'initiative-2',
+      text: 'Имам предложение.',
     })
-    rerender(<LiveSeasonController />)
-    expect(screen.queryByText('Lia иска да говорите.')).not.toBeInTheDocument()
   })
 
   it('does not start provider work in ordinary seasons, off the game screen, or after elimination', () => {
@@ -316,7 +300,7 @@ describe('normal-season LIVE controller', () => {
     expect(mocked.send).not.toHaveBeenCalled()
   })
 
-  it('opens the original scripted inbox choices without settling the offer', () => {
+  it('leaves a scripted offer unread and unresolved until the player acts in Incoming', () => {
     mocked.state.game.players.push({ id: 'finn', name: 'Finn', status: 'active', avatar: '' })
     const offer = createIncomingInteraction({
       id: 'existing-offer',
@@ -329,16 +313,12 @@ describe('normal-season LIVE controller', () => {
       responsePolicy: 'required',
     })
     mocked.state.social.incomingInteractions = [offer]
-    const { rerender } = render(<LiveSeasonController />)
-    fireEvent.click(screen.getByRole('button', { name: 'Избери отговор' }))
-    expect(mocked.dispatch.mock.calls.map(([action]) => action)).toEqual([
-      { type: 'social/openIncomingInbox', payload: offer.id },
-    ])
+    const { container } = render(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS))
+    expect(container).toBeEmptyDOMElement()
+    expect(mocked.dispatch).not.toHaveBeenCalled()
     expect(offer.read).toBe(false)
     expect(offer.resolved).toBe(false)
-    mocked.state.social.incomingInboxOpen = true
-    rerender(<LiveSeasonController />)
-    expect(screen.queryByRole('button', { name: 'Избери отговор' })).toBeNull()
   })
 
   it('waits for ordinary AI work, then rechecks the fresh scope before one initiative', () => {
