@@ -242,6 +242,11 @@ test('Android artifacts contain the signed AAB and diagnostics without exporting
     /android\/app\/build\/outputs\/native-debug-symbols\/release\/native-debug-symbols\.zip/
   )
   assert.equal(artifacts[0].with['if-no-files-found'], 'error')
+  const verify = workflow.jobs.android.steps.find(({ id }) => id === 'verify_bundle')
+  assert.match(verify.run, /dexdump/)
+  assert.match(verify.run, /Landroidx\/work\/impl\/WorkDatabase_Impl;/)
+  assert.ok(verify.run.includes('method == "<init>"'))
+  assert.ok(verify.run.includes('$2 == "()V"'))
   assert.match(gradle, /minifyEnabled true/)
   assert.match(gradle, /debugSymbolLevel 'FULL'/)
   assert.match(
