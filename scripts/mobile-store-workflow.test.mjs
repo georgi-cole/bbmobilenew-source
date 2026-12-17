@@ -21,11 +21,14 @@ test('store uploads require an explicit run with a selectable platform', () => {
   const distribution = workflow.on.workflow_dispatch.inputs.android_distribution
   assert.deepEqual(distribution.options, ['internal', 'production'])
   assert.equal(distribution.default, 'internal')
-  assert.match(workflow.jobs.quality.if, /refs\/heads\/release\/testflight-/)
+  assert.equal(
+    workflow.jobs.quality.if,
+    "github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/heads/release/testflight-') && (inputs.platform != 'android' || inputs.android_distribution == 'internal'))"
+  )
   assert.match(workflow.jobs.upload.if, /inputs\.platform != 'android'/)
   assert.equal(
     workflow.jobs.android.if,
-    "github.ref == 'refs/heads/main' && inputs.platform != 'ios'"
+    "inputs.platform != 'ios' && (github.ref == 'refs/heads/main' || (inputs.platform == 'android' && inputs.android_distribution == 'internal' && startsWith(github.ref, 'refs/heads/release/testflight-')))"
   )
 })
 
@@ -298,7 +301,7 @@ test('Android production builds use production services and a separate traceable
   const artifact = job.steps.find((step) => step.id === 'android_bundle')
   assert.equal(
     artifact.with.name,
-    "google-play-${{ inputs.android_distribution == 'production' && 'production' || 'signed' }}-${{ github.run_id }}-${{ github.run_attempt }}"
+    "google-play-${{ github.ref != 'refs/heads/main' && 'branch-qa' || inputs.android_distribution == 'production' && 'production' || 'signed' }}-${{ github.run_id }}-${{ github.run_attempt }}"
   )
   assert.match(artifact.with.path, /bundle\/release\/build-info\.txt/)
   const verification = job.steps.find((step) => step.id === 'verify_bundle').run
@@ -326,10 +329,13 @@ test('Google Play uploads use a scoped short-lived token after saving the signed
     steps[connection].env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON,
     '${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}'
   )
-  assert.equal(steps[connection].if, "inputs.android_distribution != 'production'")
+  assert.equal(
+    steps[connection].if,
+    "github.ref == 'refs/heads/main' && inputs.android_distribution != 'production'"
+  )
   assert.equal(
     steps[auth].if,
-    "inputs.android_distribution != 'production' && steps.play_connection.outputs.configured == 'true'"
+    "github.ref == 'refs/heads/main' && inputs.android_distribution != 'production' && steps.play_connection.outputs.configured == 'true'"
   )
   assert.match(steps[auth].uses, /^google-github-actions\/auth@[a-f0-9]{40}$/)
   assert.equal(steps[auth].with.token_format, 'access_token')
