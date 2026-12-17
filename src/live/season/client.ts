@@ -536,6 +536,7 @@ export class LiveSeasonClient {
       // report chat_in_flight. Fetch the current day after that work settles;
       // never re-send its dialogue or apply it to the new gameplay context.
       if (terminal && epoch !== this.scopeEpoch) await this.refresh()
+      else if (terminal && this.state.error === 'provider_result_unknown') void this.refresh()
     }
   }
 }
@@ -592,7 +593,6 @@ export function liveSeasonFallbackReason(
       'provider_billing_required',
       'provider_auth_error',
       'invalid_api_key',
-      'provider_result_unknown',
     ].includes(client.error)
   )
     return client.error
@@ -768,8 +768,8 @@ export function liveSeasonReason(reason: string | undefined | null, bg: boolean)
       'The AI reply was incomplete. No action was taken. You can try your message again.',
     ],
     provider_result_unknown: [
-      'Отговорът не е потвърден. Резервът остава в предпазния бюджет.',
-      'The reply is unconfirmed. Its reservation stays within the spending cap.',
+      'Съобщението не получи потвърден отговор. Можеш да опиташ отново.',
+      'That message didn’t get a confirmed reply. You can try again.',
     ],
   }
   return (

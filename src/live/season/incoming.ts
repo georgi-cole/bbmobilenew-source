@@ -21,25 +21,33 @@ import { liveIncomingEntryId, recordLiveConversationEntry } from './conversation
 import { isLiveSeasonChatPhase, type LiveSeasonMessage } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
 
-const popupClaim = (game: GameState) => ({
+const incomingClaim = (game: GameState) => ({
   gameId: game.gameId,
   runId: 'live-incoming',
   eventId: `${game.week}:${game.phase}`,
 })
 
-export function selectLiveInitiativePopup(game: GameState, client: LiveSeasonClientState) {
+export function selectLiveInitiative(game: GameState, client: LiveSeasonClientState) {
   if (
     !isLiveSeasonRuntime ||
     !game.liveSeason?.enabled ||
     game.phase !== 'social_1' ||
     client.session?.seasonId !== game.gameId ||
-    hasPresentationEventClaim(game.presentationEventClaims, popupClaim(game))
+    hasPresentationEventClaim(game.presentationEventClaims, incomingClaim(game))
   )
     return undefined
+  const activeSenders = new Set(
+    game.players
+      .filter((player) => !player.isUser && !['evicted', 'jury'].includes(player.status))
+      .map(({ id }) => id)
+  )
   return client.session.messages
     .filter(
       (message) =>
-        message.day === game.week && message.kind === 'initiative' && message.role === 'assistant'
+        message.day === game.week &&
+        message.kind === 'initiative' &&
+        message.role === 'assistant' &&
+        activeSenders.has(message.targetId)
     )
     .at(-1)
 }
@@ -72,7 +80,7 @@ function recordWalkAway(
 
 export function finishLiveInitiative(
   message: LiveSeasonMessage,
-  choice: 'open' | 'ignore' | 'pass',
+  choice: 'open' | 'ignore',
   bg: boolean
 ) {
   return (dispatch: AppDispatch, getState: () => RootState) => {
@@ -84,13 +92,14 @@ export function finishLiveInitiative(
       game.phase !== 'social_1' ||
       game.week !== message.day ||
       !actor ||
+      ['evicted', 'jury'].includes(actor.status) ||
       !human ||
-      hasPresentationEventClaim(game.presentationEventClaims, popupClaim(game))
+      hasPresentationEventClaim(game.presentationEventClaims, incomingClaim(game))
     )
       return
-    dispatch(claimPresentationEvent(popupClaim(game)))
-    if (choice === 'pass') return
+    dispatch(claimPresentationEvent(incomingClaim(game)))
     if (choice === 'open') {
+      dispatch(closeIncomingInbox())
       dispatch(openSocialPanel({ targetId: actor.id, actionId: 'live_chat' }))
       return
     }
@@ -101,16 +110,15 @@ export function finishLiveInitiative(
   }
 }
 
-/** One opener per window, with any additional messages available in Incoming. */
-export function selectLiveIncomingPopup(state: RootState, client: LiveSeasonClientState) {
+/** A current scripted opener takes precedence over an autonomous greeting. */
+export function selectUnreadLiveIncoming(state: RootState, client: LiveSeasonClientState) {
   const { game, social } = state
   if (
     !isLiveSeasonRuntime ||
     !game.liveSeason?.enabled ||
     !isLiveSeasonChatPhase(game.phase) ||
     !getIncomingSocialModuleAvailability(game).canOpen ||
-    liveSeasonFallbackReason(client, game.gameId, game.week) ||
-    hasPresentationEventClaim(game.presentationEventClaims, popupClaim(game))
+    liveSeasonFallbackReason(client, game.gameId, game.week)
   )
     return undefined
 
@@ -159,12 +167,7 @@ export function recordLiveIncomingOpener(
   })
 }
 
-export function finishLiveIncoming(
-  id: string,
-  choice: 'open' | 'ignore' | 'pass',
-  client: LiveSeasonClientState,
-  bg: boolean
-) {
+export function finishLiveIncoming(id: string, choice: 'open' | 'ignore', bg: boolean) {
   return (dispatch: AppDispatch, getState: () => RootState) => {
     const state = getState()
     const { game } = state
@@ -180,15 +183,11 @@ export function finishLiveIncoming(
     )
       return
 
-    if (selectLiveIncomingPopup(state, client)?.id === id)
-      dispatch(claimPresentationEvent(popupClaim(game)))
     dispatch(recordLiveIncomingOpener(game, id, actor.id, interaction.text, interaction))
-    if (choice !== 'ignore') {
+    if (choice === 'open') {
       dispatch(markIncomingInteractionRead(id))
-      if (choice === 'open') {
-        dispatch(closeIncomingInbox())
-        dispatch(openSocialPanel({ targetId: actor.id, actionId: 'live_chat' }))
-      }
+      dispatch(closeIncomingInbox())
+      dispatch(openSocialPanel({ targetId: actor.id, actionId: 'live_chat' }))
       return
     }
 

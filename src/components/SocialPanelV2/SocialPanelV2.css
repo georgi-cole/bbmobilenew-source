@@ -1950,7 +1950,8 @@
   box-shadow: 0 0 0.45rem rgba(236, 195, 92, 0.34);
 }
 
-.sp2-move-filters button.is-active {
+.sp2-move-filters button.is-active,
+.live-season-chat__form .live-season-chat__send:enabled {
   color: #fff9ed;
   background: linear-gradient(135deg, rgba(109, 40, 217, 0.9), rgba(63, 20, 125, 0.96));
   box-shadow:
@@ -2537,7 +2538,8 @@
   box-shadow: 0 0.45rem 0.8rem rgba(8, 5, 13, 0.5);
 }
 
-.sp2-moves__execute {
+.sp2-moves__execute,
+.live-season-chat__form .live-season-chat__send {
   width: auto;
   max-width: none;
   min-width: 3.8rem;
@@ -3035,7 +3037,8 @@
 }
 
 @media (max-width: 359px) {
-  .sp2-moves__execute {
+  .sp2-moves__execute,
+  .live-season-chat__form .live-season-chat__send {
     min-width: 3.7rem;
     padding-inline: 0.18rem;
     font-size: 0.52rem;

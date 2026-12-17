@@ -52,10 +52,6 @@ import { createSecretMissionState } from '../../../bb/secretMission'
 import { createInitialVoxPopuliState } from '../../../features/twists/voxPopuli'
 import { clearMissionSafety, stageMissionSafety } from '../../../store/missionPowerActions'
 import { createSurvivorRun, terminalizeSurvivorRun } from '../../../modes/survivorRun'
-import {
-  liveIncomingEntryId,
-  recordLiveConversationEntry,
-} from '../../../live/season/conversationState'
 
 const liveRuntime = vi.hoisted(() => ({ enabled: false }))
 vi.mock('../../../live/season/runtime', () => ({
@@ -1464,7 +1460,6 @@ describe('FloatingActionBar with important Incoming', () => {
       lohId: holder.id,
       liveSeason: { enabled: true, version: 1, weekendsEnabled: false, appliedReplyIds: [] },
     })
-    const game = store.getState().game
     store.dispatch(setEnergyBankEntry({ playerId: human.id, value: 3 }))
     const offers = [holder, other].map(({ id: fromId }, index) =>
       createIncomingInteraction({
@@ -1480,39 +1475,24 @@ describe('FloatingActionBar with important Incoming', () => {
     for (const offer of offers) store.dispatch(pushIncomingInteraction(offer))
     renderFAB(store)
     const play = screen.getByRole('button', { name: 'Advance to next phase' })
-    expect(screen.getByRole('button', { name: 'Incoming requests (1)' })).toBeVisible()
-    fireEvent.click(play)
-    expect(store.getState().game.phase).toBe('social_1')
-    expect(store.getState().social.incomingInteractions.filter((entry) => entry.read)).toHaveLength(
-      1
-    )
-    for (const offer of store
-      .getState()
-      .social.incomingInteractions.filter((entry) => !entry.read)) {
-      const requestId = liveIncomingEntryId(offer.id)
-      act(() => {
-        store.dispatch(
-          recordLiveConversationEntry({
-            seasonId: game.gameId,
-            entry: {
-              id: requestId,
-              requestId,
-              targetId: offer.fromId,
-              createdAt: offer.createdAt,
-              day: game.week,
-              phase: game.phase,
-              source: 'incoming',
-              status: 'completed',
-              reply: offer.text,
-            },
-          })
-        )
-        store.dispatch(markIncomingInteractionRead(offer.id))
-      })
+    for (const index of offers.keys()) {
       expect(
-        screen.queryByRole('button', { name: 'Incoming requests (1)' })
-      ).not.toBeInTheDocument()
+        screen.getByRole('button', { name: `Incoming requests (${offers.length - index})` })
+      ).toBeVisible()
+      fireEvent.click(play)
+      expect(store.getState().game.phase).toBe('social_1')
+      expect(store.getState().social.incomingInboxOpen).toBe(true)
+      const { incomingInboxFocusId, incomingInteractions } = store.getState().social
+      expect(incomingInteractions.find(({ id }) => id === incomingInboxFocusId)?.read).toBe(false)
+      expect(
+        store.getState().social.incomingInteractions.filter((entry) => entry.read)
+      ).toHaveLength(index)
+      act(() => {
+        store.dispatch(markIncomingInteractionRead(incomingInboxFocusId!))
+        store.dispatch(closeIncomingInbox())
+      })
     }
+    expect(screen.getByRole('button', { name: 'Incoming requests' })).toBeVisible()
     fireEvent.click(play)
     expect(
       screen.queryByRole('button', { name: `Talk to ${holder.name} before nominations.` })

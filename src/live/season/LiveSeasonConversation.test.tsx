@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RootState } from '../../store/store'
 import type { Player } from '../../types'
@@ -183,6 +183,28 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('LIVE conversation within the normal Social panel', () => {
+  it('keeps the composer and draft available after one unconfirmed provider reply', async () => {
+    mocked.language = 'en-US'
+    mocked.send.mockImplementationOnce(async () => {
+      mocked.client.error = 'provider_result_unknown'
+      throw new Error('provider_result_unknown')
+    })
+    render(<LiveSeasonConversation target={finn} />)
+    const message = screen.getByRole('textbox', { name: 'Your message' })
+    fireEvent.change(message, { target: { value: 'What keeps you going?' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+    await waitFor(() => expect(message).toBeEnabled())
+    expect(within(screen.getByRole('log')).getByText(/What were you saying/)).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(message).toHaveValue('What keeps you going?')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+    expect(mocked.send).toHaveBeenCalledTimes(1)
+    fireEvent.change(message, { target: { value: 'Are you doing okay?' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+    await waitFor(() => expect(message).toHaveValue(''))
+    expect(screen.queryByText(/What were you saying/)).not.toBeInTheDocument()
+  })
+
   it('shows the Classic fallback message without exposing AI setup controls', () => {
     mocked.language = 'en-US'
     mocked.client.error = 'provider_auth_error'

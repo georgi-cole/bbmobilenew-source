@@ -7,13 +7,8 @@ import {
 } from '../../social/incomingDecisions'
 import { isLiveSeasonRuntime } from '../../live/season/runtime'
 import { liveIncomingEntryId } from '../../live/season/conversationState'
-import { liveSeasonClient, useLiveSeasonClient } from '../../live/season/client'
-import {
-  finishLiveIncoming,
-  finishLiveInitiative,
-  selectLiveIncomingPopup,
-  selectLiveInitiativePopup,
-} from '../../live/season/incoming'
+import { useLiveSeasonClient } from '../../live/season/client'
+import { selectLiveInitiative } from '../../live/season/incoming'
 import {
   getSocialTipClaim,
   selectSocialOpportunity,
@@ -211,14 +206,11 @@ export default function FloatingActionBar({
   const incomingInboxOpen = useAppSelector(selectIncomingInboxOpen)
   const socialPanelOpen = useAppSelector(selectSocialPanelOpen)
   const liveClient = useLiveSeasonClient()
-  const livePopupId = useAppSelector((state) => selectLiveIncomingPopup(state, liveClient)?.id)
+  const liveInitiative = useAppSelector(({ game }) => selectLiveInitiative(game, liveClient))
   const incomingCount = useAppSelector((state) =>
     isLiveSeasonRuntime && state.game.liveSeason?.enabled
       ? state.social.incomingInteractions.filter(
-          (interaction) =>
-            interaction.id !== livePopupId &&
-            !interaction.read &&
-            isCurrentIncomingConversation(state, interaction)
+          (interaction) => !interaction.read && isCurrentIncomingConversation(state, interaction)
         ).length
       : selectPendingIncomingInteractionCount(state) + selectUnreadIncomingNoticeCount(state)
   )
@@ -238,7 +230,8 @@ export default function FloatingActionBar({
         )
     ).length
   })
-  const incomingBadgeCount = incomingCount + pendingAllianceDecisionCount
+  const incomingBadgeCount =
+    incomingCount + pendingAllianceDecisionCount + Number(Boolean(liveInitiative))
   const confessionalAlertCount = useAppSelector(selectConfessionalAlertCount)
   const canUseSocialModules = useAppSelector(selectHumanCanUseSocialModules)
   const canUseIncomingSocialModule = useAppSelector(selectHumanCanUseIncomingSocialModule)
@@ -443,13 +436,17 @@ export default function FloatingActionBar({
     const state = reduxStore.getState()
     const interaction = selectRequiredIncomingDecision(state)
     if (!interaction) return false
+    if (isLiveSeasonRuntime && state.game.liveSeason?.enabled) {
+      dispatch(openIncomingInbox(interaction.id))
+      return true
+    }
     setIncomingSpotlight((current) => ({
       interactionId: interaction.id,
       attempt: (current?.attempt ?? 0) + 1,
       flashing: true,
     }))
     return true
-  }, [reduxStore])
+  }, [dispatch, reduxStore])
   const [completedWeekendSocialSpotlightKey, setCompletedWeekendSocialSpotlightKey] = useState<
     string | null
   >(null)
@@ -697,16 +694,6 @@ export default function FloatingActionBar({
 
   const handlePrimaryActionClick = useCallback(() => {
     setBlockedAnnouncement(null)
-    if (!incomingInboxOpen && !socialPanelOpen && !finaleOverlayActive && !finaleInlinePlayActive) {
-      const client = liveSeasonClient.getSnapshot()
-      const state = reduxStore.getState()
-      const opener = selectLiveIncomingPopup(state, client)
-      if (opener) dispatch(finishLiveIncoming(opener.id, 'pass', client, false))
-      else {
-        const initiative = selectLiveInitiativePopup(state.game, client)
-        if (initiative) dispatch(finishLiveInitiative(initiative, 'pass', false))
-      }
-    }
     if (!finaleOverlayActive && !finaleInlinePlayActive && spotlightRequiredIncoming()) return
     // The finale opening and Part 3 setup use an explicit, guarded callback.
     // They must not depend on a globally broadcast Play event, which a pending

@@ -174,7 +174,7 @@ describe('IncomingInteractionsInbox', () => {
     expect(screen.queryByRole('button', { name: 'Ignore' })).not.toBeInTheDocument()
   })
 
-  it('moves an opened optional LIVE message out of Incoming', () => {
+  it('shows four distinct choices on an optional LIVE check-in and files it when opened', () => {
     liveRuntime.enabled = true
     const game = createInitialGameState()
     game.phase = 'social_1'
@@ -184,7 +184,7 @@ describe('IncomingInteractionsInbox', () => {
       pushIncomingInteraction({
         id: 'optional-opener',
         fromId: getNonUserPlayer(store).id,
-        type: 'compliment',
+        type: 'check_in',
         text: 'You found your feet quickly in here.',
         createdAt: 1,
         createdWeek: game.week,
@@ -192,10 +192,15 @@ describe('IncomingInteractionsInbox', () => {
         requiresResponse: false,
         read: false,
         resolved: false,
+        payload: { scenarioKey: 'relationship_friendship_check_in', responsePolicy: 'optional' },
       })
     )
     store.dispatch(openIncomingInbox())
     renderInbox(store)
+    const message = within(screen.getByRole('listitem'))
+    expect(message.getAllByRole('button')).toHaveLength(4)
+    expect(message.getByRole('button', { name: 'Ignore' })).toBeVisible()
+    expect(message.queryByRole('button', { name: 'Leave it for now' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
     act(() => store.dispatch(openIncomingInbox()))
     expect(screen.queryByText('You found your feet quickly in here.')).not.toBeInTheDocument()

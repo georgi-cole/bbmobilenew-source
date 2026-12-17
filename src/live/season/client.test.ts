@@ -439,20 +439,31 @@ describe('full-season local AI client', () => {
   )
 
   it('treats a persisted provider timeout as terminal and never automatically resends it', async () => {
+    let turns = 0
     const fetchImpl = vi.fn<typeof fetch>(async (url) =>
       response(
         String(url).startsWith('/live-season/session')
           ? status()
-          : { status: 'fallback', reason: 'provider_result_unknown', chat: status() }
+          : turns++ === 0
+            ? { status: 'fallback', reason: 'provider_result_unknown', chat: status() }
+            : { status: 'ok', chat: status() }
       )
     )
     const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
     client.setScope('season-1', 2)
     await client.refresh()
     await expect(client.send(context(), 'Hello')).rejects.toThrow('provider_result_unknown')
-    await client.retry()
     expect(client.getSnapshot().pending).toBeNull()
-    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(liveSeasonFallbackReason(client.getSnapshot(), 'season-1', 2)).toBeNull()
+    await vi.waitFor(() => expect(client.getSnapshot().error).toBeNull())
+    expect(fetchImpl.mock.calls.map(([url]) => String(url))).toEqual([
+      '/live-season/session?seasonId=season-1&day=2',
+      '/live-season/chat',
+      '/live-season/session?seasonId=season-1&day=2',
+    ])
+    await client.send(context(), 'Still there?')
+    expect(client.getSnapshot().error).toBeNull()
+    expect(turns).toBe(2)
   })
 
   it('keeps a rejected request pending while another request is in flight', async () => {

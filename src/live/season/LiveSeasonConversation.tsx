@@ -94,6 +94,7 @@ export default function LiveSeasonConversation({
   const [threadSelections, setThreadSelections] = useState<Record<string, string>>({})
   const [speakerSelections, setSpeakerSelections] = useState<Record<string, string>>({})
   const [threadNotice, setThreadNotice] = useState<{ key: string; text: string } | null>(null)
+  const [pausePrompt, setPausePrompt] = useState<{ key: string; actor: string } | null>(null)
   const [checkingReply, setCheckingReply] = useState(false)
   const [presentingTurn, setPresentingTurn] = useState<{
     key: string
@@ -199,6 +200,7 @@ export default function LiveSeasonConversation({
       ? pending
       : null
   const thinking = inThreadTurn ?? recoveringTurn
+  const pausedActor = pausePrompt?.key === key && !thinking ? pausePrompt.actor : null
   const visibleMessages = thinking
     ? messages.filter((message) => message.requestId !== thinking.requestId)
     : messages
@@ -276,7 +278,7 @@ export default function LiveSeasonConversation({
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [latestId, latestText, target?.id, selectedAlliance?.id, thinking?.requestId])
+  }, [latestId, latestText, target?.id, selectedAlliance?.id, thinking?.requestId, pausedActor])
 
   async function send() {
     if (
@@ -300,6 +302,7 @@ export default function LiveSeasonConversation({
         requestId
       )
       setThreadNotice(null)
+      setPausePrompt((previous) => (previous?.key === key ? null : previous))
       if (
         context.alliance &&
         !getLiveAllianceScope(appStore.getState(), context.alliance.id, target.id)
@@ -310,8 +313,9 @@ export default function LiveSeasonConversation({
         if (receipt) setThreadNotice({ key: privateKey, text: receipt.reply })
       }
       setDrafts((previous) => (previous[key] === draft ? { ...previous, [key]: '' } : previous))
-    } catch {
-      // Unknown requests keep their exact identity and the player's draft.
+    } catch (error) {
+      if (error instanceof Error && error.message === 'provider_result_unknown')
+        setPausePrompt({ key, actor: target.name })
     } finally {
       await minimumThinkingTime
       setPresentingTurn((current) => (current?.requestId === requestId ? null : current))
@@ -329,10 +333,19 @@ export default function LiveSeasonConversation({
     try {
       await liveSeasonClient.checkReply()
       if (pending.kind !== 'chat') return
+      setPausePrompt((previous) => (previous?.key === pendingKey ? null : previous))
       setDrafts((previous) =>
         previous[pendingKey]?.trim() === pending.text ? { ...previous, [pendingKey]: '' } : previous
       )
     } catch (error) {
+      const speaker = game.players.find((player) => player.id === actor.id)
+      if (
+        speaker &&
+        pending.kind === 'chat' &&
+        error instanceof Error &&
+        error.message === 'provider_result_unknown'
+      )
+        setPausePrompt({ key: pendingKey, actor: speaker.name })
       if (
         pending.kind === 'chat' &&
         error instanceof Error &&
@@ -487,7 +500,7 @@ export default function LiveSeasonConversation({
         )}
         <div
           className="live-season-chat__log"
-          hidden={visibleMessages.length === 0 && !thinking}
+          hidden={visibleMessages.length === 0 && !thinking && !pausedActor}
           ref={log}
           role="log"
           aria-label={bg ? 'История на разговора' : 'Conversation history'}
@@ -553,6 +566,18 @@ export default function LiveSeasonConversation({
               <p>{message.text}</p>
             </article>
           ))}
+          {pausedActor && (
+            <article className="live-season-chat__message live-season-chat__message--assistant">
+              <header>
+                <span>{pausedActor}</span>
+              </header>
+              <p>
+                {bg
+                  ? 'Разсеях се за момент. Какво казваше?'
+                  : 'I got distracted for a second. What were you saying?'}
+              </p>
+            </article>
+          )}
           {thinking && !fallbackReason && (
             <>
               <article className="live-season-chat__message live-season-chat__message--user">
@@ -592,7 +617,7 @@ export default function LiveSeasonConversation({
           <strong>{hostName}</strong> {liveSeasonReason('closed_window', bg)}
         </p>
       )}
-      {!fallbackReason && serviceReason && (
+      {!fallbackReason && serviceReason && serviceReason !== 'provider_result_unknown' && (
         <p className="live-season-chat__notice live-season-chat__error" role="alert">
           <strong>{hostName}</strong> {liveSeasonPlayerNotice(serviceReason, bg)}
         </p>
@@ -628,7 +653,7 @@ export default function LiveSeasonConversation({
           <textarea
             aria-label={bg ? 'Твоето съобщение' : 'Your message'}
             value={draft}
-            rows={2}
+            rows={1}
             maxLength={LIVE_SEASON_TEST_POLICY.maxTextCharacters}
             disabled={!canSend}
             aria-describedby={showCharacterLimit ? `${id}-count` : undefined}
@@ -643,7 +668,12 @@ export default function LiveSeasonConversation({
               }
             }}
           />
-          <button type="submit" disabled={!canSend || !draft.trim()} aria-busy={client.busy}>
+          <button
+            className="live-season-chat__send"
+            type="submit"
+            disabled={!canSend || !draft.trim()}
+            aria-busy={client.busy}
+          >
             {client.busy ? (bg ? 'Изчакване…' : 'Waiting…') : bg ? 'Изпрати' : 'Send'}
           </button>
           {showCharacterLimit && (
