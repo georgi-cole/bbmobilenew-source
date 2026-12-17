@@ -98,6 +98,9 @@ import RealitySocialTutorialTour, {
 import ContextualGuidePrompt from '../../onboarding/ContextualGuidePrompt'
 import LiveSeasonConversation from '../../live/season/LiveSeasonConversation'
 import { isLiveSeasonRuntime } from '../../live/season/runtime'
+import { liveSeasonPilotOrigin } from '../../live/season/pilotTransport'
+import { canEnableClassicLiveChat } from '../../live/season/classicHybrid'
+import { usePlayerSafety } from '../../safety/usePlayerSafety'
 import { isLiveSeasonChatPhase } from '../../live/season/protocol'
 import {
   hasSeenContextualGuide,
@@ -254,6 +257,7 @@ export default function SocialPanelV2() {
   const game = useAppSelector((state) => state.game, comparePanelState)
   const liveSeasonEnabled = isLiveSeasonRuntime && game.liveSeason?.enabled === true
   const livePhase = liveSeasonEnabled && isLiveSeasonChatPhase(game.phase)
+  const missingPlayerAge = usePlayerSafety() === null
   const settings = useAppSelector((state) => state.settings, comparePanelState)
   const vip = useAppSelector((state) => state.vip, comparePanelState)
   const socialState = useAppSelector((state) => state.social, comparePanelState)
@@ -2871,6 +2875,27 @@ export default function SocialPanelV2() {
               )}
             </section>
           )}
+
+          {liveSeasonPilotOrigin &&
+            missingPlayerAge &&
+            !isGuest &&
+            activeProfileId &&
+            focusedPlayer &&
+            canEnableClassicLiveChat(game) &&
+            isLiveSeasonChatPhase(game.phase) &&
+            !finaleReunionSocialOpen &&
+            !showSocialTutorialTour && (
+              <div className="live-season-chat__fallback">
+                <p className="live-season-chat__notice">Confirm your age to use Live chat.</p>
+                <button
+                  type="button"
+                  className="game-button game-button--secondary"
+                  onClick={() => navigate('/player-privacy', { state: { returnTo: '/game' } })}
+                >
+                  Confirm age
+                </button>
+              </div>
+            )}
 
           {livePhase && !finaleReunionSocialOpen && !showSocialTutorialTour && (
             <LiveSeasonConversation
