@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useStore } from 'react-redux'
 import { canUseAdultServices } from '../../safety/playerSafety'
+import { usePlayerSafety } from '../../safety/usePlayerSafety'
 import { getStatus as getSocialDriverStatus } from '../../social/socialAIDriver'
 import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
 import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntimeConfig'
@@ -26,6 +27,7 @@ export default function LiveSeasonController({ active = true }: { active?: boole
   const seasonId = useAppSelector((state) => state.game.gameId)
   const game = useAppSelector((state) => state.game)
   const canEnableHybrid = isLiveSeasonRuntime && canEnableClassicLiveChat(game)
+  const adultAgeConfirmed = usePlayerSafety()?.ageBand === 'adult'
   const profileId = useAppSelector((state) =>
     state.profiles?.isGuest ? null : state.profiles?.activeProfileId
   )
@@ -50,7 +52,7 @@ export default function LiveSeasonController({ active = true }: { active?: boole
       appStore.dispatch(configureClassicLiveChat())
       return
     }
-    if (!profileId || !canUseAdultServices()) return
+    if (!profileId || !adultAgeConfirmed) return
 
     const request = new AbortController()
     const timeout = window.setTimeout(() => request.abort(), 10_000)
@@ -73,7 +75,17 @@ export default function LiveSeasonController({ active = true }: { active?: boole
       window.clearTimeout(timeout)
       request.abort()
     }
-  }, [active, appStore, canEnableHybrid, canParticipate, day, profileId, seasonId])
+  }, [
+    active,
+    adultAgeConfirmed,
+    appStore,
+    canEnableHybrid,
+    canParticipate,
+    day,
+    phase,
+    profileId,
+    seasonId,
+  ])
 
   useEffect(() => {
     liveSeasonClient.setScope(enabled ? seasonId : null, day)
