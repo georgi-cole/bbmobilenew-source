@@ -366,7 +366,8 @@ async function noHorizontalOverflow(page: Page) {
 
 async function fillRequiredDetails(page: Page, name = 'Maya') {
   await page.getByRole('textbox', { name: 'Display Name', exact: true }).fill(name)
-  await page.getByRole('spinbutton', { name: 'Age', exact: true }).fill('28')
+  await page.getByRole('spinbutton', { name: 'Character age', exact: true }).fill('28')
+  await page.getByRole('spinbutton', { name: 'Your real age', exact: true }).fill('28')
   await page.getByRole('textbox', { name: 'Location', exact: true }).fill('Sofia')
   await page
     .getByRole('combobox', { name: 'Sex (Reality storylines)', exact: true })

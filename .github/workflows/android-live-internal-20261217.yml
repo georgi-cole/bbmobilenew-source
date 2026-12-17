@@ -1,4 +1,4 @@
-name: Android Live age confirmation for Internal Testing
+name: Android Live profile setup for Internal Testing
 
 on:
   push:

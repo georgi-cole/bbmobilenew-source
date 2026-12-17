@@ -32,7 +32,8 @@ async function startCaptureGame(page: Page) {
 
   await openProfileCreationForm(page)
   await page.getByLabel('Display Name').fill('Nemesis QA Player')
-  await page.getByLabel('Age').fill('28')
+  await page.getByRole('spinbutton', { name: 'Character age', exact: true }).fill('28')
+  await page.getByRole('spinbutton', { name: 'Your real age', exact: true }).fill('28')
   await page.getByLabel('Location', { exact: false }).first().fill('QA City')
   await page.getByLabel('Sex (Reality storylines)').selectOption('Male')
   await page.locator('.app-shell__main').evaluate((element) => {

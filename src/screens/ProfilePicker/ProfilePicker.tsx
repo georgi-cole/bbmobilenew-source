@@ -60,6 +60,8 @@ import {
   getAccountProfileSyncStatus,
   subscribeAccountProfileSync,
 } from '../../services/backend/playerAccountProfiles'
+import ProfileAgeField from '../../safety/ProfileAgeField'
+import { useProfileAgeConfirmation } from '../../safety/useProfileAgeConfirmation'
 import './ProfilePicker.css'
 
 const PROFILE_SEX_OPTIONS = ['Male', 'Female', 'Other', 'Prefer not to say'] as const
@@ -121,6 +123,7 @@ export default function ProfilePicker() {
   const [draftIdentity, setDraftIdentity] = useState(createProfileDraftIdentity)
   const [savingProfile, setSavingProfile] = useState(false)
   const emailForm = useProfileEmailForm(null)
+  const ageConfirmation = useProfileAgeConfirmation()
   const mounted = useRef(false)
   const currentProfileId = useRef(activeProfileId)
   useLayoutEffect(() => {
@@ -146,6 +149,7 @@ export default function ProfilePicker() {
   const waitingForAccountSync = Boolean(playerAccount && accountSyncStatus !== 'synced')
   const parsedNewAge = Number(newAge)
   const canCreateProfile =
+    ageConfirmation.valid &&
     Boolean(newName.trim()) &&
     Boolean(newAge.trim()) &&
     Number.isInteger(parsedNewAge) &&
@@ -372,6 +376,7 @@ export default function ProfilePicker() {
       return
     const selectedLook = getAppearanceLook(newLookId, 1)
     if (!selectedLook?.selectable || !hasAppearanceLookAccess(selectedLook.id, null, isVip)) return
+    if (!ageConfirmation.confirm()) return
     creatingRef.current = true
     setSavingProfile(true)
     const profileIdAtSave = activeProfileId
@@ -463,6 +468,7 @@ export default function ProfilePicker() {
     setShowCreateForm(false)
     setCreateStep('look')
     setNewLookId(SELECTABLE_LOOKS[0]?.id ?? '')
+    ageConfirmation.changeAge('')
     setNewName('')
     setNewAge('')
     setNewSex('')
@@ -803,7 +809,7 @@ export default function ProfilePicker() {
                       required
                     />
                     <label className="profile-picker__create-label" htmlFor="profile-create-age">
-                      Age <span aria-hidden="true">*</span>
+                      Character age <span aria-hidden="true">*</span>
                     </label>
                     <input
                       id="profile-create-age"
@@ -812,10 +818,17 @@ export default function ProfilePicker() {
                       min="0"
                       max="120"
                       step="1"
-                      placeholder="Enter your age"
+                      placeholder="Enter character age"
                       value={newAge}
                       onChange={(e) => setNewAge(e.target.value)}
                       required
+                    />
+                    <ProfileAgeField
+                      id="profile-create-real-age"
+                      ageConfirmation={ageConfirmation}
+                      labelClassName="profile-picker__create-label"
+                      inputClassName="profile-picker__input"
+                      disabled={savingProfile}
                     />
                     <label className="profile-picker__create-label" htmlFor="profile-create-sex">
                       Sex (Reality storylines) <span aria-hidden="true">*</span>

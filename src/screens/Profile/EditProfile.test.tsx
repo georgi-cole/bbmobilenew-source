@@ -13,6 +13,8 @@ import profilesReducer, {
   type ProfileBio,
   type ProfilesState,
 } from '../../store/profilesSlice'
+import { installSafetyFixture } from '../../safety/__tests__/safetyFixture'
+import { getPlayerSafety, PLAYER_SAFETY_KEY } from '../../safety/playerSafety'
 import EditProfile from './EditProfile'
 
 const mockNavigate = vi.fn()
@@ -82,7 +84,9 @@ function showCreateForm() {
   }
   render(<EditProfile />)
   fireEvent.change(screen.getByLabelText(/Display Name/), { target: { value: 'Mara' } })
-  fireEvent.change(screen.getByLabelText(/Age/), { target: { value: '24' } })
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Character age' }), {
+    target: { value: '24' },
+  })
   fireEvent.change(screen.getByLabelText(/Location/), { target: { value: 'Sofia' } })
   fireEvent.change(screen.getByLabelText(/Sex \(Reality storylines\)/), {
     target: { value: 'Female' },
@@ -101,6 +105,7 @@ function mockSavedContact(updatesOptIn = true) {
 
 describe('EditProfile details', () => {
   beforeEach(() => {
+    installSafetyFixture(28)
     mockLivePhotoId = undefined
     vi.mocked(pruneProfilePhotos).mockClear()
     mockNavigate.mockReset()
@@ -129,7 +134,9 @@ describe('EditProfile details', () => {
   })
 
   it('shows the selected character instead of offering emoji avatar choices', () => {
+    installSafetyFixture()
     render(<EditProfile />)
+    expect(screen.queryByRole('spinbutton', { name: 'Your real age' })).toBeNull()
     expect(screen.getByRole('img', { name: 'Profile portrait' }).getAttribute('src')).toContain(
       'character%202/main.webp'
     )
@@ -250,7 +257,8 @@ describe('EditProfile details', () => {
     expect(screen.queryByText('legacy-emoji')).toBeNull()
   })
 
-  it('creates a profile only after the four required details are complete', async () => {
+  it('confirms the device age during first profile setup before starting a season', async () => {
+    const storage = installSafetyFixture()
     mockProfiles = profilesReducer(undefined, { type: 'test/reset' })
     mockLocationState = {
       from: '/',
@@ -267,10 +275,17 @@ describe('EditProfile details', () => {
     expect(save).toBeDisabled()
 
     fireEvent.change(screen.getByLabelText(/Display Name/), { target: { value: 'Mara' } })
-    fireEvent.change(screen.getByLabelText(/Age/), { target: { value: '24' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Character age' }), {
+      target: { value: '24' },
+    })
     fireEvent.change(screen.getByLabelText(/Location/), { target: { value: 'Sofia' } })
     fireEvent.change(screen.getByLabelText(/Sex \(Reality storylines\)/), {
       target: { value: 'Female' },
+    })
+    expect(save).toBeDisabled()
+    expect(getPlayerSafety()).toBeNull()
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Your real age' }), {
+      target: { value: '38' },
     })
     expect(save).toBeEnabled()
     fireEvent.click(save)
@@ -291,10 +306,16 @@ describe('EditProfile details', () => {
       replace: true,
       state: { from: '/', fromLookReveal: true },
     })
+    expect(getPlayerSafety()).toMatchObject({
+      ageBand: 'adult',
+      optionalFeatures: { analytics: false, ads: false },
+    })
+    expect(storage.getItem(PLAYER_SAFETY_KEY)).not.toContain('38')
   })
 
   it('starts with optional email and consent empty and creates locally without a contact request', async () => {
     const save = showCreateForm()
+    expect(screen.queryByRole('spinbutton', { name: 'Your real age' })).toBeNull()
     expect(screen.getByLabelText('Email (optional)')).toHaveValue('')
     expect(screen.getByRole('checkbox')).not.toBeChecked()
     expect(screen.getByRole('checkbox')).toBeDisabled()

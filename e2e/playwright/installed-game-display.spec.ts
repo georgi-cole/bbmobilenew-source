@@ -46,7 +46,8 @@ for (const platform of ['iphone', 'android'] as const) {
     await dismissPermissionPromptIfPresent(page)
     await openProfileCreationForm(page)
     await page.getByLabel('Display Name').fill(`Display QA ${platform}`)
-    await page.getByLabel('Age').fill('28')
+    await page.getByRole('spinbutton', { name: 'Character age', exact: true }).fill('28')
+    await page.getByRole('spinbutton', { name: 'Your real age', exact: true }).fill('28')
     await page.getByLabel('Location', { exact: false }).first().fill('QA Test City')
     await page.getByLabel('Sex (Reality storylines)').selectOption('Male')
     // A short viewport checks form scrolling; native keyboard behavior still
