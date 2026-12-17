@@ -3,10 +3,11 @@ import { getBackendConfig, isPlayerSignInConfigured } from '../../services/backe
 import { withBackendAuthLock } from '../../services/backend/supabaseTransport'
 
 const origin = import.meta.env.VITE_LIVE_SEASON_PILOT_ORIGIN
+const platform = Capacitor.getPlatform()
 export const liveSeasonPilotOrigin =
   typeof origin === 'string' &&
   /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/functions\/v1)?$/i.test(origin) &&
-  Capacitor.getPlatform() === 'ios' &&
+  (platform === 'ios' || platform === 'android') &&
   Capacitor.isNativePlatform() &&
   isPlayerSignInConfigured()
     ? origin
