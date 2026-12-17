@@ -88,7 +88,7 @@ export interface HostedLiveStore {
 
 const unknownReply: Outcome = { status: 'fallback', reason: 'provider_result_unknown' }
 const reservationLeaseMs = 45_000
-const origin = 'capacitor://localhost'
+const appOrigins = new Set(['capacitor://localhost', 'https://localhost'])
 
 function counts(season: Season | null, day: number) {
   const today = season?.requests.filter((request) => request.day === day) ?? []
@@ -351,7 +351,6 @@ export function createHostedSeasonChat({
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
     vary: 'Origin',
-    'access-control-allow-origin': origin,
     'access-control-allow-headers': 'authorization, apikey, content-type',
     'access-control-allow-methods': 'GET, POST, OPTIONS',
   }
@@ -486,12 +485,7 @@ export function createHostedSeasonChat({
     throw new Error('Live database contention')
   }
 
-  return async (request: Request): Promise<Response> => {
-    const requestOrigin = request.headers.get('origin')
-    if (requestOrigin && requestOrigin !== origin)
-      return json({ status: 'rejected', reason: 'invalid_origin' }, 403)
-    if (request.method === 'OPTIONS')
-      return new Response(null, { status: 204, headers: responseHeaders })
+  async function handle(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url)
       const path = url.pathname.replace(/^\/functions\/v1(?=\/live-season\/)/, '')
@@ -545,5 +539,17 @@ export function createHostedSeasonChat({
         invalid ? 403 : 503
       )
     }
+  }
+
+  return async (request: Request): Promise<Response> => {
+    const origin = request.headers.get('origin')
+    if (origin && !appOrigins.has(origin))
+      return json({ status: 'rejected', reason: 'invalid_origin' }, 403)
+    const response =
+      request.method === 'OPTIONS'
+        ? new Response(null, { status: 204, headers: responseHeaders })
+        : await handle(request)
+    if (origin) response.headers.set('Access-Control-Allow-Origin', origin)
+    return response
   }
 }
