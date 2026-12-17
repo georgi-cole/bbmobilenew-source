@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 
 export const PLAY_PACKAGE = 'com.georgicole.thebigeye'
 export const PLAY_TRACK = 'internal'
+const STARTUP_HOTFIX_BRANCH = 'refs/heads/release/android-startup-hotfix-20261217'
+const CRASHING_PRODUCTION_VERSION = '1796979498'
 const API = 'https://androidpublisher.googleapis.com/androidpublisher/v3'
 const UPLOAD = 'https://androidpublisher.googleapis.com/upload/androidpublisher/v3'
 
@@ -42,12 +44,13 @@ async function sha256(path) {
   return hash.digest('hex')
 }
 
-/** Publishes only the existing Big Eye app's internal track; never edits testers or production. */
-export async function publishPlayInternal({
+async function publishPlayTrack({
   token,
   versionCode,
   bundlePath,
   sourceSha,
+  trackName,
+  replacesVersion,
   fetchImpl = fetch,
 }) {
   if (!token?.trim())
@@ -111,7 +114,15 @@ export async function publishPlayInternal({
       }
     }
   }
-  const trackUrl = (id) => `${API}${root}/${id}/tracks/${PLAY_TRACK}`
+  const trackUrl = (id) => `${API}${root}/${id}/tracks/${trackName}`
+  const releaseState = async () => {
+    const result = await request(`${API}/applications/${PLAY_PACKAGE}/tracks/${trackName}/releases`)
+    return (
+      result.releases?.find(({ activeArtifacts }) =>
+        activeArtifacts?.some(({ versionCode }) => String(versionCode) === code)
+      )?.releaseLifecycleState ?? 'NOT_YET_VISIBLE'
+    )
+  }
   const isReleased = (track) =>
     track.releases?.some(
       (release) =>
@@ -126,7 +137,20 @@ export async function publishPlayInternal({
     const track = await request(trackUrl(editId), {}, true)
     const versions = track.releases?.flatMap((release) => release.versionCodes ?? []) ?? []
     if (versions.some((value) => Number(value) > Number(code)))
-      throw new Error('A newer internal version already exists; refusing to downgrade it.')
+      throw new Error(`A newer ${trackName} version already exists; refusing to downgrade it.`)
+    const alreadyReleased = isReleased(track)
+    if (
+      replacesVersion &&
+      !alreadyReleased &&
+      (Number(code) <= Number(replacesVersion) ||
+        track.releases?.length !== 1 ||
+        track.releases[0].status !== 'completed' ||
+        versions.length !== 1 ||
+        String(versions[0]) !== replacesVersion)
+    )
+      throw new Error(
+        `Production must be serving exactly ${replacesVersion} before applying this hotfix.`
+      )
     const inventory = await request(`${API}${root}/${editId}/bundles`)
     let uploaded = inventory.bundles?.find((candidate) => String(candidate.versionCode) === code)
     if (!uploaded) {
@@ -145,22 +169,35 @@ export async function publishPlayInternal({
         'Google Play bundle version or SHA-256 does not match the signed artifact. Nothing was released.'
       )
     }
-    if (isReleased(track))
-      return {
-        packageName: PLAY_PACKAGE,
-        track: PLAY_TRACK,
-        versionCode: code,
-        alreadyReleased: true,
-      }
+    const result = {
+      packageName: PLAY_PACKAGE,
+      track: trackName,
+      versionCode: code,
+      alreadyReleased,
+    }
+    if (alreadyReleased)
+      return replacesVersion ? { ...result, lifecycle: await releaseState() } : result
     await request(
       trackUrl(editId),
       jsonRequest('PUT', {
-        track: PLAY_TRACK,
+        track: trackName,
         releases: [
           {
-            name: `main-${sourceSha.slice(0, 12)}-${code}`,
+            name: replacesVersion
+              ? '1.0.2 - Android startup fix'
+              : `main-${sourceSha.slice(0, 12)}-${code}`,
             versionCodes: [code],
             status: 'completed',
+            ...(replacesVersion
+              ? {
+                  releaseNotes: [
+                    {
+                      language: 'en-US',
+                      text: 'Fixed a crash that could prevent the game from opening on Android.',
+                    },
+                  ],
+                }
+              : {}),
           },
         ],
       })
@@ -171,22 +208,32 @@ export async function publishPlayInternal({
       jsonRequest('POST')
     )
     committed = true
+    if (replacesVersion) return { ...result, lifecycle: await releaseState() }
     verificationId = await createEdit()
     const verified = await request(trackUrl(verificationId))
     if (!isReleased(verified))
       throw new Error(
         'The upload committed, but the exact completed internal release could not be verified. Check Play Console before retrying.'
       )
-    return {
-      packageName: PLAY_PACKAGE,
-      track: PLAY_TRACK,
-      versionCode: code,
-      alreadyReleased: false,
-    }
+    return result
   } finally {
     if (!committed) await discard(editId)
     await discard(verificationId)
   }
+}
+
+/** Publish a checked artifact to Internal Testing. */
+export function publishPlayInternal(options) {
+  return publishPlayTrack({ ...options, trackName: PLAY_TRACK, replacesVersion: undefined })
+}
+
+/** Replace the affected production version with the checked crash-only build. */
+export function publishPlayStartupHotfix(options) {
+  return publishPlayTrack({
+    ...options,
+    trackName: 'production',
+    replacesVersion: CRASHING_PRODUCTION_VERSION,
+  })
 }
 
 async function main() {
@@ -203,9 +250,23 @@ async function main() {
       )
     return
   }
-  if (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REF !== 'refs/heads/main')
-    throw new Error('Automatic Google Play releases are restricted to main.')
-  const result = await publishPlayInternal({
+  const productionHotfix = process.argv.includes('--production-startup-hotfix')
+  if (productionHotfix) {
+    if (
+      process.env.GITHUB_ACTIONS !== 'true' ||
+      process.env.GITHUB_EVENT_NAME !== 'push' ||
+      process.env.GITHUB_REF !== STARTUP_HOTFIX_BRANCH ||
+      process.env.ANDROID_DISTRIBUTION !== 'production'
+    )
+      throw new Error('The production startup hotfix requires the dedicated production build.')
+  } else if (
+    process.env.GITHUB_ACTIONS === 'true' &&
+    process.env.GITHUB_REF !== 'refs/heads/main'
+  ) {
+    throw new Error('Automatic Google Play internal releases are restricted to main.')
+  }
+  const publish = productionHotfix ? publishPlayStartupHotfix : publishPlayInternal
+  const result = await publish({
     token: process.env.GOOGLE_PLAY_ACCESS_TOKEN,
     versionCode: process.env.ANDROID_VERSION_CODE,
     bundlePath:
@@ -213,13 +274,12 @@ async function main() {
       'android/app/build/outputs/bundle/release/app-release.aab',
     sourceSha: process.env.GITHUB_SHA,
   })
-  const summary = `Verified Google Play internal release: ${result.packageName}, version ${result.versionCode}.`
+  const summary = productionHotfix
+    ? `Google Play production submission: ${result.packageName}, version ${result.versionCode}. Lifecycle: ${result.lifecycle}.`
+    : `Verified Google Play internal release: ${result.packageName}, version ${result.versionCode}.`
   console.log(summary)
   if (process.env.GITHUB_STEP_SUMMARY)
-    await appendFile(
-      process.env.GITHUB_STEP_SUMMARY,
-      `\n## Google Play Internal Testing\n\n${summary} Google may still need to finish processing before installation.\n`
-    )
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n## Google Play\n\n${summary}\n`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
