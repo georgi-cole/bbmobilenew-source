@@ -82,7 +82,8 @@ test('guest Day 1 notice guides profile creation and preserves the current seaso
 
   await page.getByRole('button', { name: 'Choose this look', exact: true }).click()
   await page.getByPlaceholder('Enter display name').fill('Season Saver')
-  await page.getByLabel('Age').fill('28')
+  await page.getByRole('spinbutton', { name: 'Character age', exact: true }).fill('28')
+  await page.getByRole('spinbutton', { name: 'Your real age', exact: true }).fill('28')
   await page.getByLabel('Sex (Reality storylines)').selectOption('Other')
 
   const beforeCreate = await readAppState(page)

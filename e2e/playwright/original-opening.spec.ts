@@ -12,9 +12,12 @@ import { openProfileCreationForm, skipHouseWelcome } from './support/profile'
 
 const SCREEN_TIMEOUT = 30_000
 
-async function saveNewProfileDetails(page: Page, name: string) {
+async function saveNewProfileDetails(page: Page, name: string, confirmAge = true) {
   await page.getByLabel('Display Name').fill(name)
-  await page.getByLabel('Age').fill('28')
+  await page.getByRole('spinbutton', { name: 'Character age', exact: true }).fill('28')
+  const realAge = page.getByRole('spinbutton', { name: 'Your real age', exact: true })
+  if (confirmAge) await realAge.fill('28')
+  else await expect(realAge).toHaveCount(0)
   await page.getByLabel('Location', { exact: false }).first().fill('QA Test City')
   await page.getByLabel('Sex (Reality storylines)').selectOption('Male')
   await page.getByRole('button', { name: 'Save Profile', exact: true }).click()
@@ -372,7 +375,7 @@ test.describe('Original Early Start opening and guided pact', () => {
       timeout: 15_000,
     })
     await reveal.getByRole('button', { name: 'Continue', exact: true }).click()
-    await saveNewProfileDetails(page, 'Opening new profile')
+    await saveNewProfileDetails(page, 'Opening new profile', false)
     const created = await readAppState(page)
     const newProfile = created.profiles.profiles.find(
       (profile) => profile.id === created.profiles.activeProfileId
