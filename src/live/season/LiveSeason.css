@@ -9,15 +9,18 @@
 }
 
 .live-season-chat {
-  margin: 0.6rem 0;
+  margin: 0.4rem 0;
+  padding: 0.65rem;
+  border-radius: 0.85rem;
 }
 
 .live-season-chat__heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.5rem;
+  margin-bottom: 0.5rem;
 }
 
 .live-season-chat__heading h3,
@@ -28,10 +31,10 @@
 }
 
 .live-season-chat__mode {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 0.35rem;
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.12rem;
   color: #dac695;
   font-size: 0.65rem;
   font-weight: 750;
@@ -46,22 +49,47 @@
   content: '';
 }
 
-.live-season-chat__quota,
-.live-season-chat__count {
-  color: #c4b4d2;
-  font-size: 0.7rem;
-  font-variant-numeric: tabular-nums;
+.live-season-chat__power-meters {
+  display: grid;
+  width: 7rem;
+  gap: 0.2rem;
+  margin-inline-start: auto;
 }
 
-.live-season-chat__quota {
+.live-season-chat__power {
   display: grid;
-  gap: 0.15rem;
+  grid-template-columns: minmax(0, 1fr) 2.9rem;
+  align-items: center;
+  gap: 0.35rem;
+  color: #dacbe6;
+  font-size: 0.65rem;
+  line-height: 1.2;
+  font-weight: 650;
+}
+
+.live-season-chat__power-track {
+  height: 0.2rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: #4a3a55;
+}
+
+.live-season-chat__power-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #a487bf, #dfc791);
+  transform-origin: left center;
+  transition: transform 240ms ease-out;
+}
+
+.live-season-chat__power[data-low] .live-season-chat__power-track > span {
+  background: #e5a89a;
 }
 
 .live-season-chat__log {
-  min-height: 3.5rem;
   max-height: min(22rem, 42dvh);
-  margin: 0.65rem 0;
+  margin: 0 0 0.45rem;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -71,8 +99,8 @@
 .live-season-chat__message {
   width: fit-content;
   max-width: 93%;
-  margin-bottom: 0.65rem;
-  padding: 0.6rem 0.7rem;
+  margin-bottom: 0.4rem;
+  padding: 0.42rem 0.58rem;
   border: 1px solid rgba(208, 180, 140, 0.17);
   border-radius: 0.8rem 0.8rem 0.8rem 0.2rem;
   background: rgba(15, 10, 23, 0.65);
@@ -123,7 +151,6 @@
   font-size: 0.65rem;
 }
 
-.live-season-chat__empty,
 .live-season-chat__notice,
 .live-season-settings p {
   margin: 0.5rem 0;
@@ -151,7 +178,6 @@
   gap: 0.45rem;
 }
 
-.live-season-chat__form label,
 .live-season-settings label {
   color: #e0d1ed;
   font-size: 0.75rem;
@@ -175,22 +201,37 @@
   font-size: 1rem;
 }
 
-.live-season-chat textarea {
-  min-height: 4.1rem;
-  max-height: 8rem;
-  resize: vertical;
+.live-season-chat__form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.25rem 0.35rem;
+  padding: 0.25rem;
+  border: 1px solid rgba(193, 159, 222, 0.35);
+  border-radius: 0.72rem;
+  background: #160f21;
+}
+
+.live-season-chat__form textarea {
+  min-height: 2.75rem;
+  max-height: 7rem;
+  padding: 0.6rem 0.4rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  field-sizing: content;
+  resize: none;
 }
 
 .live-season-chat textarea:disabled {
   opacity: 0.6;
 }
 
-.live-season-chat__controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.45rem;
+.live-season-chat__count {
+  grid-column: 1 / -1;
+  padding-inline: 0.4rem;
+  color: #c4b4d2;
+  font-size: 0.7rem;
+  text-align: end;
 }
 
 .live-season-chat button,
@@ -213,6 +254,11 @@
   cursor: default;
 }
 
+.live-season-chat__form button {
+  padding-inline: 0.7rem;
+  border-radius: 0.5rem;
+}
+
 .live-season-chat :is(button, textarea, input, select, summary):focus-visible,
 .live-season-settings :is(button, input, select):focus-visible,
 .live-season-chat__log:focus-visible {
@@ -228,7 +274,9 @@
 }
 
 .live-season-chat__scope {
-  margin-bottom: 0.65rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  margin-bottom: 0.45rem;
 }
 
 .live-season-chat__scope label,
@@ -340,10 +388,10 @@
 }
 
 .live-season-chat__thinking {
-  align-self: flex-start;
   display: flex;
+  width: fit-content;
   gap: 0.32rem;
-  padding: 0.75rem;
+  padding: 0.55rem 0.65rem;
   border-radius: 0.75rem;
   background: #261b32;
   color: #d7bdeb;
@@ -376,6 +424,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .live-season-chat__power-track > span {
+    transition: none;
+  }
+
   .live-season-chat__thinking span {
     animation: none;
   }

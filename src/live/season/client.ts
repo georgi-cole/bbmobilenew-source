@@ -604,11 +604,20 @@ export function liveSeasonFallbackReason(
 }
 
 export function liveSeasonPlayerNotice(reason: string, bg: boolean): string {
+  if (reason === 'daily_limit')
+    return bg ? 'Силата се възстановява на следващия ден.' : 'Power returns on the next game day.'
+  if (reason === 'season_limit')
+    return bg ? 'Общата сила за сезона е изчерпана.' : 'Total Power is depleted for this season.'
   if (
     [
       'provider_unconfigured',
       'provider_auth_error',
       'provider_billing_required',
+      'provider_quota_exhausted',
+      'season_budget_limit',
+      'global_budget_limit',
+      'budget_limit',
+      'accounting_frozen',
       'invalid_api_key',
       'server_unavailable',
       'invalid_csrf',

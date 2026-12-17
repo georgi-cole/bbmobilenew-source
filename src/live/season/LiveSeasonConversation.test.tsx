@@ -194,7 +194,7 @@ describe('LIVE conversation within the normal Social panel', () => {
   it('supports later game days and shows only the selected housemate history across days', () => {
     const { rerender } = render(<LiveSeasonConversation target={lia} />)
     expect(screen.getByRole('textbox', { name: 'Твоето съобщение' })).toBeEnabled()
-    expect(screen.getByText('28/30 за Ден 7')).toBeInTheDocument()
+    expect(screen.getByRole('meter', { name: 'Сила' })).toBeVisible()
     expect(screen.getByText('Помня предложението ти за Нова.')).toBeInTheDocument()
     expect(screen.queryByText('Това е личният разговор с Finn.')).not.toBeInTheDocument()
     expect(within(screen.getByRole('log')).getByText('Ден 1')).toBeInTheDocument()
@@ -202,6 +202,46 @@ describe('LIVE conversation within the normal Social panel', () => {
     rerender(<LiveSeasonConversation target={finn} />)
     expect(screen.getByText('Това е личният разговор с Finn.')).toBeInTheDocument()
     expect(screen.queryByText('Помня предложението ти за Нова.')).not.toBeInTheDocument()
+  })
+
+  it('updates Power and shows Total Power only below ten percent, including at exhaustion', () => {
+    mocked.language = 'en-US'
+    const limit = mocked.client.session!.limit
+    limit.seasonRequests = 180
+    const { rerender } = render(<LiveSeasonConversation target={finn} />)
+    const power = screen.getByRole('meter', { name: 'Power' })
+    const before = Number(power.getAttribute('aria-valuenow'))
+    expect(screen.queryByRole('meter', { name: 'Total Power' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/AI replies left|requests left|28\/30/)).not.toBeInTheDocument()
+
+    limit.remainingReplies--
+    limit.seasonRequests++
+    rerender(<LiveSeasonConversation target={finn} />)
+    expect(Number(power.getAttribute('aria-valuenow'))).toBeLessThan(before)
+    expect(screen.getByRole('meter', { name: 'Total Power' })).toBeVisible()
+
+    limit.seasonRequests = limit.seasonRequestLimit
+    mocked.client.session!.available = false
+    mocked.client.session!.reason = 'season_limit'
+    rerender(<LiveSeasonConversation target={finn} />)
+    expect(screen.getByRole('meter', { name: 'Total Power' })).toHaveAttribute(
+      'aria-valuetext',
+      'Depleted'
+    )
+    expect(screen.getByText('Total Power is depleted for this season.')).toBeVisible()
+  })
+
+  it('keeps an empty conversation compact and shows a character warning near the limit', () => {
+    mocked.language = 'en-US'
+    mocked.client.session!.messages = []
+    render(<LiveSeasonConversation target={finn} />)
+    expect(screen.queryByRole('log')).not.toBeInTheDocument()
+    expect(screen.queryByText(/characters left/)).not.toBeInTheDocument()
+    const draft = screen.getByRole('textbox', { name: 'Your message' })
+    fireEvent.change(draft, {
+      target: { value: 'a'.repeat(Number(draft.getAttribute('maxlength')) - 5) },
+    })
+    expect(draft).toHaveAccessibleDescription('5 characters left')
   })
 
   it('keeps history readable after the season ends and blocks sending', () => {
@@ -285,7 +325,7 @@ describe('LIVE conversation within the normal Social panel', () => {
     render(<LiveSeasonConversation target={lia} />)
     const notice = screen.getByText('The Big Eye').closest('[role="status"]')!
     expect(
-      within(notice as HTMLElement).getByText(/next game day has a fresh allowance/)
+      within(notice as HTMLElement).getByText('Power returns on the next game day.')
     ).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'Your message' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument()

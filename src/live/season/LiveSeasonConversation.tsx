@@ -21,6 +21,41 @@ import { isLiveSeasonChatPhase, LIVE_SEASON_TEST_POLICY } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
 import './LiveSeason.css'
 
+const LOW_POWER = 0.1
+
+function PowerMeter({ label, level, bg }: { label: string; level: number; bg: boolean }) {
+  const fill = Math.max(0, Math.min(1, level))
+  const status =
+    fill === 0
+      ? bg
+        ? 'Изчерпана'
+        : 'Depleted'
+      : fill < LOW_POWER
+        ? bg
+          ? 'Почти изчерпана'
+          : 'Running low'
+        : bg
+          ? 'Налична'
+          : 'Available'
+  return (
+    <div
+      className="live-season-chat__power"
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={fill * 100}
+      aria-valuetext={status}
+      data-low={fill < LOW_POWER || undefined}
+    >
+      <span>{label}</span>
+      <span className="live-season-chat__power-track">
+        <span style={{ transform: `scaleX(${fill})` }} />
+      </span>
+    </div>
+  )
+}
+
 function canConverse(state: RootState, targetId?: string, allianceId?: string): boolean {
   const { game } = state
   const target = game.players.find((player) => player.id === targetId)
@@ -168,6 +203,8 @@ export default function LiveSeasonConversation({
     ? messages.filter((message) => message.requestId !== thinking.requestId)
     : messages
   const draft = drafts[key] ?? ''
+  const charactersLeft = LIVE_SEASON_TEST_POLICY.maxTextCharacters - draft.length
+  const showCharacterLimit = charactersLeft <= LIVE_SEASON_TEST_POLICY.maxTextCharacters / 10
   const waiting = Boolean(presentingTurn) || client.busy || client.loading
   const canSend = Boolean(
     targetActive &&
@@ -317,12 +354,44 @@ export default function LiveSeasonConversation({
       </p>
     ) : null
 
+  const limit = session?.limit
+  const totalPower = limit
+    ? (limit.seasonRequestLimit - limit.seasonRequests) / Math.max(1, limit.seasonRequestLimit)
+    : 1
+
   return (
     <section
       ref={ref}
       className="live-season-chat"
       aria-label={bg ? 'LIVE разговор' : 'LIVE conversation'}
     >
+      <header className="live-season-chat__heading">
+        <div>
+          <span className="live-season-chat__mode">LIVE</span>
+          <h3 id={`${id}-title`}>
+            {selectedAlliance
+              ? selectedAlliance.name || (bg ? 'Разговор на съюза' : 'Alliance conversation')
+              : target
+                ? `${bg ? 'Разговор с' : 'Talk to'} ${target.name}`
+                : bg
+                  ? 'Избери съквартирант за разговор'
+                  : 'Choose a housemate to talk to'}
+          </h3>
+        </div>
+
+        {limit && (
+          <div className="live-season-chat__power-meters">
+            <PowerMeter
+              label={bg ? 'Сила' : 'Power'}
+              level={limit.remainingReplies / Math.max(1, limit.dailyReplies)}
+              bg={bg}
+            />
+            {totalPower < LOW_POWER && (
+              <PowerMeter label={bg ? 'Обща сила' : 'Total Power'} level={totalPower} bg={bg} />
+            )}
+          </div>
+        )}
+      </header>
       {fallbackReason && (
         <div className="live-season-chat__fallback" role="status">
           <strong>{hostName}</strong>
@@ -334,7 +403,12 @@ export default function LiveSeasonConversation({
           </p>
         </div>
       )}
-      <Thread className="live-season-chat__history">
+      <Thread
+        className="live-season-chat__history"
+        hidden={Boolean(
+          fallbackReason && !visibleMessages.length && !activeGroups.length && !commitments.length
+        )}
+      >
         {fallbackReason && (
           <summary>{bg ? 'История на разговорите' : 'Conversation history'}</summary>
         )}
@@ -366,33 +440,6 @@ export default function LiveSeasonConversation({
             </select>
           </div>
         )}
-        <header className="live-season-chat__heading">
-          <div>
-            <span className="live-season-chat__mode">LIVE</span>
-            <h3 id={`${id}-title`}>
-              {selectedAlliance
-                ? selectedAlliance.name || (bg ? 'Разговор на съюза' : 'Alliance conversation')
-                : target
-                  ? `${bg ? 'Разговор с' : 'Talk to'} ${target.name}`
-                  : bg
-                    ? 'Избери съквартирант за разговор'
-                    : 'Choose a housemate to talk to'}
-            </h3>
-          </div>
-          {session && (
-            <div className="live-season-chat__quota" aria-live="polite">
-              <span>{bg ? 'Оставащи AI отговори за деня' : 'AI replies left today'}</span>
-              <span>
-                {session.limit.remainingReplies}/{session.limit.dailyReplies}{' '}
-                {bg ? `за Ден ${game.week}` : `for Day ${game.week}`}
-              </span>
-              <span>
-                {Math.max(0, session.limit.seasonRequestLimit - session.limit.seasonRequests)}{' '}
-                {bg ? 'AI заявки остават за сезона' : 'AI requests left this season'}
-              </span>
-            </div>
-          )}
-        </header>
         {threadNotice?.key === privateKey && (
           <p className="live-season-chat__notice" role="status">
             <strong>{hostName}</strong> {threadNotice.text}
@@ -436,15 +483,11 @@ export default function LiveSeasonConversation({
                 </option>
               ))}
             </select>
-            <p className="live-season-chat__notice">
-              {bg
-                ? 'Един съквартирант отговаря на съобщение. Разговорът използва същите дневни и сезонни AI лимити.'
-                : 'One housemate replies per message. This conversation uses the same daily and season AI limits.'}
-            </p>
           </div>
         )}
         <div
           className="live-season-chat__log"
+          hidden={visibleMessages.length === 0 && !thinking}
           ref={log}
           role="log"
           aria-label={bg ? 'История на разговора' : 'Conversation history'}
@@ -452,17 +495,6 @@ export default function LiveSeasonConversation({
           aria-relevant="additions text"
           tabIndex={0}
         >
-          {visibleMessages.length === 0 && !thinking && (
-            <p className="live-season-chat__empty">
-              {target
-                ? bg
-                  ? `Какво искаш да кажеш на ${selectedAlliance?.name || target.name}?`
-                  : `What would you like to say to ${selectedAlliance?.name || target.name}?`
-                : bg
-                  ? 'Избери портрет от списъка по-горе.'
-                  : 'Choose a portrait from the roster above.'}
-            </p>
-          )}
           {visibleMessages.map((message) => (
             <article
               key={message.id}
@@ -593,15 +625,14 @@ export default function LiveSeasonConversation({
             void send()
           }}
         >
-          <label htmlFor={`${id}-message`}>{bg ? 'Твоето съобщение' : 'Your message'}</label>
           <textarea
-            id={`${id}-message`}
+            aria-label={bg ? 'Твоето съобщение' : 'Your message'}
             value={draft}
             rows={2}
             maxLength={LIVE_SEASON_TEST_POLICY.maxTextCharacters}
             disabled={!canSend}
-            aria-describedby={`${id}-count`}
-            placeholder={bg ? 'Пиши свободно…' : 'Say what is on your mind…'}
+            aria-describedby={showCharacterLimit ? `${id}-count` : undefined}
+            placeholder={bg ? 'Напиши съобщение…' : 'Write a message…'}
             onChange={(event) =>
               setDrafts((previous) => ({ ...previous, [key]: event.target.value }))
             }
@@ -612,14 +643,14 @@ export default function LiveSeasonConversation({
               }
             }}
           />
-          <div className="live-season-chat__controls">
-            <span className="live-season-chat__count" id={`${id}-count`}>
-              {draft.length}/{LIVE_SEASON_TEST_POLICY.maxTextCharacters}
-            </span>
-            <button type="submit" disabled={!canSend || !draft.trim()} aria-busy={client.busy}>
-              {client.busy ? (bg ? 'Изчакване…' : 'Waiting…') : bg ? 'Изпрати' : 'Send'}
-            </button>
-          </div>
+          <button type="submit" disabled={!canSend || !draft.trim()} aria-busy={client.busy}>
+            {client.busy ? (bg ? 'Изчакване…' : 'Waiting…') : bg ? 'Изпрати' : 'Send'}
+          </button>
+          {showCharacterLimit && (
+            <small className="live-season-chat__count" id={`${id}-count`}>
+              {bg ? `Остават ${charactersLeft} знака` : `${charactersLeft} characters left`}
+            </small>
+          )}
         </form>
       )}
     </section>
