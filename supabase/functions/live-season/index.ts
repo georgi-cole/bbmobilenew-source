@@ -1,0 +1,46 @@
+import { createHostedSeasonChat } from '../../../server/live/hostedSeasonChat.ts'
+import { createHostedSeasonStore } from '../../../server/live/hostedSeasonStore.ts'
+import { createLiveTesterAuth } from '../../../server/live/testerAuth.ts'
+
+function projectKey(mapName: string, prefix: string, legacyName: string) {
+  const values: unknown[] = Object.values(JSON.parse(Deno.env.get(mapName) ?? '{}'))
+  return (
+    values.find((key): key is string => typeof key === 'string' && key.startsWith(prefix)) ??
+    Deno.env.get(legacyName) ??
+    ''
+  )
+}
+
+function createHandler(): (request: Request) => Response | Promise<Response> {
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
+    const store = createHostedSeasonStore(
+      supabaseUrl,
+      projectKey('SUPABASE_SECRET_KEYS', 'sb_secret_', 'SUPABASE_SERVICE_ROLE_KEY')
+    )
+    return createHostedSeasonChat({
+      store,
+      authenticateTester: createLiveTesterAuth({
+        supabaseUrl,
+        publishableKey: projectKey(
+          'SUPABASE_PUBLISHABLE_KEYS',
+          'sb_publishable_',
+          'SUPABASE_ANON_KEY'
+        ),
+        isAllowedAccount: store.isAllowedAccount,
+      }),
+      geminiKey: Deno.env.get('BIG_EYE_LIVE_GEMINI_KEY')?.trim() ?? '',
+    })
+  } catch {
+    return () =>
+      Response.json(
+        { status: 'rejected', reason: 'service_unavailable' },
+        {
+          status: 503,
+          headers: { 'cache-control': 'no-store' },
+        }
+      )
+  }
+}
+
+Deno.serve(createHandler())

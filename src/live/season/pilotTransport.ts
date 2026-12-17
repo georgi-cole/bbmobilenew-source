@@ -1,11 +1,11 @@
 import { Capacitor } from '@capacitor/core'
-import { isPlayerSignInConfigured } from '../../services/backend/config'
+import { getBackendConfig, isPlayerSignInConfigured } from '../../services/backend/config'
 import { withBackendAuthLock } from '../../services/backend/supabaseTransport'
 
 const origin = import.meta.env.VITE_LIVE_SEASON_PILOT_ORIGIN
 export const liveSeasonPilotOrigin =
   typeof origin === 'string' &&
-  /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(origin) &&
+  /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/functions\/v1)?$/i.test(origin) &&
   Capacitor.getPlatform() === 'ios' &&
   Capacitor.isNativePlatform() &&
   isPlayerSignInConfigured()
@@ -24,6 +24,9 @@ export async function fetchLiveSeasonPilot(path: string, init?: RequestInit): Pr
     return Response.json({ status: 'rejected', reason: 'tester_access_required' }, { status: 401 })
   const headers = new Headers(init?.headers)
   headers.delete('X-Live-CSRF')
+  const project = getBackendConfig()
+  if (project && liveSeasonPilotOrigin === `${project.url}/functions/v1`)
+    headers.set('apikey', project.key)
   headers.set('Authorization', `Bearer ${token}`)
   return fetch(liveSeasonPilotOrigin + path, {
     ...init,

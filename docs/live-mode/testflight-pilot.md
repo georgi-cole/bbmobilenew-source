@@ -6,7 +6,26 @@ the scripted Social actions. The server verifies the account and supplies its Ge
 credential across seasons. The desktop preview's Settings offer local AI setup when
 the server runs without a managed key.
 
-## Service
+## Hosted service
+
+The original game's Supabase project hosts the `live-season` Edge Function. Apply
+the Live chat migration before deploying. It creates private storage for the
+season, replies, and shared spending ledger. Its database functions are
+available to the Edge Function's service role.
+
+Set `BIG_EYE_LIVE_GEMINI_KEY` to the original game's dedicated Gemini key in the
+project's Edge Function secrets. Add approved Supabase account IDs to
+`big_eye_live.testers`. The function verifies the actual app account on each
+request. The iPhone app uses its normal sign-in.
+
+Bundle with `node scripts/build-live-season-edge.mjs <output-directory>` and deploy
+the resulting `index.mjs` as `live-season`. Disable gateway JWT verification for
+this function so its own account verification can accept the project's current
+token signing configuration. An unauthenticated request to
+`/functions/v1/live-season/access` should return HTTP 401 with
+`tester_access_required`. Verify access with an approved account as well.
+
+## Standalone Node service
 
 Use Node 22.13+ and run `npm ci` followed by
 `node scripts/run-live-mode-pilot.mjs` from the same commit as the iOS build. Run one
@@ -32,7 +51,8 @@ Treat the persistent directory as private player data.
 
 ## TestFlight
 
-Set the repository Actions variable `LIVE_SEASON_PILOT_ORIGIN` to the public
+The workflow uses the app's Supabase project URL by default. For the standalone
+Node service, set the Actions variable `LIVE_SEASON_PILOT_ORIGIN` to its public
 HTTPS origin. Run **Build TestFlight and Google Play apps** on a
 `release/testflight-*` branch with platform `ios` and **live_pilot** enabled.
 The workflow checks the backend access response before signing, and only the

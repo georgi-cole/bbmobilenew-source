@@ -39,10 +39,11 @@ test('only opt-in iOS TestFlight builds receive the LIVE pilot origin', () => {
   assert.match(check.run, /refs\/heads\/release\/testflight-/)
   assert.match(check.run, /"\$PLATFORM" == ios/)
   assert.match(check.run, /tester_access_required/)
+  assert.match(check.env.LIVE_PILOT_ORIGIN, /vars\.VITE_SUPABASE_URL/)
   const build = workflow.jobs.upload.steps.find(({ run }) => run === 'npm run sync:ios')
   assert.equal(
     build.env.VITE_LIVE_SEASON_PILOT_ORIGIN,
-    "${{ inputs.live_pilot && vars.LIVE_SEASON_PILOT_ORIGIN || '' }}"
+    "${{ inputs.live_pilot && (vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL)) || '' }}"
   )
   const upload = workflow.jobs.upload.steps.find(({ run }) => run?.includes('altool --upload-app'))
   assert.match(upload.run, /testFlightInternalTestingOnly -bool YES/)

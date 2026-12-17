@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import {
   LIVE_SEASON_TEST_POLICY,
   type LiveSeasonChatRequest,

@@ -52,10 +52,10 @@ jobs:
         if: inputs.live_pilot
         env:
           PLATFORM: ${{ inputs.platform }}
-          LIVE_PILOT_ORIGIN: ${{ vars.LIVE_SEASON_PILOT_ORIGIN }}
+          LIVE_PILOT_ORIGIN: ${{ vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL) }}
         run: |
           [[ "$GITHUB_REF" == refs/heads/release/testflight-* && "$PLATFORM" == ios ]]
-          [[ "$LIVE_PILOT_ORIGIN" =~ ^https://[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]]
+          [[ "$LIVE_PILOT_ORIGIN" =~ ^https://[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(/functions/v1)?$ ]]
           reply="$(mktemp)"
           status="$(curl -sS --max-time 10 -o "$reply" -w '%{http_code}' "$LIVE_PILOT_ORIGIN/live-season/access")"
           test "$status" = 401
@@ -200,7 +200,7 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_PLAYER_ACCOUNTS_ENABLED: ${{ vars.VITE_PLAYER_ACCOUNTS_ENABLED }}
           VITE_PLAYER_SIGN_IN_ENABLED: ${{ vars.VITE_PLAYER_SIGN_IN_ENABLED }}
-          VITE_LIVE_SEASON_PILOT_ORIGIN: ${{ inputs.live_pilot && vars.LIVE_SEASON_PILOT_ORIGIN || '' }}
+          VITE_LIVE_SEASON_PILOT_ORIGIN: ${{ inputs.live_pilot && (vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL)) || '' }}
         run: npm run sync:ios
 
       - name: Smoke-test iOS 27 launch

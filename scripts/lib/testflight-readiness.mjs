@@ -155,9 +155,7 @@ export async function completeTestFlight({
       },
     })
   }
-  const groupsPath = `/v1/builds/${build.id}/relationships/betaGroups`
-  // Read IDs from the already validated internal group. This documented GET
-  // avoids both the write-only build relationship and unsupported filter combinations.
+  // Use the validated internal group's relationship for both reads and writes.
   const membershipPath = `/v1/betaGroups/${policy.internalGroupId}/relationships/builds`
   const isMember = async () => {
     let endpoint = `${membershipPath}?limit=200`
@@ -177,7 +175,7 @@ export async function completeTestFlight({
     return false
   }
   if (!(await isMember()))
-    await api('POST', groupsPath, { data: [{ type: 'betaGroups', id: policy.internalGroupId }] })
+    await api('POST', membershipPath, { data: [{ type: 'builds', id: build.id }] })
   while (true) {
     const detail = (await api('GET', `/v1/builds/${build.id}/buildBetaDetail`)).data
     if (detail.attributes.internalBuildState === 'IN_BETA_TESTING' && (await isMember()))

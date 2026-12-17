@@ -2,18 +2,22 @@ const accountIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 
 /** Verify the app's account with Supabase before giving it access to the paid provider. */
 export function createLiveTesterAuth(
-  options: { supabaseUrl: string; publishableKey: string; accountIds: string[] },
+  options: { supabaseUrl: string; publishableKey: string } & (
+    | { accountIds: string[] }
+    | { isAllowedAccount: (id: string) => Promise<boolean> }
+  ),
   fetchImpl = fetch
 ) {
   const project = new URL(options.supabaseUrl)
-  const allowedAccounts = new Set(options.accountIds.map((id) => id.toLowerCase()))
+  const allowedAccounts =
+    'accountIds' in options ? new Set(options.accountIds.map((id) => id.toLowerCase())) : null
   if (
     !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(project.origin) ||
     project.username ||
     project.password ||
     !options.publishableKey.startsWith('sb_publishable_') ||
-    !allowedAccounts.size ||
-    [...allowedAccounts].some((id) => !accountIdPattern.test(id))
+    (allowedAccounts &&
+      (!allowedAccounts.size || [...allowedAccounts].some((id) => !accountIdPattern.test(id))))
   )
     throw new Error('Invalid LIVE tester account configuration')
 
@@ -33,11 +37,16 @@ export function createLiveTesterAuth(
       is_anonymous?: boolean
       email_confirmed_at?: string
     }
-    return typeof user.id === 'string' &&
-      user.is_anonymous === false &&
-      user.email_confirmed_at &&
-      allowedAccounts.has(user.id.toLowerCase())
-      ? user.id.toLowerCase()
-      : null
+    if (
+      typeof user.id !== 'string' ||
+      !accountIdPattern.test(user.id) ||
+      user.is_anonymous !== false ||
+      !user.email_confirmed_at
+    )
+      return null
+    const id = user.id.toLowerCase()
+    const allowed =
+      'isAllowedAccount' in options ? await options.isAllowedAccount(id) : allowedAccounts?.has(id)
+    return allowed ? id : null
   }
 }

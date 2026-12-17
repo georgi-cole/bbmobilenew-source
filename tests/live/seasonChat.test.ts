@@ -5,6 +5,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLiveSeasonChat, createLiveTesterAuth } from '../../server/live/seasonChat'
 import {
+  createHostedSeasonChat,
+  type HostedLiveState,
+  type HostedLiveStore,
+} from '../../server/live/hostedSeasonChat'
+import {
   buildLiveSeasonChatInput,
   parseLiveSeasonChatRequest,
   parseLiveSeasonReply,
@@ -184,6 +189,144 @@ async function connected(fetchImpl?: ReturnType<typeof vi.fn<typeof fetch>>) {
   expect((await app.configure()).status).toBe(200)
   return app
 }
+
+function hostedStore() {
+  let revision = 0
+  let global: HostedLiveState['global'] = {
+    committed: 0,
+    frozen: false,
+    cooldown: 0,
+    recentRequests: [],
+  }
+  const saved = new Map<string, { owner: string; season: NonNullable<HostedLiveState['season']> }>()
+  const store: HostedLiveStore = {
+    async read(owner, seasonId) {
+      const local = saved.get(seasonId)
+      const owned = [...saved.values()].filter((row) => row.owner === owner)
+      if (local && local.owner !== owner) return null
+      return structuredClone({
+        revision,
+        global,
+        season: local?.season ?? null,
+        ownerPending: owned.some(({ season }) => season.pendingUntil > clock),
+        seasonLimit: !local && owned.length >= 512,
+      })
+    },
+    async commit(owner, seasonId, expectedRevision, nextGlobal, season) {
+      if (revision !== expectedRevision) return false
+      const local = saved.get(seasonId)
+      if (local && local.owner !== owner) return false
+      global = structuredClone(nextGlobal)
+      saved.set(seasonId, { owner, season: structuredClone(season) })
+      revision++
+      return true
+    },
+  }
+  return store
+}
+
+describe('hosted Supabase LIVE pilot', () => {
+  const hostedOrigin = 'https://testproject.supabase.co/functions/v1/live-season/'
+  const auth = { authorization: 'Bearer tester' }
+  const testers: Record<string, string> = { 'Bearer tester': 'tester', 'Bearer another': 'another' }
+  const authenticateTester = async (request: Request) =>
+    testers[request.headers.get('authorization') ?? ''] ?? null
+  const post = (
+    endpoint: string,
+    body: LiveSeasonChatRequest | LiveSeasonConfessionalRequest,
+    headers = auth
+  ) =>
+    new Request(hostedOrigin + endpoint, {
+      method: 'POST',
+      headers: { ...headers, origin: 'capacitor://localhost', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+  it('only serves approved accounts and replays the exact private receipt across workers', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+    const options = { store: hostedStore(), authenticateTester, geminiKey: TEST_KEY, fetchProvider }
+    const handle = createHostedSeasonChat(options)
+    const unauthorized = await handle(new Request(hostedOrigin + 'access'))
+    expect(unauthorized.status).toBe(401)
+    expect(await unauthorized.json()).toMatchObject({ reason: 'tester_access_required' })
+    expect((await handle(new Request(hostedOrigin + 'access', { headers: auth }))).status).toBe(200)
+    const first = await handle(post('chat', command()))
+    const delivered = (await first.json()) as LiveSeasonChatResponse
+    expect(delivered).toMatchObject({
+      status: 'ok',
+      chat: { limit: { deliveredReplies: 1, seasonRequests: 1 }, managedConnection: true },
+    })
+    const afterRestart = createHostedSeasonChat(options)
+    const wrongOwner = await afterRestart(
+      post('check-reply', command(), { authorization: 'Bearer another' })
+    )
+    expect(wrongOwner.status).toBe(403)
+    expect((await (await afterRestart(post('check-reply', command()))).json()).receipt).toEqual(
+      delivered.receipt
+    )
+    expect((await afterRestart(post('chat', command('turn-1', {}, 'Changed')))).status).toBe(409)
+    expect(fetchProvider).toHaveBeenCalledTimes(1)
+  })
+
+  it('holds a provider reservation on timeout and accepts a fresh explicit message', async () => {
+    const fetchProvider = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockImplementation(async () => providerResponse())
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+      timeoutMs: 20,
+    })
+    const result = await (await handle(post('chat', command()))).json()
+    expect(result).toMatchObject({
+      status: 'fallback',
+      reason: 'provider_result_unknown',
+      chat: { available: true, limit: { globalCommittedMicroEur: 20_000, deliveredReplies: 0 } },
+    })
+    expect(await (await handle(post('check-reply', command()))).json()).toMatchObject({
+      status: 'fallback',
+      reason: 'provider_result_unknown',
+    })
+    expect(await (await handle(post('chat', command('next-turn')))).json()).toMatchObject({
+      status: 'ok',
+      chat: { limit: { seasonRequests: 2, deliveredReplies: 1 } },
+    })
+    expect(fetchProvider).toHaveBeenCalledTimes(2)
+  })
+
+  it('admits only one concurrent call and recovers after a vanished worker lease', async () => {
+    let finish!: (response: Response) => void
+    const fetchProvider = vi.fn<typeof fetch>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const options = { store: hostedStore(), authenticateTester, geminiKey: TEST_KEY, fetchProvider }
+    const workerOne = createHostedSeasonChat(options)
+    const workerTwo = createHostedSeasonChat(options)
+    const turn = command()
+    const sending = workerOne(post('chat', turn))
+    await vi.waitFor(() => expect(fetchProvider).toHaveBeenCalledTimes(1))
+    expect(await (await workerTwo(post('chat', turn))).json()).toMatchObject({
+      reason: 'chat_in_flight',
+    })
+    const competingSeason = command('different-turn', { seasonId: 'another-season' })
+    expect(await (await workerTwo(post('chat', competingSeason))).json()).toMatchObject({
+      reason: 'chat_in_flight',
+    })
+
+    clock += 45_001
+    const recovered = await (await workerTwo(post('check-reply', turn))).json()
+    expect(recovered).toMatchObject({ reason: 'provider_result_unknown', chat: { messages: [] } })
+    finish(providerResponse())
+    expect(await (await sending).json()).toMatchObject({ reason: 'provider_result_unknown' })
+    expect(fetchProvider).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('private native LIVE pilot', () => {
   it('uses the server key across seasons and restarts and checks the account on every request', async () => {
