@@ -1,0 +1,262 @@
+name: Android production startup hotfix
+
+on:
+  push:
+    branches:
+      - release/android-startup-hotfix-20261217
+    paths:
+      - .github/workflows/android-startup-hotfix-20261217.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight-upload
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  quality:
+    name: Validate the selected store source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check:pr
+      - name: Verify the approved opening and guided pact flow
+        run: >-
+          npx vitest run src/onboarding houseWelcomePact FirstHouseWelcome classicWelcomeSeason
+          profileStoryIsolation gameSlice.twinShockArchive openingRecovery PlayerAccount
+      - run: node --test scripts/mobile-store-workflow.test.mjs
+      - run: node --test scripts/cinematic-pack-publishing.test.mjs
+      - run: node --test scripts/google-play-internal.test.mjs
+      - run: node --test scripts/testflight-readiness.test.mjs
+      - run: node --test scripts/android-upload-certificate.test.mjs
+      - run: node scripts/complete-testflight.mjs --check-policy
+
+  cinematic-media:
+    name: Publish and verify the matching cinematic download
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publish immutable media and verify the public download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish-vip-cinematic-pack.mjs
+
+  android:
+    name: Build, check and submit the production hotfix
+    needs: [quality, cinematic-media]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_DISTRIBUTION: production
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_UPLOAD_CERTIFICATE_SHA1: '65:B5:34:95:6A:38:CF:CA:4D:8C:A2:1C:B0:E9:C6:7C:DA:A8:91:12'
+    steps:
+      - name: Check out the selected Android source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Restore the upload signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/android-upload-key.jks"
+          echo "ANDROID_KEYSTORE_PATH=$ANDROID_KEYSTORE_PATH" >> "$GITHUB_ENV"
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing repository secret: $name. See docs/AUTOMATIC_MOBILE_BUILDS.md."
+              exit 1
+            fi
+          done
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          test -s "$ANDROID_KEYSTORE_PATH"
+          keytool -J-Duser.language=en -list -v -keystore "$ANDROID_KEYSTORE_PATH" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" \
+            > "$RUNNER_TEMP/android-upload-certificate.txt"
+          node scripts/verify-android-upload-certificate.mjs "$RUNNER_TEMP/android-upload-certificate.txt"
+          # Jobs are serialized; a fresh UTC timestamp also advances on a rerun.
+          echo "ANDROID_VERSION_CODE=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: npm ci
+
+      - name: Configure Android distribution services
+        env:
+          ANDROID_APP_ENVIRONMENT: production
+          ANDROID_ADMOB_MODE: 'live'
+          ANDROID_ADMOB_APP_ID: ${{ vars.ANDROID_ADMOB_APP_ID }}
+          ANDROID_ADMOB_INTERSTITIAL_ID: ${{ vars.ANDROID_ADMOB_INTERSTITIAL_ID }}
+          ANDROID_ADMOB_REWARDED_ID: ${{ vars.ANDROID_ADMOB_REWARDED_ID }}
+          ANDROID_ADMOB_CONTEXTUAL_INTERSTITIAL_ID: ${{ vars.ANDROID_ADMOB_CONTEXTUAL_INTERSTITIAL_ID }}
+          VITE_SUPABASE_ENABLED: ${{ vars.VITE_SUPABASE_ENABLED }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_PLAYER_ACCOUNTS_ENABLED: ${{ vars.VITE_PLAYER_ACCOUNTS_ENABLED }}
+          VITE_PLAYER_SIGN_IN_ENABLED: ${{ vars.VITE_PLAYER_SIGN_IN_ENABLED }}
+        run: |
+          cp .env.android.example .env.android
+          cat >> .env.android <<EOF
+
+          VITE_APP_ENVIRONMENT=$ANDROID_APP_ENVIRONMENT
+          VITE_BUILD_TARGET=release
+          VITE_BUILD_ID=$GITHUB_SHA
+          VITE_VIP_DEV_ENTITLEMENT=false
+          VITE_ADMOB_MODE=$ANDROID_ADMOB_MODE
+          VITE_ADMOB_APP_ID=$ANDROID_ADMOB_APP_ID
+          VITE_ADMOB_INTERSTITIAL_ID=$ANDROID_ADMOB_INTERSTITIAL_ID
+          VITE_ADMOB_REWARDED_ID=$ANDROID_ADMOB_REWARDED_ID
+          VITE_ADMOB_CONTEXTUAL_INTERSTITIAL_ID=$ANDROID_ADMOB_CONTEXTUAL_INTERSTITIAL_ID
+          VITE_SUPABASE_ENABLED=$VITE_SUPABASE_ENABLED
+          VITE_SUPABASE_URL=$VITE_SUPABASE_URL
+          VITE_SUPABASE_PUBLISHABLE_KEY=$VITE_SUPABASE_PUBLISHABLE_KEY
+          VITE_PLAYER_ACCOUNTS_ENABLED=$VITE_PLAYER_ACCOUNTS_ENABLED
+          VITE_PLAYER_SIGN_IN_ENABLED=$VITE_PLAYER_SIGN_IN_ENABLED
+          EOF
+          npm run verify:store-env:android
+
+      - name: Build and synchronize the Android bundle
+        run: npm run sync:android
+
+      - name: Sign the release bundle with the existing upload key
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon
+
+      - name: Verify the signed bundle
+        id: verify_bundle
+        run: |
+          jarsigner -verify android/app/build/outputs/bundle/release/app-release.aab \
+            > "$RUNNER_TEMP/android-signature-verification.txt"
+          cat "$RUNNER_TEMP/android-signature-verification.txt"
+          grep -q 'jar verified.' "$RUNNER_TEMP/android-signature-verification.txt"
+          dexdump="$(find "$ANDROID_HOME/build-tools" -type f -name dexdump | sort -V | tail -n 1)"
+          test -x "$dexdump"
+          release_dex="$(mktemp -d)"
+          unzip -jq android/app/build/outputs/bundle/release/app-release.aab 'base/dex/classes*.dex' -d "$release_dex"
+          "$dexdump" "$release_dex"/classes*.dex > "$RUNNER_TEMP/android-release-dex.txt"
+          if ! awk -F"'" '
+            /Class descriptor/ { database = ($2 == "Landroidx/work/impl/WorkDatabase_Impl;"); method = "" }
+            database && /^[[:space:]]*name[[:space:]]*:/ { method = $2 }
+            database && method == "<init>" && /^[[:space:]]*type[[:space:]]*:/ && $2 == "()V" { found = 1 }
+            END { exit !found }
+          ' "$RUNNER_TEMP/android-release-dex.txt"; then
+            echo "::error::Signed release is missing the WorkManager database constructor required at launch."
+            exit 1
+          fi
+          test -s android/app/build/outputs/mapping/release/mapping.txt
+          unzip -Z1 android/app/build/outputs/bundle/release/app-release.aab \
+            > "$RUNNER_TEMP/android-bundle-entries.txt"
+          grep -qx 'BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map' \
+            "$RUNNER_TEMP/android-bundle-entries.txt"
+          if grep -q '^BUNDLE-METADATA/com.android.tools.build.debugsymbols/' \
+            "$RUNNER_TEMP/android-bundle-entries.txt"; then
+            echo "native_symbols_embedded=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native_symbols_embedded=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::The AAB has no embedded native debug symbols. Check whether a prebuilt native library was already stripped before Gradle received it."
+          fi
+          ANDROID_BUNDLE_SHA256="$(sha256sum android/app/build/outputs/bundle/release/app-release.aab | cut -d ' ' -f 1)"
+          echo "sha256=$ANDROID_BUNDLE_SHA256" >> "$GITHUB_OUTPUT"
+          {
+            printf 'Package: %s\n' 'com.georgicole.thebigeye'
+            printf 'Source commit: %s\n' "$GITHUB_SHA"
+            printf 'Android version code: %s\n' "$ANDROID_VERSION_CODE"
+            printf 'Distribution: %s\n' "$ANDROID_DISTRIBUTION"
+            printf 'Bundle SHA-256: %s\n' "$ANDROID_BUNDLE_SHA256"
+          } > android/app/build/outputs/bundle/release/build-info.txt
+
+      - name: Save the Google Play bundle and diagnostics files
+        id: android_bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: google-play-production-startup-fix-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/bundle/release/build-info.txt
+            android/app/build/outputs/mapping/release/mapping.txt
+            android/app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Check the Google Play connection
+        id: play_connection
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: node scripts/publish-google-play-internal.mjs --check-connection
+
+      - name: Authenticate for Google Play production
+        id: google_play_auth
+        if: steps.play_connection.outputs.configured == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          credentials_json: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          service_account: ${{ steps.play_connection.outputs.service_account }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Submit and check the Google Play production hotfix
+        id: play_upload
+        if: steps.play_connection.outputs.configured == 'true'
+        env:
+          GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.google_play_auth.outputs.access_token }}
+        run: node scripts/publish-google-play-internal.mjs --production-startup-hotfix
+
+      - name: Record signed Android build details
+        if: always() && steps.android_bundle.outcome == 'success'
+        run: |
+          {
+            echo "## Signed Google Play $ANDROID_DISTRIBUTION bundle"
+            echo "- Source commit: $GITHUB_SHA"
+            echo "- Android version code: $ANDROID_VERSION_CODE"
+            echo "- Bundle SHA-256: ${{ steps.verify_bundle.outputs.sha256 }}"
+            echo "- R8 mapping is embedded in the signed Android App Bundle."
+            if [ "${{ steps.verify_bundle.outputs.native_symbols_embedded }}" = "true" ]; then
+              echo "- Native debug symbols are embedded in the signed Android App Bundle."
+            else
+              echo "- Native debug symbols are not embedded; check the build warning for pre-stripped native libraries."
+            fi
+            echo "- The signed DEX contains the WorkManager database constructor required at launch."
+            echo "- Production submission step: ${{ steps.play_upload.outcome }}."
+            echo "- The signed AAB remains available in this run's artifacts for manual recovery."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the temporary upload signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/android-upload-key.jks"
