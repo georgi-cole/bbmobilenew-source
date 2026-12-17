@@ -1,4 +1,4 @@
-name: Android Live startup fix for Internal Testing
+name: Android Live age confirmation for Internal Testing
 
 on:
   push:
