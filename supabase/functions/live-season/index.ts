@@ -1,6 +1,6 @@
 import { createHostedSeasonChat } from '../../../server/live/hostedSeasonChat.ts'
 import { createHostedSeasonStore } from '../../../server/live/hostedSeasonStore.ts'
-import { createLiveTesterAuth } from '../../../server/live/testerAuth.ts'
+import { createLivePlayerAuth } from '../../../server/live/testerAuth.ts'
 
 function projectKey(mapName: string, prefix: string, legacyName: string) {
   const values: unknown[] = Object.values(JSON.parse(Deno.env.get(mapName) ?? '{}'))
@@ -20,14 +20,13 @@ function createHandler(): (request: Request) => Response | Promise<Response> {
     )
     return createHostedSeasonChat({
       store,
-      authenticateTester: createLiveTesterAuth({
+      authenticateTester: createLivePlayerAuth({
         supabaseUrl,
         publishableKey: projectKey(
           'SUPABASE_PUBLISHABLE_KEYS',
           'sb_publishable_',
           'SUPABASE_ANON_KEY'
         ),
-        isAllowedAccount: store.isAllowedAccount,
       }),
       geminiKey: Deno.env.get('BIG_EYE_LIVE_GEMINI_KEY')?.trim() ?? '',
     })

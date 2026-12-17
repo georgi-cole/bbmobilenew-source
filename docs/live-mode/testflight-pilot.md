@@ -1,7 +1,7 @@
 # Private LIVE playtest on iPhone
 
-Start or resume Classic from Play. In the internal iOS build, sign in with an
-approved player account and select your profile to use live conversations alongside
+Start or resume Classic from Play. In the internal iOS build, sign in with your
+player account and select your profile to use live conversations alongside
 the scripted Social actions. The server verifies the account and supplies its Gemini
 credential across seasons. The desktop preview's Settings offer local AI setup when
 the server runs without a managed key.
@@ -14,16 +14,15 @@ season, replies, and shared spending ledger. Its database functions are
 available to the Edge Function's service role.
 
 Set `BIG_EYE_LIVE_GEMINI_KEY` to the original game's dedicated Gemini key in the
-project's Edge Function secrets. Add approved Supabase account IDs to
-`big_eye_live.testers`. The function verifies the actual app account on each
-request. The iPhone app uses its normal sign-in.
+project's Edge Function secrets. The function verifies the app's sign-in on each
+request and accepts any permanent player account, including Apple and Google sign-ins.
 
 Bundle with `node scripts/build-live-season-edge.mjs <output-directory>` and deploy
 the resulting `index.mjs` as `live-season`. Disable gateway JWT verification for
 this function so its own account verification can accept the project's current
 token signing configuration. An unauthenticated request to
 `/functions/v1/live-season/access` should return HTTP 401 with
-`tester_access_required`. Verify access with an approved account as well.
+`tester_access_required`. Verify access with a signed-in player account as well.
 
 ## Standalone Node service
 

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLiveSeasonChat, createLiveTesterAuth } from '../../server/live/seasonChat'
+import { createLivePlayerAuth } from '../../server/live/testerAuth'
 import {
   createHostedSeasonChat,
   type HostedLiveState,
@@ -242,29 +243,60 @@ describe('hosted Supabase LIVE pilot', () => {
       body: JSON.stringify(body),
     })
 
-  it('only serves approved accounts and replays the exact private receipt across workers', async () => {
+  it('accepts any signed-in player and keeps receipts private across workers', async () => {
+    const primary = { authorization: 'Bearer 00000000-0000-0000-0000-000000000001' }
+    const relay = { authorization: 'Bearer 00000000-0000-0000-0000-000000000002' }
+    const guest = { authorization: 'Bearer 00000000-0000-0000-0000-000000000003' }
+    const accounts = new Map([
+      [primary.authorization, { email: 'player@example.com', is_anonymous: false }],
+      [relay.authorization, { email: 'player@privaterelay.appleid.com', is_anonymous: false }],
+      [guest.authorization, { email: '', is_anonymous: true }],
+    ])
+    const verify = vi.fn<typeof fetch>(async (_url, init) => {
+      const token = new Headers(init?.headers).get('authorization') ?? ''
+      const account = accounts.get(token)
+      return account
+        ? Response.json({ id: token.slice('Bearer '.length), ...account })
+        : Response.json({}, { status: 401 })
+    })
     const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
-    const options = { store: hostedStore(), authenticateTester, geminiKey: TEST_KEY, fetchProvider }
+    const options = {
+      store: hostedStore(),
+      authenticateTester: createLivePlayerAuth(
+        { supabaseUrl: 'https://testproject.supabase.co', publishableKey: 'sb_publishable_fake' },
+        verify
+      ),
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    }
     const handle = createHostedSeasonChat(options)
     const unauthorized = await handle(new Request(hostedOrigin + 'access'))
     expect(unauthorized.status).toBe(401)
     expect(await unauthorized.json()).toMatchObject({ reason: 'tester_access_required' })
-    expect((await handle(new Request(hostedOrigin + 'access', { headers: auth }))).status).toBe(200)
-    const first = await handle(post('chat', command()))
+    expect((await handle(new Request(hostedOrigin + 'access', { headers: primary }))).status).toBe(
+      200
+    )
+    expect((await handle(new Request(hostedOrigin + 'access', { headers: relay }))).status).toBe(
+      200
+    )
+    expect((await handle(new Request(hostedOrigin + 'access', { headers: guest }))).status).toBe(
+      401
+    )
+    const first = await handle(post('chat', command(), primary))
     const delivered = (await first.json()) as LiveSeasonChatResponse
     expect(delivered).toMatchObject({
       status: 'ok',
       chat: { limit: { deliveredReplies: 1, seasonRequests: 1 }, managedConnection: true },
     })
     const afterRestart = createHostedSeasonChat(options)
-    const wrongOwner = await afterRestart(
-      post('check-reply', command(), { authorization: 'Bearer another' })
-    )
+    const wrongOwner = await afterRestart(post('check-reply', command(), relay))
     expect(wrongOwner.status).toBe(403)
-    expect((await (await afterRestart(post('check-reply', command()))).json()).receipt).toEqual(
-      delivered.receipt
-    )
-    expect((await afterRestart(post('chat', command('turn-1', {}, 'Changed')))).status).toBe(409)
+    expect(
+      (await (await afterRestart(post('check-reply', command(), primary))).json()).receipt
+    ).toEqual(delivered.receipt)
+    expect(
+      (await afterRestart(post('chat', command('turn-1', {}, 'Changed'), primary))).status
+    ).toBe(409)
     expect(fetchProvider).toHaveBeenCalledTimes(1)
   })
 
