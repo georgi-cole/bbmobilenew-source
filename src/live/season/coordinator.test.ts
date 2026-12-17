@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { hydrateGame } from '../../store/gameSlice'
+import { setGameUX } from '../../store/settingsSlice'
+import { executeAllianceManagementCommand } from '../../social/allianceManagementActions'
 import { recordLiveConversationReaction, replaceRealityDomain } from '../../social/socialSlice'
 import { getCurrentPact } from '../../social/reality/allianceIdentity'
 import { participationForDay } from '../../social/socialParticipation'
@@ -8,7 +10,7 @@ import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
 import { createConversationFixture } from './conversationTestFixtures'
 import { conversationTimeline } from './conversationTimeline'
 import type { LiveSeasonReplyReceipt } from './protocol'
-import { executeLiveConversationCommand } from './commands'
+import { executeLiveConversationCommand, getLiveConversationMoves } from './commands'
 
 vi.mock('./runtime', () => ({ isLiveSeasonRuntime: true, isLocalLiveSeasonRuntime: true }))
 
@@ -32,6 +34,163 @@ function makeReceipt(
 }
 
 describe('canonical LIVE reply coordination', () => {
+  it('respects the Classic Reality lock while keeping an existing Incoming pact answerable', () => {
+    const fixture = createConversationFixture({
+      liveSeason: { version: 1, enabled: true, classicHybrid: true, appliedReplyIds: [] },
+    })
+    const { state, dispatch } = fixture
+    dispatch(setGameUX({ dramaMode: false }))
+    const proposal = { kind: 'alliance', actionId: 'pact' } as const
+    const context = buildLiveSeasonContext(state(), 'lia')!
+    expect(getLiveConversationMoves(state(), context)).toMatchObject({
+      pact: false,
+      found: false,
+      alliances: {},
+    })
+    const blocked = applyLiveConversationReceipt(
+      dispatch,
+      state,
+      makeReceipt(fixture, { targetId: 'lia', intent: proposal }),
+      'Can we make a personal pact?'
+    )
+    expect(blocked).toMatchObject({ status: 'unavailable', reply: 'Reality Mode required' })
+    expect(Object.values(state().social.reality.allianceManagement.requests)).toEqual([])
+    expect(state().social.energyBank.human).toBe(20)
+
+    const offered = dispatch(
+      executeAllianceManagementCommand({
+        type: 'PROPOSE',
+        kind: 'PACT',
+        actorId: 'lia',
+        candidateId: 'human',
+      })
+    )
+    expect(buildLiveSeasonContext(state(), 'lia')?.actor.allianceOffers).toEqual([
+      expect.objectContaining({ id: offered.requestId, availableActions: ['accept', 'decline'] }),
+    ])
+    const accepted = applyLiveConversationReceipt(
+      dispatch,
+      state,
+      makeReceipt(fixture, {
+        requestId: 'accept-existing',
+        targetId: 'lia',
+        intent: { ...proposal, actionId: 'accept', interactionId: offered.requestId },
+      }),
+      'I accept your pact offer.'
+    )
+    expect(accepted?.status).toBe('completed')
+    expect(getCurrentPact(state().social.reality, 'human', 'lia')).toBeDefined()
+    expect(state().social.energyBank.human).toBe(20)
+
+    dispatch(setGameUX({ dramaMode: true }))
+    expect(
+      getLiveConversationMoves(state(), buildLiveSeasonContext(state(), 'finn')!)
+    ).toMatchObject({ pact: true, found: true })
+  })
+
+  it('reads a scripted alliance in chat and refuses a delayed duplicate founding proposal', () => {
+    const fixture = createConversationFixture()
+    const { state, dispatch } = fixture
+    const members = ['human', 'finn', 'lia']
+    const name = 'The Watch'
+    const receipt = makeReceipt(fixture, {
+      requestId: 'late-found',
+      text: "I agree. Let's start The Watch.",
+      intent: { kind: 'alliance', actionId: 'found', name, participantIds: members },
+    })
+
+    const result = dispatch(
+      executeAllianceManagementCommand({
+        type: 'PROPOSE',
+        kind: 'FOUND',
+        actorId: 'human',
+        memberIds: members,
+        name,
+      })
+    )
+    expect(result.status).toBe('APPLIED')
+    const reality = state().social.reality
+    const request = reality.allianceManagement.requests[result.requestId!]
+    expect(request.status).toBe('ACCEPTED')
+    const allianceId = request.resultAllianceId!
+    expect(buildLiveSeasonContext(state(), 'finn')?.actor.sharedAlliances).toEqual([
+      expect.objectContaining({ id: allianceId, name, kind: 'GROUP', memberIds: members }),
+    ])
+    expect(buildLiveSeasonContext(state(), 'finn', '', allianceId)?.alliance).toEqual({
+      id: allianceId,
+      name,
+      memberIds: ['finn', 'human', 'lia'],
+    })
+    expect(buildLiveSeasonContext(state(), 'dex', '', allianceId)).toBeNull()
+
+    const entry = applyLiveConversationReceipt(
+      dispatch,
+      state,
+      receipt,
+      "Let's form a group alliance called The Watch with Lia."
+    )
+    expect(entry?.status).toBe('stale')
+    expect(state().social.reality).toBe(reality)
+    expect(state().social.energyBank.human).toBe(17)
+    expect(state().social.influenceBank.human).toBe(95)
+    expect(Object.values(reality.allianceManagement.requests)).toHaveLength(1)
+  })
+
+  it('uses the updated group roster for chat after a scripted member removal', () => {
+    const fixture = createConversationFixture()
+    const { state, dispatch } = fixture
+    const founding = dispatch(
+      executeAllianceManagementCommand({
+        type: 'PROPOSE',
+        kind: 'FOUND',
+        actorId: 'human',
+        memberIds: ['human', 'finn', 'lia', 'kai'],
+        name: 'The Watch',
+      })
+    )
+    const allianceId =
+      state().social.reality.allianceManagement.requests[founding.requestId!].resultAllianceId!
+    const before = buildLiveSeasonContext(state(), 'finn', '', allianceId)!
+    const delayed = makeReceipt(fixture, {
+      requestId: 'late-group-rename',
+      allianceId,
+      audienceIds: before.alliance!.memberIds,
+      contextKey: getLiveSeasonContextKey(before),
+      intent: { kind: 'alliance', actionId: 'rename', allianceId, name: 'The Lantern' },
+    })
+
+    const removal = dispatch(
+      executeAllianceManagementCommand({
+        type: 'REMOVE',
+        actorId: 'human',
+        allianceId,
+        targetId: 'lia',
+      })
+    )
+    expect(removal.status).toBe('APPLIED')
+    expect(buildLiveSeasonContext(state(), 'finn', '', allianceId)?.alliance?.memberIds).toEqual([
+      'finn',
+      'human',
+      'kai',
+    ])
+    expect(buildLiveSeasonContext(state(), 'lia', '', allianceId)).toBeNull()
+    const message = 'Rename our alliance to The Lantern.'
+    expect(applyLiveConversationReceipt(dispatch, state, delayed, message)?.status).toBe('stale')
+    expect(state().social.reality.alliances[allianceId].name).toBe('The Watch')
+
+    const current = buildLiveSeasonContext(state(), 'finn', '', allianceId)!
+    const fresh = {
+      ...delayed,
+      requestId: 'current-group-rename',
+      contextKey: getLiveSeasonContextKey(current),
+      audienceIds: current.alliance!.memberIds,
+    }
+    expect(applyLiveConversationReceipt(dispatch, state, fresh, message)?.status).toBe('completed')
+    expect(state().social.reality.alliances[allianceId].name).toBe('The Lantern')
+    expect(state().social.energyBank.human).toBe(16)
+    expect(state().social.influenceBank.human).toBe(95)
+  })
+
   it.each([
     {
       text: 'should we make it official pact?',

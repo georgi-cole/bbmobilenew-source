@@ -25,6 +25,7 @@ import { createRealityAlliance } from '../../../social/reality/relationshipForms
 import IncomingInteractionsInbox from '../IncomingInteractionsInbox'
 import { selectRequiredIncomingDecision } from '../../../social/incomingDecisions'
 import { conversationTimeline } from '../../../live/season/conversationTimeline'
+import * as liveClient from '../../../live/season/client'
 
 const liveRuntime = vi.hoisted(() => ({ enabled: false }))
 vi.mock('../../../live/season/runtime', () => ({
@@ -34,6 +35,7 @@ vi.mock('../../../live/season/runtime', () => ({
 }))
 afterEach(() => {
   liveRuntime.enabled = false
+  vi.restoreAllMocks()
 })
 
 function makeStore() {
@@ -71,7 +73,7 @@ function getNonUserPlayer(store: ReturnType<typeof makeStore>) {
 }
 
 describe('IncomingInteractionsInbox', () => {
-  it('opens the required LIVE offer, puts the opener in chat, and lifts its Play gate without accepting it', () => {
+  it('offers a scripted reply to a required LIVE offer and can open the chat without accepting it', () => {
     liveRuntime.enabled = true
     const game = createInitialGameState()
     game.phase = 'social_1'
@@ -93,9 +95,9 @@ describe('IncomingInteractionsInbox', () => {
       })
     )
     store.dispatch(openIncomingInbox())
-    renderInbox(store)
+    const { container } = renderInbox(store)
     expect(selectRequiredIncomingDecision(store.getState())?.id).toBe('live-current-offer')
-    expect(screen.queryByRole('button', { name: 'Compare your plans' })).not.toBeInTheDocument()
+    expect(container.querySelector('button[data-response-type="accept"]')).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
     expect(store.getState().social.incomingInboxOpen).toBe(false)
     expect(store.getState().social.panelOpen).toBe(true)
@@ -280,9 +282,10 @@ describe('IncomingInteractionsInbox', () => {
     expect(screen.getByRole('status')).toHaveTextContent("You're in! Night Owls now has 4 members.")
   })
 
-  it.each([false, true])(
-    'keeps a group-limit swap in the correct conversation surface (LIVE=%s)',
-    async (live) => {
+  it.each(['classic', 'live', 'outage'] as const)(
+    'lets you choose a group-limit swap in Incoming (%s)',
+    async (mode) => {
+      const live = mode !== 'classic'
       const initial = createInitialGameState()
       if (live) {
         liveRuntime.enabled = true
@@ -296,6 +299,14 @@ describe('IncomingInteractionsInbox', () => {
       }
       const store = live ? makeInboxStoreForGame(initial) : makeStore()
       const game = store.getState().game
+      if (mode === 'outage') {
+        vi.spyOn(liveClient, 'useLiveSeasonClient').mockReturnValue({
+          ...liveClient.liveSeasonClient.getSnapshot(),
+          seasonId: game.gameId,
+          day: game.week,
+          error: 'server_unavailable',
+        })
+      }
       const human = game.players.find((player) => player.isUser)!
       const activePlayers = game.players.filter(
         (player) => player.status !== 'evicted' && player.status !== 'jury'
@@ -371,10 +382,10 @@ describe('IncomingInteractionsInbox', () => {
       store.dispatch(openIncomingInbox())
       renderInbox(store)
 
-      if (live) {
+      if (mode === 'live') {
         expect(
-          screen.queryByRole('combobox', { name: 'Alliance to leave for Night Owls' })
-        ).not.toBeInTheDocument()
+          screen.getByRole('combobox', { name: 'Alliance to leave for Night Owls' })
+        ).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
         expect(store.getState().social.panelFocus).toMatchObject({
           targetId: request.proposerId,
@@ -386,7 +397,9 @@ describe('IncomingInteractionsInbox', () => {
         expect(
           store.getState().social.reality.alliances[currentAlliances[0].id].memberIds
         ).toContain(human.id)
-        return
+        act(() => store.dispatch(openIncomingInbox()))
+      } else {
+        expect(screen.queryByRole('button', { name: 'Open conversation' })).not.toBeInTheDocument()
       }
 
       const departurePicker = await screen.findByRole('combobox', {

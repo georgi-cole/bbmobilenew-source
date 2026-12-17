@@ -52,6 +52,7 @@ import { scheduleLiveConversationInvestigation } from './tasks'
 import { reconsiderLiveNominationTarget } from './strategy'
 import { isLiveSeasonRuntime } from './runtime'
 import {
+  canManageAllianceInLiveChat,
   getLiveAllianceManagementChoices,
   toLiveAllianceManagementCommand as allianceCommand,
 } from './allianceConversation'
@@ -875,7 +876,8 @@ export function getLiveConversationMoves(
   }
   if (conversationAvailability(state, actor.id)) return moves
   const governance = allianceManagementContext(state)
-  const alliancesOpen = !governance.disabled && !governance.terminal
+  const alliancesOpen =
+    !governance.disabled && !governance.terminal && canManageAllianceInLiveChat(state)
   const visibleAlliances = new Map(actor.sharedAlliances?.map((group) => [group.id, group]))
   const visibleOffers = new Set(actor.incomingOffers?.map((offer) => offer.id))
   moves.pact = alliancesOpen && !alliance

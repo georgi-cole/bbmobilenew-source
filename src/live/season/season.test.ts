@@ -10,6 +10,7 @@ import socialReducer, {
 import { visibleRealityEvents } from '../../social/reality/events'
 import gameReducer, {
   configureLiveSeason,
+  configureClassicLiveChat,
   activateCupidArrowNow,
   activateVoxPopuliNow,
   hydrateGame,
@@ -176,6 +177,38 @@ describe('full-season LIVE launch and reply effects', () => {
       })
     ).toThrow('failed launch')
     expect(getLiveSeasonLaunchIntent()).toBe(false)
+  })
+
+  it('adds chat to a restored Classic run while preserving its gameplay and Social rules', () => {
+    const store = makeStore()
+    launchSeasonWithContestant(store.dispatch, 'classic', contestant, [])
+    const current = store.getState().game
+    store.dispatch(hydrateGame({ ...current, week: 2, phase: 'social_1' }))
+    const before = store.getState().game
+    const socialMode = getEffectiveSocialMode({
+      game: before,
+      settings: { gameUX: { dramaMode: false } },
+      vip: { isActive: false },
+    })
+    store.dispatch(configureClassicLiveChat())
+    const game = store.getState().game
+    expect(game).toEqual({
+      ...before,
+      liveSeason: { version: 1, enabled: true, classicHybrid: true, appliedReplyIds: [] },
+    })
+    expect(
+      getEffectiveSocialMode({
+        game,
+        settings: { gameUX: { dramaMode: false } },
+        vip: { isActive: false },
+      })
+    ).toBe(socialMode)
+
+    store.dispatch(setGameUX({ weekendsEnabled: false }))
+    store.dispatch(setGameUX({ weekendsEnabled: true }))
+    expect(store.getState().game.weekendsEnabledForSeason).toBe(true)
+    store.dispatch(setVoxPopuliSchedule(game.season))
+    expect(store.getState().game.voxPopuli?.scheduledSeason).toBe(game.season)
   })
 
   it('applies bounded NPC reactions once, persists the receipt, and does not execute chat text', () => {

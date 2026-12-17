@@ -1,5 +1,6 @@
 import type { RootState } from '../../store/store'
 import { allianceProposalPrice } from '../../social/allianceManagementActions'
+import { getEffectiveSocialMode } from '../../social/socialMode'
 import {
   allianceRequestDecisionActors,
   isPendingAllianceRequest,
@@ -22,6 +23,15 @@ import type {
 const allowed = new Set<string>(LIVE_CONVERSATION_ALLIANCE_ACTIONS)
 const free = { energy: 0, influence: 0, info: 0 }
 const active = (status: string) => !['evicted', 'jury'].includes(status)
+
+export function canManageAllianceInLiveChat(state: Parameters<typeof getEffectiveSocialMode>[0]) {
+  return !state.game?.liveSeason?.classicHybrid || getEffectiveSocialMode(state) === 'drama'
+}
+
+function isAllianceResponse(actionId: string | undefined) {
+  // Pending decisions remain answerable in the native Incoming inbox even after a mode change.
+  return actionId === 'accept' || actionId === 'decline'
+}
 
 /** A group decision can be discussed with its members; a private offer cannot jump threads. */
 export function isLiveAllianceRequestInThread(request: RealityAllianceRequest, targetId: string) {
@@ -47,6 +57,8 @@ export function toLiveAllianceManagementCommand(
   const human = state.game.players.find((player) => player.isUser)
   if (!human || !allowed.has(intent.actionId ?? ''))
     return 'Choose a supported alliance proposal or decision.'
+  if (!isAllianceResponse(intent.actionId) && !canManageAllianceInLiveChat(state))
+    return 'Reality Mode required'
   const shared = { actorId: human.id, commandId: `live:${command.seasonId}:${command.requestId}` }
   if (intent.untilDay !== undefined)
     return 'Formal alliances last until ended; a timed alliance is not supported.'
@@ -186,6 +198,7 @@ export function getLiveAllianceManagementChoices(state: RootState, targetId: str
     state.game.players.find((p) => p.id === id)?.name ?? 'the member'
   const groupName = (id: string | undefined) => (id && domain.alliances[id]?.name) || 'the group'
   const choices: LiveConversationChoice[] = []
+  const canManage = canManageAllianceInLiveChat(state)
   const closed = /final3|finale|season_end|complete|winner/.test(state.game.phase)
   const balances = state.game.weekendInterlude?.active
     ? state.game.weekendInterlude.wallet
@@ -201,6 +214,7 @@ export function getLiveAllianceManagementChoices(state: RootState, targetId: str
     costs = free,
     reason?: string | null
   ) => {
+    if (!canManage && !isAllianceResponse(intent.actionId)) return
     const resourceShortfall =
       !closed &&
       !reason &&

@@ -19,6 +19,9 @@ const mocked = vi.hoisted(() => ({
   send: vi.fn(),
   applyEffect: vi.fn(),
   driverRunning: false,
+  runtimeEnabled: true,
+  pilotOrigin: null as string | null,
+  checkAccess: vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(),
   storeListeners: new Set<() => void>(),
 }))
 
@@ -42,9 +45,24 @@ vi.mock('../../social/socialAIDriver', () => ({
 }))
 vi.mock('../../i18n', () => ({ useI18n: () => ({ language: 'bg-BG' }) }))
 vi.mock('../../social/socialSlice', () => ({
+  openIncomingInbox: (payload: unknown) => ({ type: 'social/openIncomingInbox', payload }),
   openSocialPanel: (payload: unknown) => ({ type: 'social/openSocialPanel', payload }),
 }))
-vi.mock('./runtime', () => ({ isLiveSeasonRuntime: true }))
+vi.mock('./runtime', () => ({
+  get isLiveSeasonRuntime() {
+    return mocked.runtimeEnabled
+  },
+}))
+vi.mock('./pilotTransport', () => ({
+  get liveSeasonPilotOrigin() {
+    return mocked.pilotOrigin
+  },
+  fetchLiveSeasonPilot: mocked.checkAccess,
+}))
+vi.mock('../../safety/playerSafety', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../safety/playerSafety')>()),
+  canUseAdultServices: () => true,
+}))
 vi.mock('./coordinator', () => ({
   applyLiveConversationReceipt: (...args: unknown[]) => mocked.applyEffect(...args),
 }))
@@ -85,6 +103,9 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   mocked.driverRunning = false
+  mocked.runtimeEnabled = true
+  mocked.pilotOrigin = null
+  mocked.checkAccess.mockReset()
   mocked.storeListeners.clear()
   mocked.receiptHandler = null
   mocked.send.mockResolvedValue(undefined)
@@ -125,6 +146,41 @@ afterEach(() => {
 })
 
 describe('normal-season LIVE controller', () => {
+  it('can attach the desktop chat to an in-progress Classic run without resetting it', () => {
+    mocked.state.game.liveSeason = undefined
+    render(<LiveSeasonController />)
+    expect(mocked.dispatch.mock.calls.map(([action]) => action.type)).toEqual([
+      'game/configureClassicLiveChat',
+    ])
+    expect(mocked.state.game.gameId).toBe('live-run')
+  })
+
+  it('checks private iOS access in the background and enables chat only when approved', async () => {
+    mocked.pilotOrigin = 'https://live.example.test'
+    mocked.state.game.liveSeason = undefined
+    mocked.state.profiles = { isGuest: false, activeProfileId: 'player' } as RootState['profiles']
+    mocked.checkAccess
+      .mockResolvedValueOnce(Response.json({ available: false }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ available: true }))
+
+    const { rerender } = render(<LiveSeasonController />)
+    expect(mocked.checkAccess).toHaveBeenCalledWith(
+      '/live-season/access',
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    )
+    expect(mocked.dispatch).not.toHaveBeenCalled()
+    await act(async () => undefined)
+    expect(mocked.dispatch).not.toHaveBeenCalled()
+
+    await act(async () => {
+      mocked.state.game.week = 3
+      rerender(<LiveSeasonController />)
+    })
+    expect(mocked.dispatch.mock.calls.map(([action]) => action.type)).toEqual([
+      'game/configureClassicLiveChat',
+    ])
+  })
+
   it('starts at most one initiative per game day and waits for that day status', () => {
     const { rerender } = render(<LiveSeasonController />)
     expect(mocked.send).not.toHaveBeenCalled()
@@ -188,10 +244,13 @@ describe('normal-season LIVE controller', () => {
   })
 
   it('does not start provider work in ordinary seasons, off the game screen, or after elimination', () => {
+    mocked.runtimeEnabled = false
     mocked.state.game.liveSeason = undefined
     const { rerender } = render(<LiveSeasonController />)
     expect(mocked.send).not.toHaveBeenCalled()
     expect(mocked.refresh).not.toHaveBeenCalled()
+    expect(mocked.dispatch).not.toHaveBeenCalled()
+    mocked.runtimeEnabled = true
     mocked.state.game.liveSeason = {
       enabled: true,
       version: 1,
@@ -255,6 +314,31 @@ describe('normal-season LIVE controller', () => {
     render(<LiveSeasonController />)
     act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS * 2))
     expect(mocked.send).not.toHaveBeenCalled()
+  })
+
+  it('opens the original scripted inbox choices without settling the offer', () => {
+    mocked.state.game.players.push({ id: 'finn', name: 'Finn', status: 'active', avatar: '' })
+    const offer = createIncomingInteraction({
+      id: 'existing-offer',
+      fromId: 'lia',
+      type: 'deal_offer',
+      text: 'Can we make a deal?',
+      week: 2,
+      phase: 'social_1',
+      mode: 'normal',
+      responsePolicy: 'required',
+    })
+    mocked.state.social.incomingInteractions = [offer]
+    const { rerender } = render(<LiveSeasonController />)
+    fireEvent.click(screen.getByRole('button', { name: 'Избери отговор' }))
+    expect(mocked.dispatch.mock.calls.map(([action]) => action)).toEqual([
+      { type: 'social/openIncomingInbox', payload: offer.id },
+    ])
+    expect(offer.read).toBe(false)
+    expect(offer.resolved).toBe(false)
+    mocked.state.social.incomingInboxOpen = true
+    rerender(<LiveSeasonController />)
+    expect(screen.queryByRole('button', { name: 'Избери отговор' })).toBeNull()
   })
 
   it('waits for ordinary AI work, then rechecks the fresh scope before one initiative', () => {

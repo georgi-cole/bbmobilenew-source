@@ -1,11 +1,17 @@
 import { useEffect, useRef } from 'react'
 import { useStore } from 'react-redux'
 import { useI18n } from '../../i18n'
+import { canUseAdultServices } from '../../safety/playerSafety'
 import { getStatus as getSocialDriverStatus } from '../../social/socialAIDriver'
 import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
+import { getIncomingInteractionResponseOptions } from '../../social/incomingInteractionPresentation'
 import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntimeConfig'
+import { openIncomingInbox } from '../../social/socialSlice'
+import { getInteractionSocialMode } from '../../social/socialMode'
 import { useAppSelector } from '../../store/hooks'
 import type { AppDispatch, RootState } from '../../store/store'
+import { configureClassicLiveChat } from '../../store/gameSlice'
+import { canEnableClassicLiveChat } from './classicHybrid'
 import { liveSeasonClient, liveSeasonFallbackReason, useLiveSeasonClient } from './client'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
 import { applyLiveConversationReceipt } from './coordinator'
@@ -17,6 +23,7 @@ import {
   selectLiveIncomingPopup,
 } from './incoming'
 import { isLiveSeasonRuntime } from './runtime'
+import { fetchLiveSeasonPilot, liveSeasonPilotOrigin } from './pilotTransport'
 import './LiveSeason.css'
 
 /** Adds dialogue to the real season; AI latency never owns the phase transition. */
@@ -29,6 +36,10 @@ export default function LiveSeasonController({ active = true }: { active?: boole
   )
   const seasonId = useAppSelector((state) => state.game.gameId)
   const game = useAppSelector((state) => state.game)
+  const canEnableHybrid = isLiveSeasonRuntime && canEnableClassicLiveChat(game)
+  const profileId = useAppSelector((state) =>
+    state.profiles?.isGuest ? null : state.profiles?.activeProfileId
+  )
   const day = useAppSelector((state) => state.game.week)
   const phase = useAppSelector((state) => state.game.phase)
   const players = useAppSelector((state) => state.game.players)
@@ -37,6 +48,17 @@ export default function LiveSeasonController({ active = true }: { active?: boole
   const inboxOpen = useAppSelector((state) => state.social.incomingInboxOpen)
   const client = useLiveSeasonClient()
   const popup = useAppSelector((state) => selectLiveIncomingPopup(state, client))
+  const popupHasChoices = useAppSelector(
+    (state) =>
+      popup !== undefined &&
+      getIncomingInteractionResponseOptions(
+        popup.type,
+        popup,
+        undefined,
+        getInteractionSocialMode(popup, state) === 'drama',
+        state.game
+      ).length > 0
+  )
   const attemptedInitiatives = useRef(new Set<string>())
   const human = players.find((player) => player.isUser)
   const canParticipate = Boolean(
@@ -45,6 +67,37 @@ export default function LiveSeasonController({ active = true }: { active?: boole
     !complete &&
     !players.some((player) => player.isWinner === true)
   )
+
+  useEffect(() => {
+    if (!active || !canParticipate || !canEnableHybrid) return
+    if (!liveSeasonPilotOrigin) {
+      appStore.dispatch(configureClassicLiveChat())
+      return
+    }
+    if (!profileId || !canUseAdultServices()) return
+
+    const request = new AbortController()
+    const timeout = window.setTimeout(() => request.abort(), 10_000)
+    void fetchLiveSeasonPilot('/live-season/access', { signal: request.signal, cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok || (await response.json()).available !== true || request.signal.aborted)
+          return
+        const state = appStore.getState()
+        if (
+          state.game.gameId === seasonId &&
+          !state.profiles.isGuest &&
+          state.profiles.activeProfileId === profileId &&
+          canUseAdultServices()
+        )
+          appStore.dispatch(configureClassicLiveChat())
+      })
+      .catch(() => undefined)
+      .finally(() => window.clearTimeout(timeout))
+    return () => {
+      window.clearTimeout(timeout)
+      request.abort()
+    }
+  }, [active, appStore, canEnableHybrid, canParticipate, day, profileId, seasonId])
 
   useEffect(() => {
     liveSeasonClient.setScope(enabled ? seasonId : null, day)
@@ -184,6 +237,11 @@ export default function LiveSeasonController({ active = true }: { active?: boole
           <button type="button" onClick={() => respond('open')}>
             {bg ? 'Отвори разговора' : 'Open conversation'}
           </button>
+          {popupHasChoices && (
+            <button type="button" onClick={() => appStore.dispatch(openIncomingInbox(popup.id))}>
+              {bg ? 'Избери отговор' : 'Reply with choices'}
+            </button>
+          )}
           <button type="button" onClick={() => respond('ignore')}>
             {bg ? 'Игнорирай' : 'Ignore'}
           </button>

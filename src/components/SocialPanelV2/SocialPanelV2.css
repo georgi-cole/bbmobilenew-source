@@ -3042,7 +3042,7 @@
   }
 }
 
-/* The LIVE conversation and its settings share one full-height scroll area. */
+/* Conversations and scripted actions share one full-height scroll area. */
 .sp2-backdrop.sp2-backdrop--live-season {
   padding-top: 0;
   justify-content: flex-start;

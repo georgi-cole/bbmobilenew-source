@@ -203,7 +203,7 @@ function allianceContextForStore(
 
 describe('SocialPanelV2 – visibility', () => {
   it.each(['daily_limit', 'season_limit', 'season_budget_limit', 'provider_quota_exhausted'])(
-    'switches from free-text chat to the original action cards after %s',
+    'keeps the original action cards available before and after %s',
     (reason) => {
       liveRuntime.enabled = true
       const store = makeStore({ phase: 'social_1', liveSeason: true })
@@ -241,14 +241,22 @@ describe('SocialPanelV2 – visibility', () => {
         busy: false,
         loading: false,
       }
-      store.dispatch(openSocialPanel({ actionId: 'live_chat', targetId: actor.id }))
+      store.dispatch(openSocialPanel())
       initManeuvers(store)
       const view = renderPanel(store)
+      fireEvent.click(
+        within(screen.getByRole('region', { name: 'Player roster' })).getByRole('button', {
+          name: new RegExp(actor.name, 'i'),
+        })
+      )
       expect(screen.getByRole('textbox', { name: 'Your message' })).toBeInTheDocument()
       expect(
         screen.queryByRole('button', { name: 'Advanced game actions' })
       ).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Execute' })).not.toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'Alliances' })).toBeVisible()
+      const originalAction = view.container.querySelector('[data-action-id="idle"]')!
+      fireEvent.click(originalAction)
+      expect(screen.getByRole('button', { name: 'Execute' })).toBeEnabled()
 
       if (reason === 'provider_quota_exhausted') {
         liveRuntime.client = { ...liveRuntime.client, error: reason }
@@ -261,15 +269,19 @@ describe('SocialPanelV2 – visibility', () => {
       act(() => store.dispatch(setEnergyBankEntry({ playerId: human.id, value: 10 })))
       expect(screen.queryByRole('textbox', { name: 'Your message' })).not.toBeInTheDocument()
       expect(screen.getByLabelText('Recent Activity log')).toBeInTheDocument()
-      const originalAction = view.container.querySelector('[data-action-id="idle"]')!
-      fireEvent.click(originalAction)
+      expect(originalAction).toHaveAttribute('aria-pressed', 'true')
+
+      liveRuntime.client = { ...liveRuntime.client, session, error: null }
+      act(() => store.dispatch(setEnergyBankEntry({ playerId: human.id, value: 11 })))
+      expect(screen.getByRole('textbox', { name: 'Your message' })).toBeInTheDocument()
+      expect(originalAction).toHaveAttribute('aria-pressed', 'true')
       fireEvent.click(screen.getByRole('button', { name: 'Execute' }))
       expect(store.getState().social.sessionLogs.length).toBeGreaterThan(0)
       expect(store.getState().game.liveSeason?.conversationEntries ?? []).toHaveLength(0)
     }
   )
 
-  it('records an advanced LIVE target pitch through the same conversation command exactly once', () => {
+  it('shows chat beside a preselected target pitch and records one scripted action', () => {
     liveRuntime.enabled = true
     const candidates = makeStore()
       .getState()
@@ -299,17 +311,21 @@ describe('SocialPanelV2 – visibility', () => {
       renderPanel(store)
       act(() => vi.advanceTimersToNextFrame())
       act(() => vi.advanceTimersToNextFrame())
+      expect(screen.getByRole('textbox', { name: 'Your message' })).toBeInTheDocument()
       const execute = screen.getByRole('button', { name: 'Execute' })
       expect(execute).toBeEnabled()
       fireEvent.click(execute)
       fireEvent.click(execute)
-      const receipts = store.getState().game.liveSeason?.conversationEntries ?? []
+      const receipts = (store.getState().social.actionHistory ?? []).filter(
+        (entry) => entry.actionId === 'pitch_target'
+      )
       expect(receipts).toHaveLength(1)
       expect(receipts[0]).toMatchObject({
         targetId: loh.id,
-        source: 'guided',
-        intent: { kind: 'social', actionId: 'pitch_target', subjectId: subject.id },
+        subjectId: subject.id,
+        source: 'manual',
       })
+      expect(store.getState().game.liveSeason?.conversationEntries ?? []).toHaveLength(0)
       expect(screen.getByLabelText('Recent Activity log')).toBeInTheDocument()
     } finally {
       vi.useRealTimers()

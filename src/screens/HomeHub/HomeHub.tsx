@@ -18,12 +18,10 @@ import {
   setCupidArrowSchedule,
   setVoxPopuliSchedule,
   setSeasonExpansion,
-  configureLiveSeason,
 } from '../../store/gameSlice'
 import { loadSeasonArchives } from '../../store/archivePersistence'
-import { withLiveSeasonLaunch, withSeasonLaunchIntent } from '../../modes/seasonLaunchIntent'
+import { withSeasonLaunchIntent } from '../../modes/seasonLaunchIntent'
 import { isLiveSeasonRuntime } from '../../live/season/runtime'
-import { fetchLiveSeasonPilot, liveSeasonPilotOrigin } from '../../live/season/pilotTransport'
 import { hydrateFinale } from '../../store/finaleSlice'
 import { hydrateSocial } from '../../social/socialSlice'
 import { hydratePublicOpinion } from '../../publicOpinion/publicOpinionSlice'
@@ -445,7 +443,6 @@ export default function HomeHub() {
   const [welcomeDialog, setWelcomeDialog] = useState<'offer' | 'confirm' | 'failed'>()
   const [welcomeRuleset, setWelcomeRuleset] = useState<SeasonRuleset>('classic')
   const welcomeChecking = useRef(false)
-  const [liveLaunchError, setLiveLaunchError] = useState<'access' | 'unavailable'>()
   const requestedMenu = new URLSearchParams(location.search).get('menu')
   const [playSelectionOpen, setPlaySelectionOpen] = useState(requestedMenu === 'play')
   const [housematesBioOpen, setHousematesBioOpen] = useState(false)
@@ -638,8 +635,7 @@ export default function HomeHub() {
     navigate(gameRoute)
   }
 
-  async function startSeasonRun(ruleset: SeasonRuleset, standard = false, live = false) {
-    if (live && !isLiveSeasonRuntime) return
+  async function startSeasonRun(ruleset: SeasonRuleset, standard = false) {
     SoundManager.unlockFromGesture()
 
     if (localLiveGuestActive) {
@@ -662,32 +658,6 @@ export default function HomeHub() {
     }
 
     if (welcomeChecking.current) return
-    if (live && liveSeasonPilotOrigin) {
-      welcomeChecking.current = true
-      try {
-        if (!(await getCurrentPlayerAccount())) {
-          navigate('/profile/account', { state: { entryFrom: '/?menu=play' } })
-          return
-        }
-        if (isGuest || !activeProfileId) {
-          openPlayProfileEntry()
-          return
-        }
-        const access = await fetchLiveSeasonPilot('/live-season/access', {
-          cache: 'no-store',
-          signal: AbortSignal.timeout(10_000),
-        })
-        if (!access.ok || (await access.json()).available !== true) {
-          setLiveLaunchError(access.status === 401 ? 'access' : 'unavailable')
-          return
-        }
-      } catch {
-        setLiveLaunchError('unavailable')
-        return
-      } finally {
-        welcomeChecking.current = false
-      }
-    }
     const archives =
       !isGuest && activeProfileId
         ? (loadSeasonArchives(archiveKeyForProfile(activeProfileId)) ?? [])
@@ -730,34 +700,30 @@ export default function HomeHub() {
     // single autosave-suspended operation so an expansion never briefly saves a
     // second Classic slot before expansionMode is applied. The transient launch
     // intent also lets reset-time schedulers distinguish Classic from Vox/Cupid.
-    withRunAutosaveSuspended(() => {
-      const launch = () =>
-        withSeasonLaunchIntent(
-          ruleset,
-          () => {
-            if (!isGuest && !activeProfileId) dispatch(enterGuestMode())
-            if (!isGuest && activeProfileId) {
-              dispatch(resetGame(archives))
-            } else {
-              dispatch(resetGame(undefined))
-            }
+    withRunAutosaveSuspended(() =>
+      withSeasonLaunchIntent(
+        ruleset,
+        () => {
+          if (!isGuest && !activeProfileId) dispatch(enterGuestMode())
+          if (!isGuest && activeProfileId) {
+            dispatch(resetGame(archives))
+          } else {
+            dispatch(resetGame(undefined))
+          }
 
-            const expansion = rulesetExpansion(ruleset)
-            dispatch(setSeasonExpansion(expansion))
-            if (expansion === 'cupidArrow') {
-              dispatch(setVoxPopuliSchedule(null))
-              dispatch(activateCupidArrowNow())
-            } else if (expansion === 'voxPopuli') {
-              dispatch(setCupidArrowSchedule(null))
-              dispatch(activateVoxPopuliNow())
-            }
-            if (live) dispatch(configureLiveSeason())
-          },
-          welcomeSeasonId
-        )
-      if (live) withLiveSeasonLaunch(launch)
-      else launch()
-    })
+          const expansion = rulesetExpansion(ruleset)
+          dispatch(setSeasonExpansion(expansion))
+          if (expansion === 'cupidArrow') {
+            dispatch(setVoxPopuliSchedule(null))
+            dispatch(activateCupidArrowNow())
+          } else if (expansion === 'voxPopuli') {
+            dispatch(setCupidArrowSchedule(null))
+            dispatch(activateVoxPopuliNow())
+          }
+        },
+        welcomeSeasonId
+      )
+    )
     if (welcomeAccountId && welcomeSeasonId) {
       persistCurrentRunSnapshot()
       if (await flushSavePersistence()) recordClassicWelcomeSeasonStarted(welcomeAccountId)
@@ -902,7 +868,7 @@ export default function HomeHub() {
   if (localLiveGuestActive) {
     playSelectionButtons.push({
       key: 'continue-live-local',
-      label: 'Continue LIVE',
+      label: 'Continue Last',
       icon: <HomeHubButtonIcon name="play" />,
       variant: 'primary_large',
       onClick: () => {
@@ -914,7 +880,7 @@ export default function HomeHub() {
   } else if (lastSnapshot) {
     playSelectionButtons.push({
       key: 'continue-last',
-      label: lastSnapshot.game.liveSeason?.enabled ? 'Continue LIVE' : 'Continue Last',
+      label: 'Continue Last',
       icon: <HomeHubButtonIcon name="play" />,
       variant: 'primary_large',
       onClick: continueLastRun,
@@ -927,24 +893,13 @@ export default function HomeHub() {
     if (!lastSnapshot || activeRunId !== lastRunId) {
       playSelectionButtons.push({
         key: 'active-season',
-        label: activeSeasonSnapshot?.game.liveSeason?.enabled
-          ? 'LIVE'
-          : rulesetLabel(activeSeason.ruleset),
+        label: rulesetLabel(activeSeason.ruleset),
         icon: <HomeHubButtonIcon name="campaign" />,
         variant: 'secondary_wide',
         onClick: resumeActiveSeason,
       })
     }
   } else if (!localLiveGuestActive) {
-    if (isLiveSeasonRuntime) {
-      playSelectionButtons.push({
-        key: 'live',
-        label: 'LIVE',
-        icon: <HomeHubButtonIcon name="campaign" />,
-        variant: 'secondary_wide',
-        onClick: () => startSeasonRun('classic', true, true),
-      })
-    }
     playSelectionButtons.push(
       {
         key: 'classic',
@@ -1074,20 +1029,6 @@ export default function HomeHub() {
         ))}
 
       {preloading && <AssetPreloaderOverlay destination={gameRoute} />}
-
-      <ConfirmExitModal
-        open={liveLaunchError !== undefined}
-        title="LIVE"
-        description={
-          liveLaunchError === 'access'
-            ? 'Sign in with the player account approved for this LIVE playtest.'
-            : 'LIVE is temporarily unavailable. Try again shortly.'
-        }
-        confirmLabel="OK"
-        showCancel={false}
-        onConfirm={() => setLiveLaunchError(undefined)}
-        onCancel={() => setLiveLaunchError(undefined)}
-      />
 
       <ConfirmExitModal
         open={splashDone && weatherPermissionOpen}

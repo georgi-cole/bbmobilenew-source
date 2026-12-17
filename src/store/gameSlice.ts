@@ -38,6 +38,7 @@ import {
   getWelcomeSeasonId,
 } from '../modes/seasonLaunchIntent'
 import { canApplyLiveSeasonReply, type LiveSeasonReplyScope } from '../live/season/receiptScope'
+import { canEnableClassicLiveChat } from '../live/season/classicHybrid'
 import {
   markLiveConversationCommandPending,
   recordLiveConversationEntry,
@@ -8134,7 +8135,10 @@ const gameSlice = createSlice({
     },
 
     setCupidArrowSchedule(state, action: PayloadAction<number | null>) {
-      if (state.mode === 'survival' || (state.liveSeason?.enabled && action.payload !== null))
+      if (
+        state.mode === 'survival' ||
+        (state.liveSeason?.enabled && !state.liveSeason.classicHybrid && action.payload !== null)
+      )
         return
       const scheduledSeason = action.payload
       state.cupidArrow ??= {
@@ -8156,7 +8160,11 @@ const gameSlice = createSlice({
     },
 
     activateCupidArrowNow(state) {
-      if (state.mode === 'survival' || state.liveSeason?.enabled) return
+      if (
+        state.mode === 'survival' ||
+        (state.liveSeason?.enabled && !state.liveSeason.classicHybrid)
+      )
+        return
       state.cupidArrow ??= {
         scheduledSeason: state.season,
         status: 'scheduled',
@@ -8185,7 +8193,10 @@ const gameSlice = createSlice({
     },
 
     setVoxPopuliSchedule(state, action: PayloadAction<number | null>) {
-      if (state.mode === 'survival' || (state.liveSeason?.enabled && action.payload !== null))
+      if (
+        state.mode === 'survival' ||
+        (state.liveSeason?.enabled && !state.liveSeason.classicHybrid && action.payload !== null)
+      )
         return
       const scheduledSeason = action.payload
       state.voxPopuli ??= createInitialVoxPopuliState(scheduledSeason)
@@ -8198,7 +8209,11 @@ const gameSlice = createSlice({
     },
 
     activateVoxPopuliNow(state) {
-      if (state.mode === 'survival' || state.liveSeason?.enabled) return
+      if (
+        state.mode === 'survival' ||
+        (state.liveSeason?.enabled && !state.liveSeason.classicHybrid)
+      )
+        return
       if (isCupidArrowTwistLocked(state)) return
       state.voxPopuli ??= createInitialVoxPopuliState(state.season)
       state.voxPopuli.scheduledSeason = state.season
@@ -8207,7 +8222,8 @@ const gameSlice = createSlice({
     },
 
     setSeasonExpansion(state, action: PayloadAction<'cupidArrow' | 'voxPopuli' | null>) {
-      if (state.liveSeason?.enabled && action.payload !== null) return
+      if (state.liveSeason?.enabled && !state.liveSeason.classicHybrid && action.payload !== null)
+        return
       if (state.mode === 'survival') {
         state.expansionMode = null
         return
@@ -8237,6 +8253,16 @@ const gameSlice = createSlice({
       state.weekendsEnabledAtSeasonStart = false
       state.weekendInterlude = null
       state.dramaSocialMode = true
+    },
+
+    configureClassicLiveChat(state) {
+      if (!canEnableClassicLiveChat(state)) return
+      state.liveSeason = {
+        version: 1,
+        enabled: true,
+        classicHybrid: true,
+        appliedReplyIds: [],
+      }
     },
 
     markLiveSeasonReplyApplied(state, action: PayloadAction<LiveSeasonReplyScope>) {
@@ -10488,7 +10514,7 @@ const gameSlice = createSlice({
     },
 
     setWeekendsEnabledForSeason(state, action: PayloadAction<boolean>) {
-      if (state.liveSeason?.enabled && action.payload) return
+      if (state.liveSeason && !state.liveSeason.classicHybrid && action.payload) return
       if (
         (state.firstRealWeekendStarted || state.week >= 6) &&
         state.weekendsEnabledForSeason !== action.payload &&
@@ -13973,6 +13999,7 @@ export const {
   activateVoxPopuliNow,
   setSeasonExpansion,
   configureLiveSeason,
+  configureClassicLiveChat,
   markLiveSeasonReplyApplied,
   queueForcedShock,
   clearForcedShock,

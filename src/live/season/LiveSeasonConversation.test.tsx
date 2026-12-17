@@ -328,6 +328,20 @@ describe('LIVE conversation within the normal Social panel', () => {
     ).toHaveLength(2)
   })
 
+  it('opens the conversation for the alliance selected in Social and keeps its draft', () => {
+    mocked.language = 'en-US'
+    addSharedAlliance()
+    const { rerender } = render(<LiveSeasonConversation preferredAllianceId="watch" />)
+    expect(screen.getByRole('heading', { name: 'The Watch' })).toBeVisible()
+    const message = screen.getByRole('textbox', { name: 'Your message' })
+    fireEvent.change(message, { target: { value: 'Our next move' } })
+    rerender(<LiveSeasonConversation target={lia} />)
+    expect(screen.getByRole('heading', { name: 'Talk to Lia' })).toBeVisible()
+    expect(screen.getByRole('textbox', { name: 'Your message' })).toHaveValue('')
+    rerender(<LiveSeasonConversation preferredAllianceId="watch" />)
+    expect(screen.getByRole('textbox', { name: 'Your message' })).toHaveValue('Our next move')
+  })
+
   it('keeps alliance and private histories separate and makes one rotating group reply request', async () => {
     mocked.language = 'en-US'
     addSharedAlliance()

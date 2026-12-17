@@ -671,15 +671,16 @@ describe('HomeHub', () => {
     expect(screen.queryByRole('heading', { name: 'Choose your contestant' })).toBeNull()
   })
 
-  it('starts LIVE through the normal Classic season factory only in the local LIVE runtime', async () => {
+  it('keeps one Classic entry when live conversations are available', async () => {
     mockLiveRuntime.enabled = true
     renderHomeHub()
     fireEvent.click(screen.getByTestId('kolequant-splash'))
     await waitForMenuReady()
     fireEvent.click(screen.getByRole('button', { name: 'Play' }))
-    fireEvent.click(screen.getByRole('button', { name: 'LIVE' }))
+    expect(screen.queryByRole('button', { name: 'LIVE' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Classic' }))
     expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'game/resetGame' }))
-    expect(mockDispatch).toHaveBeenCalledWith(
+    expect(mockDispatch).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'game/configureLiveSeason' })
     )
   })
@@ -699,7 +700,7 @@ describe('HomeHub', () => {
     await waitForMenuReady()
     fireEvent.click(screen.getByRole('button', { name: 'Play' }))
     expect(screen.queryByRole('button', { name: 'LIVE' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Continue LIVE' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue Last' }))
     expect(mockNavigate).toHaveBeenCalledWith('/game')
     expect(mockDispatch).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'game/resetGame' })

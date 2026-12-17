@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type Ref } from 'react'
 import { useStore } from 'react-redux'
 import { useI18n } from '../../i18n'
 import { useAppSelector } from '../../store/hooks'
@@ -40,8 +40,12 @@ function canConverse(state: RootState, targetId?: string, allianceId?: string): 
 
 export default function LiveSeasonConversation({
   target: privateTarget,
+  preferredAllianceId,
+  ref,
 }: {
   target?: Player | null
+  preferredAllianceId?: string | null
+  ref?: Ref<HTMLElement>
 }) {
   const appStore = useStore<RootState>()
   const game = useAppSelector((state) => state.game)
@@ -74,8 +78,9 @@ export default function LiveSeasonConversation({
       )
   )
   const privateKey = `${game.gameId}:${privateTarget?.id ?? ''}`
+  const threadSelectionKey = `${privateKey}:${preferredAllianceId ?? ''}`
   const selectedAlliance = activeGroups.find(
-    (alliance) => alliance.id === threadSelections[privateKey]
+    (alliance) => alliance.id === (threadSelections[threadSelectionKey] ?? preferredAllianceId)
   )
   const selectedGroupScope = selectedAlliance
     ? getLiveAllianceScope(
@@ -262,9 +267,10 @@ export default function LiveSeasonConversation({
         context.alliance &&
         !getLiveAllianceScope(appStore.getState(), context.alliance.id, target.id)
       ) {
-        const lastEntry = appStore.getState().game.liveSeason?.conversationEntries?.at(-1)
-        if (lastEntry?.allianceId === context.alliance.id && lastEntry.userText === draft.trim())
-          setThreadNotice({ key: privateKey, text: lastEntry.reply })
+        const receipt = appStore
+          .getState()
+          .game.liveSeason?.conversationEntries?.find((entry) => entry.requestId === requestId)
+        if (receipt) setThreadNotice({ key: privateKey, text: receipt.reply })
       }
       setDrafts((previous) => (previous[key] === draft ? { ...previous, [key]: '' } : previous))
     } catch {
@@ -304,9 +310,19 @@ export default function LiveSeasonConversation({
   }
 
   if (!isLiveSeasonRuntime || game.liveSeason?.enabled !== true) return null
+  if (!targetActive && !selectedAlliance)
+    return threadNotice?.key === privateKey ? (
+      <p className="live-season-chat__notice" role="status">
+        <strong>{hostName}</strong> {threadNotice.text}
+      </p>
+    ) : null
 
   return (
-    <section className="live-season-chat" aria-label={bg ? 'LIVE разговор' : 'LIVE conversation'}>
+    <section
+      ref={ref}
+      className="live-season-chat"
+      aria-label={bg ? 'LIVE разговор' : 'LIVE conversation'}
+    >
       {fallbackReason && (
         <div className="live-season-chat__fallback" role="status">
           <strong>{hostName}</strong>
@@ -331,18 +347,17 @@ export default function LiveSeasonConversation({
               onChange={(event) => {
                 const allianceId = event.target.value
                 setThreadNotice(null)
-                setThreadSelections((previous) => ({ ...previous, [privateKey]: allianceId }))
+                setThreadSelections((previous) => ({
+                  ...previous,
+                  [threadSelectionKey]: allianceId,
+                }))
               }}
             >
-              <option value="">
-                {privateTarget
-                  ? bg
-                    ? `Лично · ${privateTarget.name}`
-                    : `Private · ${privateTarget.name}`
-                  : bg
-                    ? 'Личен разговор'
-                    : 'Private conversation'}
-              </option>
+              {privateTarget && (
+                <option value="">
+                  {bg ? `Лично · ${privateTarget.name}` : `Private · ${privateTarget.name}`}
+                </option>
+              )}
               {activeGroups.map((alliance) => (
                 <option key={alliance.id} value={alliance.id}>
                   {bg ? 'Съюз' : 'Alliance'} · {alliance.name || (bg ? 'Без име' : 'Unnamed')}

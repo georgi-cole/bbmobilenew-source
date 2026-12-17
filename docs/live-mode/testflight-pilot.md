@@ -1,10 +1,10 @@
 # Private LIVE playtest on iPhone
 
-The internal iOS build uses the regular player account for LIVE access. Start a LIVE
-season from Play after signing in and selecting a profile to save the season. The
-server verifies the account against the tester list and uses its Gemini credential
-automatically across seasons. AI connection setup
-is available in the desktop preview's Settings when running it without a managed key.
+Start or resume Classic from Play. In the internal iOS build, sign in with an
+approved player account and select your profile to use live conversations alongside
+the scripted Social actions. The server verifies the account and supplies its Gemini
+credential across seasons. The desktop preview's Settings offer local AI setup when
+the server runs without a managed key.
 
 ## Service
 

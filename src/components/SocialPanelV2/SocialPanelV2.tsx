@@ -98,17 +98,7 @@ import RealitySocialTutorialTour, {
 import ContextualGuidePrompt from '../../onboarding/ContextualGuidePrompt'
 import LiveSeasonConversation from '../../live/season/LiveSeasonConversation'
 import { isLiveSeasonRuntime } from '../../live/season/runtime'
-import {
-  liveSeasonClient,
-  liveSeasonFallbackReason,
-  useLiveSeasonClient,
-} from '../../live/season/client'
 import { isLiveSeasonChatPhase } from '../../live/season/protocol'
-import {
-  executeLiveConversationCommand,
-  LIVE_CONVERSATION_SOCIAL_ACTIONS,
-} from '../../live/season/commands'
-import type { LiveConversationIntent } from '../../live/season/conversationTypes'
 import {
   hasSeenContextualGuide,
   markContextualGuideSeen,
@@ -123,7 +113,6 @@ import {
 import './SocialPanelV2.css'
 
 const EXECUTE_REENTRY_GUARD_MS = 250
-const LIVE_SOCIAL_ACTION_IDS = new Set<string>(LIVE_CONVERSATION_SOCIAL_ACTIONS)
 const EMPTY_PUBLIC_DIRECTIONS: PublicDirection[] = []
 const MOVE_FILTERS = [
   { id: 'all', label: 'All moves' },
@@ -264,11 +253,7 @@ export default function SocialPanelV2() {
   // Opening the panel reselects the latest slices before rendering its content.
   const game = useAppSelector((state) => state.game, comparePanelState)
   const liveSeasonEnabled = isLiveSeasonRuntime && game.liveSeason?.enabled === true
-  const liveClient = useLiveSeasonClient()
   const livePhase = liveSeasonEnabled && isLiveSeasonChatPhase(game.phase)
-  const liveConversationMode =
-    livePhase && !liveSeasonFallbackReason(liveClient, game.gameId, game.week)
-  const liveActionPending = liveConversationMode && Boolean(liveClient.busy || liveClient.pending)
   const settings = useAppSelector((state) => state.settings, comparePanelState)
   const vip = useAppSelector((state) => state.vip, comparePanelState)
   const socialState = useAppSelector((state) => state.social, comparePanelState)
@@ -462,7 +447,6 @@ export default function SocialPanelV2() {
     })
     return () => window.cancelAnimationFrame(frame)
   }, [panelFocus, socialPanelOpen])
-  const requestedSocialAction = Boolean(panelFocus?.actionId && panelFocus.actionId !== 'live_chat')
   const selectedAllianceRecord = selectedAllianceId
     ? socialState.reality.alliances[selectedAllianceId]
     : undefined
@@ -552,25 +536,6 @@ export default function SocialPanelV2() {
   )
   const [socialTutorialTourOpen, setSocialTutorialTourOpen] = useState(false)
 
-  useEffect(() => {
-    if (
-      !liveConversationMode ||
-      !socialPanelOpen ||
-      requestedSocialAction ||
-      socialTutorialTourOpen
-    )
-      return
-    const frame = window.requestAnimationFrame(() => {
-      // A prepared card should not hide the roster when AI chat becomes available again.
-      setSelectedActionId(null)
-      setSelectedAllianceId(null)
-      setSelectedSubjectId(null)
-      setMultiSelectActive(false)
-      setSwaySubjectIds([])
-      setMoveFilter('all')
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [liveConversationMode, socialPanelOpen, requestedSocialAction, socialTutorialTourOpen])
   const [, refreshContextualGuides] = useState(0)
 
   useEffect(() => {
@@ -762,14 +727,6 @@ export default function SocialPanelV2() {
         ),
         executeLabel: 'Propose group',
         allowWithoutTarget: true,
-        ...(liveConversationMode
-          ? {
-              namePrompt: {
-                label: 'Alliance name',
-                hint: 'Choose a name for the group proposal. Everyone still needs to agree.',
-              },
-            }
-          : {}),
         buildCommand: (targetIds) => {
           const memberIds = [...new Set([humanId, ...targetIds])]
           return {
@@ -778,7 +735,6 @@ export default function SocialPanelV2() {
             actorId: humanId,
             memberIds,
             leaderId: humanId,
-            ...(liveConversationMode ? { name: allianceNameDraft.trim() } : {}),
           }
         },
       })
@@ -1079,7 +1035,6 @@ export default function SocialPanelV2() {
     dramaMode,
     game.players,
     humanPlayer,
-    liveConversationMode,
     moveFilter,
     primaryTargetId,
     socialState.reality,
@@ -1409,12 +1364,10 @@ export default function SocialPanelV2() {
     vip,
   ])
 
-  const canExecute =
-    !liveActionPending &&
-    (selectedReunionGuestId
-      ? REUNION_ACTION_IDS.includes(selectedActionId as (typeof REUNION_ACTION_IDS)[number]) &&
-        energy >= (getReunionActionCosts(selectedActionId)?.energy ?? Infinity)
-      : hasExecutableSelection && (executionEligibility.eligible || !executionEligibility.reason))
+  const canExecute = selectedReunionGuestId
+    ? REUNION_ACTION_IDS.includes(selectedActionId as (typeof REUNION_ACTION_IDS)[number]) &&
+      energy >= (getReunionActionCosts(selectedActionId)?.energy ?? Infinity)
+    : hasExecutableSelection && (executionEligibility.eligible || !executionEligibility.reason)
 
   const hiddenContextualActionIds = useMemo(() => {
     const hidden = new Set<string>()
@@ -1686,47 +1639,6 @@ export default function SocialPanelV2() {
     (keepSuggestedName: boolean) => {
       if (!pendingAllianceNaming || !humanPlayer) return
       clearCurrentOutcome()
-      if (liveConversationMode) {
-        const client = liveSeasonClient.getSnapshot()
-        if (client.busy || client.pending) {
-          setFeedbackMsg('Finish the pending LIVE reply before choosing another action.')
-          return
-        }
-        const current = appStore.getState()
-        const representative = pendingAllianceNaming.memberIds.find((memberId) =>
-          current.game.players.some(
-            (player) =>
-              player.id === memberId &&
-              !player.isUser &&
-              !['evicted', 'jury'].includes(player.status)
-          )
-        )
-        if (representative) {
-          const entry = dispatch(
-            executeLiveConversationCommand({
-              requestId: crypto.randomUUID(),
-              seasonId: current.game.gameId,
-              day: current.game.week,
-              phase: current.game.phase,
-              targetId: representative,
-              source: 'guided',
-              userText: keepSuggestedName ? 'Keep the alliance name' : 'Name the alliance',
-              intent: {
-                kind: 'alliance',
-                actionId: keepSuggestedName ? 'keep_name' : 'rename',
-                allianceId: pendingAllianceNaming.id,
-                ...(keepSuggestedName ? {} : { name: initialAllianceNameDraft.trim() }),
-              },
-            })
-          )
-          setFeedbackMsg(entry.reply)
-          if (['declined', 'unavailable', 'stale'].includes(entry.status)) return
-          setSelectedAllianceId(pendingAllianceNaming.id)
-          setMoveFilter('alliances')
-          setInitialAllianceNameDraftState({ allianceId: null, value: '' })
-          return
-        }
-      }
       const result = keepSuggestedName
         ? dispatch(
             executeAllianceManagementCommand({
@@ -1749,28 +1661,10 @@ export default function SocialPanelV2() {
       setMoveFilter('alliances')
       setInitialAllianceNameDraftState({ allianceId: null, value: '' })
     },
-    [
-      dispatch,
-      appStore,
-      humanPlayer,
-      initialAllianceNameDraft,
-      pendingAllianceNaming,
-      clearCurrentOutcome,
-      liveConversationMode,
-    ]
+    [dispatch, humanPlayer, initialAllianceNameDraft, pendingAllianceNaming, clearCurrentOutcome]
   )
 
   const handleExecute = useCallback(() => {
-    const pendingLiveRequest = liveSeasonClient.getSnapshot()
-    const { gameId, week } = appStore.getState().game
-    if (
-      livePhase &&
-      (pendingLiveRequest.busy || pendingLiveRequest.pending) &&
-      !liveSeasonFallbackReason(pendingLiveRequest, gameId, week)
-    ) {
-      setFeedbackMsg('Finish the pending LIVE reply before choosing another action.')
-      return
-    }
     if (
       selectedReunionGuestId &&
       REUNION_ACTION_IDS.includes(selectedActionId as (typeof REUNION_ACTION_IDS)[number])
@@ -1831,37 +1725,6 @@ export default function SocialPanelV2() {
       setExecuting(false)
     }
 
-    const executeLiveAction = (targetIds: string[], intent: LiveConversationIntent) => {
-      const current = appStore.getState().game
-      const replies = targetIds.map((targetId) =>
-        dispatch(
-          executeLiveConversationCommand({
-            requestId: crypto.randomUUID(),
-            seasonId: current.gameId,
-            targetId,
-            day: current.week,
-            phase: current.phase,
-            source: 'guided',
-            userText: getSocialActionPresentation(selectedAction).title,
-            intent,
-          })
-        )
-      )
-      setFeedbackMsg(replies.map((entry) => entry.reply).join('\n'))
-      setSelectedActionId(null)
-      setSuccessPulse(replies.some((entry) => entry.status === 'completed'))
-      if (successPulseTimerRef.current !== null) clearTimeout(successPulseTimerRef.current)
-      successPulseTimerRef.current = setTimeout(() => {
-        setSuccessPulse(false)
-        successPulseTimerRef.current = null
-      }, 850)
-      if (executeGuardTimerRef.current !== null) clearTimeout(executeGuardTimerRef.current)
-      executeGuardTimerRef.current = setTimeout(() => {
-        releaseGuard()
-        executeGuardTimerRef.current = null
-      }, EXECUTE_REENTRY_GUARD_MS)
-    }
-
     try {
       if (isAllianceSway && selectedAllianceId) {
         const outcome = dispatch(swayAllianceVote(selectedAllianceId, swaySubjectIds))
@@ -1890,108 +1753,6 @@ export default function SocialPanelV2() {
       }
       if (selectedAllianceAction) {
         const command = selectedAllianceAction.buildCommand(targetIds)
-        if (liveConversationMode) {
-          const current = appStore.getState()
-          const alliance =
-            'allianceId' in command && command.allianceId
-              ? current.social.reality.alliances[command.allianceId]
-              : undefined
-          const representative = [effectivePrimaryTargetId, ...(alliance?.memberIds ?? [])].find(
-            (id): id is string =>
-              Boolean(id && alliance?.memberIds.includes(id)) &&
-              current.game.players.some(
-                (player) =>
-                  player.id === id &&
-                  !player.isUser &&
-                  player.status !== 'evicted' &&
-                  player.status !== 'jury'
-              )
-          )
-          if (command.type === 'PROPOSE' && command.kind === 'FOUND') {
-            executeLiveAction([targetIds[0]], {
-              kind: 'alliance',
-              actionId: 'found',
-              name: command.name,
-              participantIds: command.memberIds?.filter((id) => id !== humanPlayer.id),
-            })
-            return
-          }
-          const proposalActions: Record<string, string> = {
-            ADMIT: 'admit',
-            APPOINT: 'appoint',
-            TRANSFER: 'transfer',
-            REMOVE_SUGGESTION: 'suggest_remove',
-          }
-          if (command.type === 'PROPOSE' && proposalActions[command.kind] && representative) {
-            executeLiveAction([representative], {
-              kind: 'alliance',
-              actionId: proposalActions[command.kind],
-              allianceId: command.allianceId,
-              subjectId: command.candidateId,
-            })
-            return
-          }
-          if (
-            command.type === 'PROPOSE' &&
-            command.kind === 'PACT' &&
-            command.basePactId &&
-            command.candidateId
-          ) {
-            executeLiveAction([command.candidateId], {
-              kind: 'alliance',
-              actionId: 'renew',
-              allianceId: command.basePactId,
-            })
-            return
-          }
-          const directActions: Record<string, string> = {
-            RENAME: 'rename',
-            SUGGEST_RENAME: 'suggest_rename',
-            KEEP_INITIAL_NAME: 'keep_name',
-            LEAVE: 'leave',
-            REMOVE: 'remove',
-            DISSOLVE: 'dissolve',
-            CLEAR_COLEADER: 'clear_coleader',
-          }
-          if (directActions[command.type] && 'allianceId' in command && representative) {
-            executeLiveAction([representative], {
-              kind: 'alliance',
-              actionId: directActions[command.type],
-              allianceId: command.allianceId,
-              ...('name' in command ? { name: command.name } : {}),
-              ...('targetId' in command ? { subjectId: command.targetId } : {}),
-            })
-            return
-          }
-          if (command.type === 'RESPOND' || command.type === 'WITHDRAW') {
-            const request = current.social.reality.allianceManagement.requests[command.requestId]
-            const involved = request
-              ? [request.proposerId, request.candidateId, ...request.memberIds]
-              : []
-            const recipient = [effectivePrimaryTargetId, ...involved].find(
-              (id): id is string =>
-                Boolean(id && involved.includes(id)) &&
-                current.game.players.some(
-                  (player) =>
-                    player.id === id &&
-                    !player.isUser &&
-                    !['evicted', 'jury'].includes(player.status)
-                )
-            )
-            if (recipient) {
-              executeLiveAction([recipient], {
-                kind: 'alliance',
-                actionId:
-                  command.type === 'WITHDRAW' ? 'withdraw' : command.accept ? 'accept' : 'decline',
-                interactionId: command.requestId,
-                ...(command.type === 'RESPOND' && command.leaveAllianceId
-                  ? { leaveAllianceId: command.leaveAllianceId }
-                  : {}),
-              })
-              return
-            }
-          }
-        }
         const previousLogIds = new Set(
           appStore.getState().social.sessionLogs.map((entry) => entry.id)
         )
@@ -2057,16 +1818,6 @@ export default function SocialPanelV2() {
       ) {
         setFeedbackMsg('Cannot target an eliminated or Tribunal player.')
         releaseGuard()
-        return
-      }
-
-      if (liveConversationMode && LIVE_SOCIAL_ACTION_IDS.has(selectedActionId)) {
-        executeLiveAction(isAllianceConsultation ? [targetIds[0]] : targetIds, {
-          kind: 'social',
-          actionId: selectedActionId,
-          ...(selectedSubjectId ? { subjectId: selectedSubjectId } : {}),
-          ...(selectedConsultationAlliance ? { allianceId: selectedConsultationAlliance.id } : {}),
-        })
         return
       }
 
@@ -2174,9 +1925,6 @@ export default function SocialPanelV2() {
     dispatch,
     appStore,
     isAllianceSway,
-    isAllianceConsultation,
-    liveConversationMode,
-    livePhase,
     selectedAllianceId,
     swaySubjectIds,
     clearCurrentOutcome,
@@ -2228,7 +1976,7 @@ export default function SocialPanelV2() {
 
   const subjectPickerRef = useRef<HTMLDivElement>(null)
   const movesRef = useRef<HTMLElement>(null)
-  const conversationRef = useRef<HTMLDivElement>(null)
+  const conversationRef = useRef<HTMLElement>(null)
   const focusedPanelRequest = useRef<typeof panelFocus>(undefined)
   const reducedPresentationMotion = usePresentationReducedMotion()
   useEffect(() => {
@@ -2245,8 +1993,7 @@ export default function SocialPanelV2() {
       return
     const frame = window.requestAnimationFrame(() => {
       if (requestedChatSelected && focusedPanelRequest.current !== panelFocus) {
-        const conversation =
-          conversationRef.current?.querySelector<HTMLElement>('.live-season-chat')
+        const conversation = conversationRef.current
         if (conversation) {
           focusedPanelRequest.current = panelFocus
           conversation.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -2481,11 +2228,6 @@ export default function SocialPanelV2() {
     socialTutorialVariant !== null && socialPanelOpen && !socialTutorialTourOpen
   const showSocialTutorialTour =
     socialTutorialVariant !== null && socialPanelOpen && socialTutorialTourOpen
-  const showOriginalActions =
-    !liveConversationMode ||
-    requestedSocialAction ||
-    finaleReunionSocialOpen ||
-    showSocialTutorialTour
   const showAllianceContextGuide =
     dramaMode &&
     socialPanelOpen &&
@@ -3130,288 +2872,281 @@ export default function SocialPanelV2() {
             </section>
           )}
 
-          {livePhase &&
-            !requestedSocialAction &&
-            !finaleReunionSocialOpen &&
-            !showSocialTutorialTour && (
-              <div ref={conversationRef}>
-                <LiveSeasonConversation target={focusedPlayer} />
-              </div>
-            )}
+          {livePhase && !finaleReunionSocialOpen && !showSocialTutorialTour && (
+            <LiveSeasonConversation
+              ref={conversationRef}
+              target={focusedPlayer}
+              preferredAllianceId={selectedAllianceId}
+            />
+          )}
 
-          {showOriginalActions && (
-            <section
-              ref={movesRef}
-              className="sp2-moves"
-              aria-label="Social actions"
-              id="sp2-alliance-actions"
-              data-reality-tutorial="actions"
-            >
-              <div className="sp2-moves__top">
-                <div className="sp2-moves__heading">
-                  <div>
-                    <span className="sp2-section-heading__eyebrow">Your move</span>
-                    <span className="sp2-section-heading__title">
-                      {selectedReunionGuest ? 'Choose your response' : 'Set the tone'}
-                    </span>
-                  </div>
-                  <button
-                    className={`sp2-execute sp2-moves__execute${successPulse ? ' sp2-execute--pulse' : ''}`}
-                    type="button"
-                    disabled={!canExecute}
-                    aria-label={executeCopy}
-                    aria-busy={executing}
-                    onClick={handleExecute}
-                  >
-                    {executeCopy}
-                  </button>
+          <section
+            ref={movesRef}
+            className="sp2-moves"
+            aria-label="Social actions"
+            id="sp2-alliance-actions"
+            data-reality-tutorial="actions"
+          >
+            <div className="sp2-moves__top">
+              <div className="sp2-moves__heading">
+                <div>
+                  <span className="sp2-section-heading__eyebrow">Your move</span>
+                  <span className="sp2-section-heading__title">
+                    {selectedReunionGuest ? 'Choose your response' : 'Set the tone'}
+                  </span>
                 </div>
-                {!selectedReunionGuest && (
-                  <div className="sp2-move-filters" role="tablist" aria-label="Action categories">
-                    {MOVE_FILTERS.map((filter) => (
-                      <button
-                        key={filter.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={moveFilter === filter.id}
-                        className={moveFilter === filter.id ? 'is-active' : ''}
-                        data-reality-tutorial={
-                          filter.id === 'alliances' ? 'alliance-actions' : undefined
-                        }
-                        onClick={() => {
-                          clearCurrentOutcome()
-                          setMoveFilter(filter.id)
-                          if (filter.id !== 'alliances') {
-                            setSelectedAllianceId(null)
-                            setSelectedAllianceHistoryEventId(null)
-                          }
-                          setMultiSelectActive(false)
-                          setSelectedTargets(
-                            primaryTargetId ? new Set([primaryTargetId]) : new Set()
-                          )
-                          setSelectedActionId(null)
-                          setSelectedSubjectId(null)
-                        }}
-                      >
-                        {filter.label}
-                        {filter.id === 'alliances' && pendingAllianceDecisionCount > 0 && (
-                          <span
-                            className="sp2-move-filters__badge"
-                            aria-label="Pending alliance decisions"
-                          >
-                            {pendingAllianceDecisionCount}
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <button
+                  className={`sp2-execute sp2-moves__execute${successPulse ? ' sp2-execute--pulse' : ''}`}
+                  type="button"
+                  disabled={!canExecute}
+                  aria-label={executeCopy}
+                  aria-busy={executing}
+                  onClick={handleExecute}
+                >
+                  {executeCopy}
+                </button>
               </div>
-              <ActionGrid
-                selectedId={selectedActionId}
-                onActionClick={handleActionClick}
-                onPremiumLockedClick={handleRealityUpgrade}
-                selectedTargetIds={selectedPlayerIds}
-                consultationTargetIds={
-                  eligibleConsultationAlliances.length > 0 && consultationEligibilityTargetId
-                    ? new Set([consultationEligibilityTargetId])
-                    : new Set()
-                }
-                players={orderedPlayers}
-                actorId={humanPlayer.id}
-                actorEnergy={energy}
-                actorInfluence={influence}
-                actorInfo={info}
-                relationships={relationships}
-                primaryTargetStatus={
-                  effectivePrimaryTargetId
-                    ? (game.players.find((player) => player.id === effectivePrimaryTargetId)
-                        ?.status ?? null)
-                    : null
-                }
-                dramaMode={dramaMode}
-                currentPhase={weekendActive ? 'social_2' : game.phase}
-                dramaNetwork={dramaNetwork}
-                hiddenActionIds={
-                  selectedReunionGuest
-                    ? new Set(socialActions.map((action) => action.id))
-                    : hiddenContextualActionIds
-                }
-                allianceContext={Boolean(selectedAlliance)}
-                energyCostOverrides={
-                  selectedActionId && totalCosts
-                    ? { [selectedActionId]: totalCosts.energy }
-                    : undefined
-                }
-                categoryFilter={selectedReunionGuest ? 'connect' : moveFilter}
-                supplementalActions={[
-                  ...(selectedReunionGuest
-                    ? reunionActionCards
-                    : moveFilter === 'alliances' || moveFilter === 'all'
-                      ? allianceQuickActions
-                          .filter(
-                            (entry) =>
-                              moveFilter === 'alliances' ||
-                              entry.action.id.startsWith('alliance:invite:')
+              {!selectedReunionGuest && (
+                <div className="sp2-move-filters" role="tablist" aria-label="Action categories">
+                  {MOVE_FILTERS.map((filter) => (
+                    <button
+                      key={filter.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={moveFilter === filter.id}
+                      className={moveFilter === filter.id ? 'is-active' : ''}
+                      data-reality-tutorial={
+                        filter.id === 'alliances' ? 'alliance-actions' : undefined
+                      }
+                      onClick={() => {
+                        clearCurrentOutcome()
+                        setMoveFilter(filter.id)
+                        if (filter.id !== 'alliances') {
+                          setSelectedAllianceId(null)
+                          setSelectedAllianceHistoryEventId(null)
+                        }
+                        setMultiSelectActive(false)
+                        setSelectedTargets(primaryTargetId ? new Set([primaryTargetId]) : new Set())
+                        setSelectedActionId(null)
+                        setSelectedSubjectId(null)
+                      }}
+                    >
+                      {filter.label}
+                      {filter.id === 'alliances' && pendingAllianceDecisionCount > 0 && (
+                        <span
+                          className="sp2-move-filters__badge"
+                          aria-label="Pending alliance decisions"
+                        >
+                          {pendingAllianceDecisionCount}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <ActionGrid
+              selectedId={selectedActionId}
+              onActionClick={handleActionClick}
+              onPremiumLockedClick={handleRealityUpgrade}
+              selectedTargetIds={selectedPlayerIds}
+              consultationTargetIds={
+                eligibleConsultationAlliances.length > 0 && consultationEligibilityTargetId
+                  ? new Set([consultationEligibilityTargetId])
+                  : new Set()
+              }
+              players={orderedPlayers}
+              actorId={humanPlayer.id}
+              actorEnergy={energy}
+              actorInfluence={influence}
+              actorInfo={info}
+              relationships={relationships}
+              primaryTargetStatus={
+                effectivePrimaryTargetId
+                  ? (game.players.find((player) => player.id === effectivePrimaryTargetId)
+                      ?.status ?? null)
+                  : null
+              }
+              dramaMode={dramaMode}
+              currentPhase={weekendActive ? 'social_2' : game.phase}
+              dramaNetwork={dramaNetwork}
+              hiddenActionIds={
+                selectedReunionGuest
+                  ? new Set(socialActions.map((action) => action.id))
+                  : hiddenContextualActionIds
+              }
+              allianceContext={Boolean(selectedAlliance)}
+              energyCostOverrides={
+                selectedActionId && totalCosts
+                  ? { [selectedActionId]: totalCosts.energy }
+                  : undefined
+              }
+              categoryFilter={selectedReunionGuest ? 'connect' : moveFilter}
+              supplementalActions={[
+                ...(selectedReunionGuest
+                  ? reunionActionCards
+                  : moveFilter === 'alliances' || moveFilter === 'all'
+                    ? allianceQuickActions
+                        .filter(
+                          (entry) =>
+                            moveFilter === 'alliances' ||
+                            entry.action.id.startsWith('alliance:invite:')
+                        )
+                        .map(({ action, allowWithoutTarget, buildCommand }) => {
+                          const command = buildCommand([...selectedTargets])
+                          const costs =
+                            allianceProposalPrice(command) ??
+                            normalizeActionCosts(action, selectedTargetCount, dramaMode)
+                          if (command.type !== 'PROPOSE' || command.kind !== 'FOUND') {
+                            return { action, allowWithoutTarget, costs }
+                          }
+
+                          const proposedRoster = [...new Set(command.memberIds ?? [])].sort()
+                          const rosterKey = proposedRoster.join('~')
+                          const existingGroups = Object.values(
+                            socialState.reality.alliances
+                          ).filter(
+                            (alliance) =>
+                              isCurrentAlliance(alliance) && allianceKind(alliance) === 'GROUP'
                           )
-                          .map(({ action, allowWithoutTarget, buildCommand }) => {
-                            const command = buildCommand([...selectedTargets])
-                            const costs =
-                              allianceProposalPrice(command) ??
-                              normalizeActionCosts(action, selectedTargetCount, dramaMode)
-                            if (command.type !== 'PROPOSE' || command.kind !== 'FOUND') {
-                              return { action, allowWithoutTarget, costs }
-                            }
-
-                            const proposedRoster = [...new Set(command.memberIds ?? [])].sort()
-                            const rosterKey = proposedRoster.join('~')
-                            const existingGroups = Object.values(
-                              socialState.reality.alliances
-                            ).filter(
-                              (alliance) =>
-                                isCurrentAlliance(alliance) && allianceKind(alliance) === 'GROUP'
-                            )
-                            const exactMatch = existingGroups.find(
-                              (alliance) => [...alliance.memberIds].sort().join('~') === rosterKey
-                            )
-                            if (exactMatch) {
-                              return {
-                                action,
-                                allowWithoutTarget,
-                                costs,
-                                disabled: true,
-                                availabilityReason: `An alliance with these hubmates already exists: ${exactMatch.name ?? 'the existing alliance'}.`,
-                              }
-                            }
-
-                            const nestedMatch = existingGroups.find(
-                              (alliance) =>
-                                alliance.memberIds.length < proposedRoster.length &&
-                                alliance.memberIds.every((id) => proposedRoster.includes(id))
-                            )
+                          const exactMatch = existingGroups.find(
+                            (alliance) => [...alliance.memberIds].sort().join('~') === rosterKey
+                          )
+                          if (exactMatch) {
                             return {
                               action,
                               allowWithoutTarget,
                               costs,
-                              ...(nestedMatch
-                                ? {
-                                    availabilityReason: `You already have ${nestedMatch.name ?? 'an alliance'} with some of this group. You can invite the additional hubmate into it, or form this separate alliance.`,
-                                  }
-                                : {}),
+                              disabled: true,
+                              availabilityReason: `An alliance with these hubmates already exists: ${exactMatch.name ?? 'the existing alliance'}.`,
                             }
-                          })
-                      : []),
-                  ...(!selectedReunionGuest && swayPlan.groups.length > 0
-                    ? [
-                        {
-                          action: SWAY_ALLIANCE_VOTE,
-                          costs: swayPlan.costs,
-                          allowWithoutTarget: true,
-                        },
-                      ]
+                          }
+
+                          const nestedMatch = existingGroups.find(
+                            (alliance) =>
+                              alliance.memberIds.length < proposedRoster.length &&
+                              alliance.memberIds.every((id) => proposedRoster.includes(id))
+                          )
+                          return {
+                            action,
+                            allowWithoutTarget,
+                            costs,
+                            ...(nestedMatch
+                              ? {
+                                  availabilityReason: `You already have ${nestedMatch.name ?? 'an alliance'} with some of this group. You can invite the additional hubmate into it, or form this separate alliance.`,
+                                }
+                              : {}),
+                          }
+                        })
                     : []),
-                ]}
-              />
-              {!selectedReunionGuest && selectedAllianceAction?.namePrompt && (
-                <div className="sp2-alliance-name-field">
-                  <label htmlFor="sp2-alliance-name-input">
-                    {selectedAllianceAction.namePrompt.label}
-                  </label>
-                  <input
-                    id="sp2-alliance-name-input"
-                    type="text"
-                    value={allianceNameDraft}
-                    maxLength={28}
-                    minLength={2}
-                    autoComplete="off"
-                    onChange={(event) => setAllianceNameDraft(event.target.value)}
-                    aria-describedby="sp2-alliance-name-hint"
-                  />
-                  <span id="sp2-alliance-name-hint">{selectedAllianceAction.namePrompt.hint}</span>
+                ...(!selectedReunionGuest && swayPlan.groups.length > 0
+                  ? [
+                      {
+                        action: SWAY_ALLIANCE_VOTE,
+                        costs: swayPlan.costs,
+                        allowWithoutTarget: true,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+            {!selectedReunionGuest && selectedAllianceAction?.namePrompt && (
+              <div className="sp2-alliance-name-field">
+                <label htmlFor="sp2-alliance-name-input">
+                  {selectedAllianceAction.namePrompt.label}
+                </label>
+                <input
+                  id="sp2-alliance-name-input"
+                  type="text"
+                  value={allianceNameDraft}
+                  maxLength={28}
+                  minLength={2}
+                  autoComplete="off"
+                  onChange={(event) => setAllianceNameDraft(event.target.value)}
+                  aria-describedby="sp2-alliance-name-hint"
+                />
+                <span id="sp2-alliance-name-hint">{selectedAllianceAction.namePrompt.hint}</span>
+              </div>
+            )}
+            {isAllianceSway && (
+              <div
+                ref={subjectPickerRef}
+                className="sp2-subject-picker sp2-subject-picker--vote"
+                aria-label="Choose elimination targets"
+              >
+                <div className="sp2-subject-picker__chips" role="group" aria-label="Nominees">
+                  {swayPlan.nominees.map((candidate) => (
+                    <HubmateChoiceChip
+                      key={candidate.id}
+                      player={candidate}
+                      selected={swaySubjectIds.includes(candidate.id)}
+                      onClick={() => {
+                        setSwaySubjectIds((previous) =>
+                          previous.includes(candidate.id)
+                            ? previous.filter((id) => id !== candidate.id)
+                            : swayPlan.maxTargets === 1
+                              ? [candidate.id]
+                              : previous.length < swayPlan.maxTargets
+                                ? [...previous, candidate.id]
+                                : previous
+                        )
+                        clearCurrentOutcome()
+                      }}
+                    />
+                  ))}
                 </div>
-              )}
-              {isAllianceSway && (
-                <div
-                  ref={subjectPickerRef}
-                  className="sp2-subject-picker sp2-subject-picker--vote"
-                  aria-label="Choose elimination targets"
-                >
-                  <div className="sp2-subject-picker__chips" role="group" aria-label="Nominees">
-                    {swayPlan.nominees.map((candidate) => (
+              </div>
+            )}
+            {needsSubject && effectivePrimaryTargetId && (
+              <div
+                ref={subjectPickerRef}
+                className="sp2-subject-picker"
+                aria-label="Choose subject"
+              >
+                {subjectCandidates.length === 0 ? (
+                  <span className="sp2-subject-picker__empty">No eligible targets</span>
+                ) : (
+                  <div
+                    className="sp2-subject-picker__chips"
+                    role="group"
+                    aria-label="Subject candidates"
+                  >
+                    {subjectCandidates.map((candidate) => (
                       <HubmateChoiceChip
                         key={candidate.id}
                         player={candidate}
-                        selected={swaySubjectIds.includes(candidate.id)}
+                        selected={selectedSubjectId === candidate.id}
                         onClick={() => {
-                          setSwaySubjectIds((previous) =>
-                            previous.includes(candidate.id)
-                              ? previous.filter((id) => id !== candidate.id)
-                              : swayPlan.maxTargets === 1
-                                ? [candidate.id]
-                                : previous.length < swayPlan.maxTargets
-                                  ? [...previous, candidate.id]
-                                  : previous
+                          setSelectedSubjectId((previous) =>
+                            previous === candidate.id ? null : candidate.id
                           )
                           clearCurrentOutcome()
                         }}
                       />
                     ))}
                   </div>
-                </div>
-              )}
-              {needsSubject && effectivePrimaryTargetId && (
-                <div
-                  ref={subjectPickerRef}
-                  className="sp2-subject-picker"
-                  aria-label="Choose subject"
-                >
-                  {subjectCandidates.length === 0 ? (
-                    <span className="sp2-subject-picker__empty">No eligible targets</span>
-                  ) : (
-                    <div
-                      className="sp2-subject-picker__chips"
-                      role="group"
-                      aria-label="Subject candidates"
-                    >
-                      {subjectCandidates.map((candidate) => (
-                        <HubmateChoiceChip
-                          key={candidate.id}
-                          player={candidate}
-                          selected={selectedSubjectId === candidate.id}
-                          onClick={() => {
-                            setSelectedSubjectId((previous) =>
-                              previous === candidate.id ? null : candidate.id
-                            )
-                            clearCurrentOutcome()
-                          }}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
+                )}
+              </div>
+            )}
+          </section>
         </div>
 
-        {showOriginalActions && (
-          <footer className="sp2-footer sp2-footer--unified" data-reality-tutorial="footer">
-            {pregnancyCelebration && (
-              <span className="sp2-pregnancy-burst" aria-hidden="true">
-                🤰 ✨ 🍼 💜 ✨
-              </span>
-            )}
-            <div className="sp2-recent sp2-recent--unified" aria-label="Recent Activity log">
-              <RecentActivity
-                players={game.players}
-                compact
-                activeReceiptId={activeReceiptId}
-                feedback={footerFeedback}
-                onDismissResult={clearCurrentOutcome}
-              />
-            </div>
-          </footer>
-        )}
+        <footer className="sp2-footer sp2-footer--unified" data-reality-tutorial="footer">
+          {pregnancyCelebration && (
+            <span className="sp2-pregnancy-burst" aria-hidden="true">
+              🤰 ✨ 🍼 💜 ✨
+            </span>
+          )}
+          <div className="sp2-recent sp2-recent--unified" aria-label="Recent Activity log">
+            <RecentActivity
+              players={game.players}
+              compact
+              activeReceiptId={activeReceiptId}
+              feedback={footerFeedback}
+              onDismissResult={clearCurrentOutcome}
+            />
+          </div>
+        </footer>
       </>
     </SocialPanelShell>
   )

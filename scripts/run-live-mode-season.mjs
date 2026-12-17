@@ -190,7 +190,7 @@ export async function runLiveSeason(options) {
     process.once('SIGINT', shutdown)
     process.once('SIGTERM', shutdown)
     console.log(
-      `\nTHE BIG EYE · LIVE — full local season\nOpen ${origin}/#/?menu=play\nChoose LIVE, then configure Gemini in Settings.\nChat history and estimated budget: ${options.dataDirectory}\nOn Windows, choose Remember this key in AI settings to reconnect across restarts.\nPress Ctrl+C to stop.\n`
+      `\nTHE BIG EYE · Classic with live conversations\nOpen ${origin}/#/?menu=play\nChoose Classic, then configure Gemini in Settings if the preview needs a key.\nChat history and estimated budget: ${options.dataDirectory}\nOn Windows, choose Remember this key in AI settings to reconnect across restarts.\nPress Ctrl+C to stop.\n`
     )
     return { shutdown, origin }
   } catch (error) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import {
   closeIncomingInbox,
@@ -305,6 +305,7 @@ interface InteractionItemProps {
   humanId: string
   commitment?: SocialCommitment
   interactionDramaMode: boolean
+  conversationActions?: ReactNode
 }
 
 function InteractionItem({
@@ -325,6 +326,7 @@ function InteractionItem({
   humanId,
   commitment,
   interactionDramaMode,
+  conversationActions,
 }: InteractionItemProps) {
   const itemRef = useRef<HTMLDivElement>(null)
   const [nominationChoiceId, setNominationChoiceId] = useState('')
@@ -351,6 +353,7 @@ function InteractionItem({
   const privateIntel = isIncomingIntelLead(interaction)
   const relationshipContext = privateIntel ? null : relationshipContextLabel(interaction)
   const isUnread = !interaction.read && !interaction.resolved
+  const markReadWhenVisible = isUnread && !conversationActions
   const isUrgent =
     policy === 'required' &&
     isIncomingInteractionUrgent(interaction, { day: currentWeek, phase: currentPhase })
@@ -360,7 +363,8 @@ function InteractionItem({
   const outcomeText = reactionText && privateIntel ? undefined : getVisibleOutcomeText(interaction)
 
   useEffect(() => {
-    if (!isUnread || !itemRef.current) return
+    // LIVE entries leave the inbox after an explicit open or reply.
+    if (!markReadWhenVisible || !itemRef.current) return
     const element = itemRef.current
     if (typeof IntersectionObserver === 'undefined') {
       onRead(interaction.id)
@@ -377,7 +381,7 @@ function InteractionItem({
     )
     observer.observe(element)
     return () => observer.disconnect()
-  }, [interaction.id, isUnread, onRead])
+  }, [interaction.id, markReadWhenVisible, onRead])
 
   const tone = useMemo(
     () =>
@@ -518,6 +522,8 @@ function InteractionItem({
           <span>{getSocialCommitmentLabel(commitment.kind)}</span>
         </div>
       )}
+
+      {conversationActions}
 
       {shouldShowActions && (
         <>
@@ -796,68 +802,26 @@ export default function IncomingInteractionsInbox() {
       !['evicted', 'jury'].includes(actor.status)
     )
   }
-  const liveThreadEntry = (
-    entryId: string,
-    actorId: string,
-    text: string,
-    interaction?: IncomingInteraction
-  ) => {
-    const actor = playerById.get(actorId)!
-    const requestId = liveIncomingEntryId(entryId)
-    const opened = openedLiveEntries.has(requestId)
+  const renderLiveConversationActions = (onOpenConversation: () => void, onIgnore?: () => void) => {
     return (
-      <article
-        key={entryId}
-        className={opened || interaction?.read ? 'inbox-item' : 'inbox-item inbox-item--unread'}
-        role="listitem"
-        data-interaction-id={entryId}
-      >
-        <div className="inbox-item__header">
-          <PlayerAvatar player={actor} size="sm" showRelationshipOutline={false} />
-          <div className="inbox-item__title">
-            <span className="inbox-item__from">{actor.name}</span>
-            <span className="inbox-item__type">LIVE</span>
-          </div>
-        </div>
-        <p className="inbox-item__text">{text}</p>
-        <div className="inbox-item__actions">
-          <button
-            type="button"
-            className="inbox-action inbox-action--positive"
-            onClick={() => {
-              if (interaction) {
-                dispatch(
-                  finishLiveIncoming(interaction.id, 'open', liveClient, language.startsWith('bg'))
-                )
-                return
-              }
-              if (!opened) dispatch(recordLiveIncomingOpener(game, entryId, actorId, text))
-              dispatch(closeIncomingInbox())
-              dispatch(openSocialPanel({ targetId: actorId, actionId: 'live_chat' }))
-            }}
-          >
-            {language.startsWith('bg') ? 'Отвори разговора' : 'Open conversation'}
+      <div className="inbox-item__actions">
+        <button type="button" className="inbox-action" onClick={onOpenConversation}>
+          {language.startsWith('bg')
+            ? 'Отвори разговора'
+            : language.startsWith('fr')
+              ? 'Ouvrir la conversation'
+              : 'Open conversation'}
+        </button>
+        {onIgnore && (
+          <button type="button" className="inbox-action" onClick={onIgnore}>
+            {language.startsWith('bg')
+              ? 'Игнорирай'
+              : language.startsWith('fr')
+                ? 'Ignorer'
+                : 'Ignore'}
           </button>
-          {interaction && (
-            <button
-              type="button"
-              className="inbox-action"
-              onClick={() =>
-                dispatch(
-                  finishLiveIncoming(
-                    interaction.id,
-                    'ignore',
-                    liveClient,
-                    language.startsWith('bg')
-                  )
-                )
-              }
-            >
-              {language.startsWith('bg') ? 'Игнорирай' : 'Ignore'}
-            </button>
-          )}
-        </div>
-      </article>
+        )}
+      </div>
     )
   }
 
@@ -867,8 +831,22 @@ export default function IncomingInteractionsInbox() {
     policy: IncomingInteractionResponsePolicy,
     showActions: boolean
   ) => {
-    if (!interaction.resolved && policy !== 'readOnly' && canOpenLiveThread(interaction.fromId))
-      return liveThreadEntry(interaction.id, interaction.fromId, interaction.text, interaction)
+    const conversationActions =
+      showActions &&
+      policy !== 'readOnly' &&
+      canOpenLiveThread(interaction.fromId) &&
+      isCurrentIncomingConversation({ game, social: { reality } }, interaction)
+        ? renderLiveConversationActions(
+            () =>
+              dispatch(
+                finishLiveIncoming(interaction.id, 'open', liveClient, language.startsWith('bg'))
+              ),
+            () =>
+              dispatch(
+                finishLiveIncoming(interaction.id, 'ignore', liveClient, language.startsWith('bg'))
+              )
+          )
+        : undefined
     const interactionDramaMode =
       getInteractionSocialMode(interaction, { game, settings, vip }) === 'drama'
     return (
@@ -914,6 +892,7 @@ export default function IncomingInteractionsInbox() {
         humanId={humanPlayer.id}
         commitment={humanCommitments.find((entry) => entry.interactionId === interaction.id)}
         interactionDramaMode={interactionDramaMode}
+        conversationActions={conversationActions}
       />
     )
   }
@@ -1000,11 +979,9 @@ export default function IncomingInteractionsInbox() {
                   <div className="inbox-section__list" role="list">
                     {actionableAllianceRequests.map((request) => {
                       const openingOffer = request.id === game.houseWelcome?.pactRequestId
-                      const openingPartner = openingOffer
-                        ? playerById.get(request.proposerId)
-                        : undefined
-                      const proposerName =
-                        playerById.get(request.proposerId)?.name ?? request.proposerId
+                      const canDiscuss = !openingOffer && canOpenLiveThread(request.proposerId)
+                      const proposer = playerById.get(request.proposerId)
+                      const proposerName = proposer?.name ?? request.proposerId
                       const candidateName = request.candidateId
                         ? (playerById.get(request.candidateId)?.name ?? request.candidateId)
                         : 'the candidate'
@@ -1040,25 +1017,22 @@ export default function IncomingInteractionsInbox() {
                         ? 'Accept and switch alliances'
                         : defaultAcceptLabel
                       const departureChoice = allianceDepartureChoices[request.id] ?? ''
-                      // The opening cinematic owns its transition; ordinary
-                      // decisions, including alliance swaps, share the LIVE thread.
-                      if (!openingOffer && canOpenLiveThread(request.proposerId))
-                        return liveThreadEntry(
-                          request.id,
-                          request.proposerId,
-                          allianceDecisionCopy(request, allianceName, roster, candidateName)
-                        )
+                      const decisionText = openingOffer
+                        ? openingCopy.pact
+                        : allianceDecisionCopy(request, allianceName, roster, candidateName)
+                      const wasDiscussed = openedLiveEntries.has(liveIncomingEntryId(request.id))
                       return (
                         <article
-                          className="inbox-item inbox-item--alliance inbox-item--unread"
+                          className={`inbox-item inbox-item--alliance${wasDiscussed ? '' : ' inbox-item--unread'}`}
                           key={request.id}
+                          data-interaction-id={request.id}
                           data-house-welcome-pact={openingOffer || undefined}
                           role="listitem"
                         >
                           <div className="inbox-item__header">
-                            {openingPartner && (
+                            {proposer && (openingOffer || canDiscuss) && (
                               <PlayerAvatar
-                                player={openingPartner}
+                                player={proposer}
                                 size="sm"
                                 showRelationshipOutline={false}
                               />
@@ -1084,11 +1058,7 @@ export default function IncomingInteractionsInbox() {
                               </div>
                             </div>
                           </div>
-                          <p className="inbox-item__text">
-                            {openingOffer
-                              ? openingCopy.pact
-                              : allianceDecisionCopy(request, allianceName, roster, candidateName)}
-                          </p>
+                          <p className="inbox-item__text">{decisionText}</p>
                           {inviteeAtGroupLimit && (
                             <label className="inbox-alliance-switch">
                               <span>
@@ -1169,6 +1139,25 @@ export default function IncomingInteractionsInbox() {
                               {openingOffer ? openingCopy.decline : declineLabel}
                             </button>
                           </div>
+                          {canDiscuss &&
+                            renderLiveConversationActions(() => {
+                              if (!wasDiscussed)
+                                dispatch(
+                                  recordLiveIncomingOpener(
+                                    game,
+                                    request.id,
+                                    request.proposerId,
+                                    decisionText
+                                  )
+                                )
+                              dispatch(closeIncomingInbox())
+                              dispatch(
+                                openSocialPanel({
+                                  targetId: request.proposerId,
+                                  actionId: 'live_chat',
+                                })
+                              )
+                            })}
                         </article>
                       )
                     })}

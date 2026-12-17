@@ -854,18 +854,17 @@ export interface TribunalHighlight {
 }
 
 export interface GameState {
-  /** Local LIVE uses Classic's canonical season and saves its own controller identity. */
+  /** Live chat receipts and commitments belong to the saved season. */
   liveSeason?: {
     version: 1
     enabled: true
-    weekendsEnabled: false
     /** Receipt IDs remain for the whole run so a resumed/retried reply cannot apply twice. */
     appliedReplyIds: string[]
     /** Same command ledger for generated dialogue and guided conversation. */
     commandIds?: string[]
     conversationEntries?: import('../live/season/conversationTypes').LiveConversationEntry[]
     tasks?: import('../live/season/conversationTypes').LiveConversationTask[]
-  }
+  } & ({ classicHybrid?: never; weekendsEnabled: false } | { classicHybrid: true })
   /** Optional experimental juror presentation; does not change season rules. */
   tribunalViewingMode?: 'highlights' | 'full'
   /** Onboarding belongs to this season, independently of earlier profile tours. */

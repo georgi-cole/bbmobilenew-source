@@ -1,6 +1,8 @@
 import type { GameState } from '../../types'
 import type { SocialState } from '../../social/types'
 import type { FinaleState } from '../../store/finaleSlice'
+import type { SettingsState } from '../../store/settingsSlice'
+import type { VipEntitlementStateLike } from '../../vip/effectiveEntitlements'
 import type { LanguagePreference } from '../../i18n/languages'
 import { resolveLanguagePreference } from '../../i18n/languages'
 import { visibleRealityEvents } from '../../social/reality/events'
@@ -17,6 +19,7 @@ import { hasHouseWelcomeSafety } from '../../features/houseWelcome'
 import { isBellaHeirImmune } from '../../features/twists/bellasWill'
 import type { LiveSeasonContext } from './protocol'
 import { getLiveAllianceScope } from './groupScope'
+import { canManageAllianceInLiveChat } from './allianceConversation'
 import { wasMisreadPersonalDisclosure } from './personalDisclosure'
 import {
   hasLiveInvitationTerms,
@@ -35,7 +38,11 @@ export interface LiveSeasonContextState {
   game: GameState
   social: Pick<SocialState, 'reality'> & Partial<Pick<SocialState, 'incomingInteractions'>>
   finale?: Pick<FinaleState, 'isComplete' | 'finalistIds'>
-  settings?: { localization?: { language?: LanguagePreference } }
+  settings?: {
+    localization?: { language?: LanguagePreference }
+    gameUX?: Pick<SettingsState['gameUX'], 'dramaMode' | 'dramaModeAdminOverride'>
+  }
+  vip?: VipEntitlementStateLike
 }
 
 const clean = (value: string, length = 120) => value.slice(0, length)
@@ -156,8 +163,12 @@ export function buildLiveSeasonContext(
           : {}),
       }
     })
+  const canManageAlliance = canManageAllianceInLiveChat(state)
   const namedInvitationGroups =
-    !alliance && isLiveAllianceInvitation(message) && !hasLiveInvitationTerms(message)
+    canManageAlliance &&
+    !alliance &&
+    isLiveAllianceInvitation(message) &&
+    !hasLiveInvitationTerms(message)
       ? Object.values(domain.alliances)
           .filter(
             (group) =>
@@ -186,7 +197,7 @@ export function buildLiveSeasonContext(
               (request.allianceId &&
                 sharedAlliances.some((entry) => entry.id === request.allianceId))))) &&
         (allianceRequestDecisionActors(request).includes(human.id) ||
-          request.proposerId === human.id)
+          (canManageAlliance && request.proposerId === human.id))
     )
     .slice(-6)
     .map((request) => ({
@@ -203,7 +214,7 @@ export function buildLiveSeasonContext(
       proposerId: request.proposerId,
       availableActions: [
         ...(allianceRequestDecisionActors(request).includes(human.id) ? ['accept', 'decline'] : []),
-        ...(request.proposerId === human.id ? ['withdraw'] : []),
+        ...(canManageAlliance && request.proposerId === human.id ? ['withdraw'] : []),
       ],
     }))
 
@@ -397,6 +408,7 @@ export function buildLiveSeasonContext(
   // Durable transcripts/offer text are immutable under their IDs. Keep their
   // identity and lifecycle here rather than duplicating their full prose.
   const socialRevision = JSON.stringify({
+    ...(game.liveSeason.classicHybrid ? { canManageAlliance } : {}),
     edges: Object.keys(ownEdges)
       .sort()
       .map((id) => {

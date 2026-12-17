@@ -44,6 +44,10 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-17: Reviewed the Classic playtest with Live conversations alongside
+  scripted Social actions. Both use the same alliance state and Reality access
+  checks. The conversation pilot uses tester access.
+
 - 2026-12-14: Reviewed the local LIVE Incoming popup and queue. Ignore uses
   the game's existing relationship response. The Marketplace catalog still
   describes the active prices, benefits and purchase access.
