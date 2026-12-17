@@ -243,6 +243,50 @@ describe('hosted Supabase LIVE pilot', () => {
       body: JSON.stringify(body),
     })
 
+  it('accepts Android preflight and delivers a hosted reply for a signed-in Android player', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const origin = 'https://localhost'
+    const preflight = await handle(
+      new Request(hostedOrigin + 'chat', {
+        method: 'OPTIONS',
+        headers: {
+          origin,
+          'access-control-request-method': 'POST',
+          'access-control-request-headers': 'authorization, apikey, content-type',
+        },
+      })
+    )
+    expect(preflight.status).toBe(204)
+    expect(preflight.headers.get('access-control-allow-origin')).toBe(origin)
+    expect(preflight.headers.get('access-control-allow-headers')).toContain('authorization')
+    expect(
+      (await handle(new Request(hostedOrigin + 'access', { headers: { origin } }))).status
+    ).toBe(401)
+
+    const response = await handle(
+      new Request(hostedOrigin + 'chat', {
+        method: 'POST',
+        headers: { ...auth, origin, 'content-type': 'application/json' },
+        body: JSON.stringify(command()),
+      })
+    )
+    expect(response.headers.get('access-control-allow-origin')).toBe(origin)
+    expect(await response.json()).toMatchObject({ status: 'ok', chat: { managedConnection: true } })
+    expect(fetchProvider).toHaveBeenCalledTimes(1)
+
+    const unrelated = await handle(
+      new Request(hostedOrigin + 'access', { headers: { ...auth, origin: 'https://example.com' } })
+    )
+    expect(unrelated.status).toBe(403)
+    expect(unrelated.headers.has('access-control-allow-origin')).toBe(false)
+  })
+
   it('accepts any signed-in player and keeps receipts private across workers', async () => {
     const primary = { authorization: 'Bearer 00000000-0000-0000-0000-000000000001' }
     const relay = { authorization: 'Bearer 00000000-0000-0000-0000-000000000002' }
