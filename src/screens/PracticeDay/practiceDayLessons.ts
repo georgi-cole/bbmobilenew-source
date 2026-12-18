@@ -184,6 +184,7 @@ export const socialPanelLessons: PracticeLesson[] = [
   {
     title: 'Choose a Hubmate',
     copy: 'Tap a portrait to see your relationship and the moves available with that person.',
+    tip: 'In a season with Live Chat, look for LIVE below their profile to type your own message. To use it, confirm that you’re 18 or older and sign in to your player account.',
     target: '.sp2-hubmates:has(.pc[aria-disabled="false"])',
     choices: true,
   },

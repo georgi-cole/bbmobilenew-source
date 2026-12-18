@@ -2424,6 +2424,9 @@ export default function SocialPanelV2() {
           {showSocialTutorialTour && socialTutorialVariant && (
             <RealitySocialTutorialTour
               variant={socialTutorialVariant}
+              showLiveChat={Boolean(
+                liveSeasonPilotOrigin && (liveSeasonEnabled || canEnableClassicLiveChat(game))
+              )}
               openingPact={
                 openingPartner
                   ? {

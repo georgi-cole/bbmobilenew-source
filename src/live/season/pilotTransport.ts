@@ -1,10 +1,12 @@
 import { Capacitor } from '@capacitor/core'
 import { getBackendConfig, isPlayerSignInConfigured } from '../../services/backend/config'
 import { withBackendAuthLock } from '../../services/backend/supabaseTransport'
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 
 const origin = import.meta.env.VITE_LIVE_SEASON_PILOT_ORIGIN
 const platform = Capacitor.getPlatform()
 export const liveSeasonPilotOrigin =
+  !isPracticeDayRuntime &&
   typeof origin === 'string' &&
   /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/functions\/v1)?$/i.test(origin) &&
   (platform === 'ios' || platform === 'android') &&
