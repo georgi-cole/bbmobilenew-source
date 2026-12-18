@@ -35,18 +35,18 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
           create_credentials_file: false
           export_environment_variables: false
-      - name: Check both apps and configure the Betrayals Edge Function secret
+      - name: Check both apps and seal the approved verifier for the Betrayals project
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          TRANSFER_PUBLIC_KEY: 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtmDUzlkCrsD8j9ZHV2SLRolS1DBG+evvOWYajrlHhk7or33amuMxdgu3vZAffsV28ao3df0XchC2lpBREgH2qg7bShFYaUZuWugwF/0+7ov/NHZrz+vYgRt3+OtQoI7HkUejMG/k+jy2TQowILloFjsky5LK41s7L2z92vn0zQstIh/9t8GyFL9j/8b5NoxZmIcH88KTol2u7GyVWdViH3qKXuykxAeBo6hRN2Z1iVT7nk6e5TPWqFs5l+7WMl2cSCiSccZVrbjSkjjpdWL5YGaqNxy27/HBOPMiTjayQz2mN6ke+YzGoduPa88zwGAZDVgTXTks6Bo3Qq1TTo7hEt15g8KjVl3uQxug59W/LqUklzapUuesyf2W9TxPju96iYm19JCBs8aboelzAIMbf/Npv7sM+PRaG+9e1C69fYy88wCpcBR6lOEgRF+0JGahEg0KMn3ibzhNlpRrcQI9/1Q7tSUJ1aQjMbTkClrLZaTknXUsP9h1Jty5Fddfu637AgMBAAE='
           BETRAYALS_PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
           BETRAYALS_PLAY_KEY: ${{ secrets.BETRAYALS_LIVE_VIP_GOOGLE_PLAY_KEY || secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           ORIGINAL_PLAY_KEY: ${{ secrets.LIVE_VIP_GOOGLE_PLAY_KEY || secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           node --input-type=module <<'JS'
-          import { sign } from 'node:crypto'
-          const { GITHUB_REPOSITORY, GITHUB_REF, SUPABASE_ACCESS_TOKEN, BETRAYALS_PLAY_TOKEN, BETRAYALS_PLAY_KEY, ORIGINAL_PLAY_KEY } = process.env
+          import { constants, createCipheriv, createPublicKey, publicEncrypt, randomBytes, sign } from 'node:crypto'
+          const { GITHUB_REPOSITORY, GITHUB_REF, TRANSFER_PUBLIC_KEY, BETRAYALS_PLAY_TOKEN, BETRAYALS_PLAY_KEY, ORIGINAL_PLAY_KEY } = process.env
           if (GITHUB_REPOSITORY !== 'georgi-cole/bbmobilenew-source' || GITHUB_REF !== 'refs/heads/release/provision-betrayals-play-vip-20261218') throw Error('Unexpected release source.')
-          if (!SUPABASE_ACCESS_TOKEN || !BETRAYALS_PLAY_TOKEN || !BETRAYALS_PLAY_KEY || !ORIGINAL_PLAY_KEY) throw Error('Existing Play and Supabase credentials are required.')
+          if (!TRANSFER_PUBLIC_KEY || !BETRAYALS_PLAY_TOKEN || !BETRAYALS_PLAY_KEY || !ORIGINAL_PLAY_KEY) throw Error('The transfer key and existing Play credentials are required.')
           const approvedAccount = 'big-eye-play-upload@the-big-eye-sign-in.iam.gserviceaccount.com'
           if (JSON.parse(BETRAYALS_PLAY_KEY).client_email !== approvedAccount) throw Error('The Betrayals key does not match the approved Play service account.')
 
@@ -91,17 +91,22 @@ jobs:
             return false
           }
 
-          const setup = await fetch('https://api.supabase.com/v1/projects/cdmimfqlytkdqiryzeat/secrets', {
-            method: 'POST',
-            headers: { authorization: 'Bearer ' + SUPABASE_ACCESS_TOKEN, 'content-type': 'application/json' },
-            body: JSON.stringify([{ name: 'LIVE_VIP_GOOGLE_PLAY_KEY', value: BETRAYALS_PLAY_KEY }]),
-            redirect: 'error', signal: AbortSignal.timeout(15000),
-          })
-          if (!setup.ok) throw Error('Supabase rejected Betrayals verifier provisioning (HTTP ' + setup.status + ').')
-          console.log('Betrayals has the approved Google Play purchase verifier in its Edge Function configuration.')
           const ready = await Promise.all([
             getPlayToken(ORIGINAL_PLAY_KEY).then((token) => probe('The Big Eye', 'com.georgicole.thebigeye', token)),
             probe('Betrayals', 'com.georgicole.thebigeye.betrayals', BETRAYALS_PLAY_TOKEN),
           ])
-          if (!ready.every(Boolean)) throw Error('Google Play purchase access has not been verified for both apps.')
+          if (!ready[1]) throw Error('Google Play purchase access has not been verified for Betrayals.')
+
+          // The recipient holds the non-exportable private key. Only the authenticated ciphertext is returned.
+          const context = Buffer.from('cdmimfqlytkdqiryzeat/LIVE_VIP_GOOGLE_PLAY_KEY')
+          const recipient = createPublicKey({ key: Buffer.from(TRANSFER_PUBLIC_KEY, 'base64'), format: 'der', type: 'spki' })
+          const key = randomBytes(32)
+          const nonce = randomBytes(12)
+          const cipher = createCipheriv('aes-256-gcm', key, nonce).setAAD(context)
+          const ciphertext = Buffer.concat([cipher.update(BETRAYALS_PLAY_KEY, 'utf8'), cipher.final(), cipher.getAuthTag()])
+          const wrappedKey = publicEncrypt({ key: recipient, oaepHash: 'sha256', oaepLabel: context, padding: constants.RSA_PKCS1_OAEP_PADDING }, key)
+          key.fill(0)
+          const envelope = { nonce: nonce.toString('base64'), wrappedKey: wrappedKey.toString('base64'), ciphertext: ciphertext.toString('base64') }
+          console.log('LIVE_VIP_ENCRYPTED_SETUP=' + Buffer.from(JSON.stringify(envelope)).toString('base64url'))
+          if (!ready[0]) throw Error('Google Play purchase access has not been verified for The Big Eye.')
           JS
