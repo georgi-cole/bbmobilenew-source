@@ -1,9 +1,9 @@
-name: iOS Live Chat and profile age for TestFlight
+name: iOS Live Chat guide and vote promises for TestFlight
 
 on:
   push:
     branches:
-      - release/testflight-live-polish-20261218
+      - release/testflight-live-guide-20261218
     paths:
       - .github/workflows/ios-live-profile-age-20261218.yml
 
@@ -60,6 +60,8 @@ jobs:
           jq -e '.reason == "tester_access_required"' "$reply" >/dev/null
           npm exec -- vitest run --config vitest.live.config.ts tests/live/seasonChat.test.ts
       - run: npm run check:pr
+        env:
+          FORMAT_BASE_REF: 06258426490ab8258a624736387653f7327afcaa
       - name: Verify the Live chat age and account recovery flow
         run: >-
           npx vitest run src/live/season/LiveSeasonActivation.test.tsx
