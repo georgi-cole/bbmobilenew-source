@@ -1,6 +1,11 @@
 import type { GameState } from '../../types'
 import { getSocialModuleAvailability } from '../../social/socialModuleAvailability'
-import { isLiveSeasonChatPhase } from './protocol'
+import {
+  getLiveSeasonContextKey,
+  isLiveSeasonChatPhase,
+  type LiveSeasonChatRequest,
+  type LiveSeasonReplyReceipt,
+} from './protocol'
 
 export interface LiveSeasonReplyScope {
   requestId: string
@@ -8,6 +13,25 @@ export interface LiveSeasonReplyScope {
   day: number
   phase: string
   targetId: string
+}
+
+export function matchesLiveSeasonRequest(
+  receipt: LiveSeasonReplyReceipt,
+  request: LiveSeasonChatRequest
+): boolean {
+  const { context } = request
+  return (
+    receipt.requestId === request.requestId &&
+    receipt.kind === request.kind &&
+    receipt.seasonId === context.seasonId &&
+    receipt.day === context.day &&
+    receipt.phase === context.phase &&
+    receipt.targetId === context.actor.id &&
+    receipt.allianceId === context.alliance?.id &&
+    JSON.stringify([...(receipt.audienceIds ?? [])].sort()) ===
+      JSON.stringify([...(context.alliance?.memberIds ?? [])].sort()) &&
+    receipt.contextKey === getLiveSeasonContextKey(context)
+  )
 }
 
 /** A provider response is usable only in the conversation that requested it. */

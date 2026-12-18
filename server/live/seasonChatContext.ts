@@ -21,6 +21,11 @@ import {
   mentionsLiveAllianceName,
 } from '../../src/live/season/allianceInvitation'
 import { isUnrequestedSocialIntent } from '../../src/live/season/personalDisclosure'
+import {
+  conversationWithoutVotePromise,
+  readLiveVotePromise,
+  votePromiseQuestion,
+} from '../../src/live/season/votePromiseIntent'
 import { LIVE_CONVERSATION_ALLIANCE_ACTIONS } from '../../src/live/season/allianceActions'
 import { bindLiveConversationMove } from './seasonChatMoves'
 
@@ -493,7 +498,7 @@ export function buildLiveSeasonChatInput(
                 'Keep group transcripts separate. A clear private pact proposal or assent uses alliance/pact, other fields null. Feelings, questions about pacts and hypotheticals use null intent. Reassure means the player reassures you.',
                 'Use social ask_loh_target for your opening nomination or explicit replacement plans and ask_safety_plan for your own Safety use. Discuss voting preferences about the current nominees without an intent. Give no subject ID for plan questions. Only the holder has a Safety plan; wishes about another person’s Safety are opinions. Veto means Safety. Honor listenerDisclosure, including decoys. Invent no targets or guarantees.',
                 'Use incoming with the exact interactionId and choiceId for a pending offer. Never reopen a closed offer or invent a duplicate deal.',
-                'Use vote_commitment with subjectId for the player’s definite vow about today’s eviction; asking you to vote uses social rally_votes_against. Speculation has null intent. Reciprocal or conditional deals, future votes and custom pact durations need clarification. Protect means the player protects you.',
+                'The game reads vote promises from the player’s own words. Reply naturally and never claim one was recorded or carry a promise into a different conversation. Asking you to vote uses social rally_votes_against. Speculation has null intent. Reciprocal or conditional deals, future votes and custom pact durations need clarification. Protect means the player protects you.',
                 'Use investigate with the current leader or Safety holder as subjectId when asked to contact them; check_report is for an existing report. A scheduled report is still pending. Never promise an unrecorded task.',
               ]),
           c.moves
@@ -1093,7 +1098,60 @@ export function prepareLiveSeasonReply(
   reply: NonNullable<ReturnType<typeof parseLiveSeasonReply>>,
   messages: readonly LiveSeasonMessage[] = []
 ): NonNullable<ReturnType<typeof parseLiveSeasonReply>> & { unavailableMove?: true } {
-  const grounded = groundLiveSeasonReply(request, reply, messages)
+  const c = request.context
+  const zero = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
+  if (request.kind === 'chat' && !c.alliance) {
+    const privateHistory = messages.filter(
+      (message) => message.targetId === c.actor.id && !message.allianceId
+    )
+    const previous = privateHistory.at(-1)
+    const previousUser =
+      previous?.role === 'assistant' &&
+      previous.kind === 'chat' &&
+      previous.day === c.day &&
+      previous.phase === c.phase
+        ? privateHistory.find(
+            (line) => line.requestId === previous.requestId && line.role === 'user'
+          )
+        : undefined
+    const vote = readLiveVotePromise(
+      request.text,
+      c.cast,
+      previousUser && previous ? { userText: previousUser.text, reply: previous.text } : undefined
+    )
+    if (vote) {
+      const intent = bindLiveConversationMove(c, {
+        kind: 'vote_commitment',
+        subjectId: vote.subject.id,
+      })
+      if (
+        !intent ||
+        vote.subject.id === c.actor.id ||
+        vote.subject.id === c.humanId ||
+        !c.activeIds.includes(vote.subject.id)
+      ) {
+        return {
+          text:
+            c.language === 'bg'
+              ? `В този вот не можеш да дадеш обещание за изгонването на ${vote.subject.name}.`
+              : `You can’t make a vote promise against ${vote.subject.name} for this eviction.`,
+          effect: zero,
+        }
+      }
+      return vote.kind === 'commit'
+        ? {
+            text: c.language === 'bg' ? 'Разбрах те.' : 'I hear you.',
+            effect: zero,
+            intent,
+          }
+        : { text: votePromiseQuestion(vote.subject.name, c.language), effect: zero }
+    }
+  }
+  const safeReply =
+    reply.intent?.kind === 'vote_commitment'
+      ? { text: conversationWithoutVotePromise(reply.text, c.language), effect: zero }
+      : reply
+  const grounded = groundLiveSeasonReply(request, safeReply, messages)
   if (!grounded.intent || !request.context.moves) return grounded
   const intent = bindLiveConversationMove(request.context, grounded.intent)
   if (intent?.kind === 'alliance' && intent.actionId === 'found') {

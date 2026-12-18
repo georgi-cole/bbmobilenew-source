@@ -423,7 +423,10 @@ describe('authoritative LIVE conversation commands', () => {
     dispatch(scheduleIncomingInteraction(scheduled))
     expect(isCurrentIncomingConversation(state(), pitch)).toBe(true)
 
-    const pledge = command({ kind: 'vote_commitment', subjectId: 'blue' }, 'nico', { source: 'ai' })
+    const pledge = command({ kind: 'vote_commitment', subjectId: 'blue' }, 'nico', {
+      source: 'ai',
+      userText: 'I’ll vote to evict Blue today.',
+    })
     expect(dispatch(executeLiveConversationCommand(pledge)).status).toBe('completed')
     expect(state().social.incomingInteractions.find((item) => item.id === pitch.id)).toMatchObject({
       resolved: true,
@@ -469,7 +472,10 @@ describe('authoritative LIVE conversation commands', () => {
     )
     const reply = dispatch(
       executeLiveConversationCommand(
-        command({ kind: 'vote_commitment', subjectId: 'blue' }, 'nico', { source: 'ai' })
+        command({ kind: 'vote_commitment', subjectId: 'blue' }, 'nico', {
+          source: 'ai',
+          userText: 'I promise to vote against Blue.',
+        })
       )
     )
     expect(reply).toMatchObject({
@@ -478,6 +484,32 @@ describe('authoritative LIVE conversation commands', () => {
     })
     expect(state().social.commitments).toHaveLength(1)
     expect(Object.values(state().social.reality.promises)).toHaveLength(0)
+  })
+
+  it.each([
+    'Hey I like you',
+    "Let's attack Nico",
+    'Yes',
+    'I won’t vote for Nico.',
+    'I’ll vote to save Nico.',
+    'I told Blue I’d vote for Nico.',
+    'I’ll vote for Nico if you keep me safe.',
+    'I’ll vote for Nico next week.',
+    'I’ll vote for Nico or Blue.',
+    'I’ll vote to evict Blue today.',
+  ])('does not execute a vote promise for Nico from "%s"', (userText) => {
+    const { dispatch, state, command } = fixture()
+    const entry = dispatch(
+      executeLiveConversationCommand(
+        command({ kind: 'vote_commitment', subjectId: 'nico' }, 'dex', {
+          source: 'ai',
+          userText,
+        })
+      )
+    )
+    expect(entry.status).toBe('unavailable')
+    expect(Object.values(state().social.reality.promises)).toEqual([])
+    expect(state().game.votes).toEqual({})
   })
 
   it('reuses an existing Social pact when the same pair proposes it again in Live chat', () => {

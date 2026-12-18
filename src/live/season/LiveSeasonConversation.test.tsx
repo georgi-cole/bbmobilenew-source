@@ -480,6 +480,48 @@ describe('LIVE conversation within the normal Social panel', () => {
     ).toHaveLength(2)
   })
 
+  it('only shows a vote receipt and its commitment in the housemate’s private thread', () => {
+    mocked.language = 'en-US'
+    mocked.state.social.reality.promises['pair-promise'] = {
+      id: 'pair-promise',
+      kind: 'campaign_vote',
+      promisorId: 'human',
+      beneficiaryIds: ['lia'],
+      witnessIds: [],
+      createdAt: { day: 7, phase: 'social_1' },
+      deadline: { day: 7, phase: 'live_vote' },
+      stakes: 0.65,
+      scope: { actionId: 'live_vote_commitment', targetId: 'finn' },
+      visibility: 'PAIR_ONLY',
+      status: 'ACTIVE',
+    }
+    mocked.state.game.liveSeason!.conversationEntries = [
+      {
+        id: 'vote-1',
+        requestId: 'vote-1',
+        targetId: 'lia',
+        day: 7,
+        phase: 'social_1',
+        createdAt: 1,
+        source: 'ai',
+        userText: 'I’ll vote to evict Finn.',
+        reply: 'Promise recorded: you will vote against Finn today.',
+        status: 'completed',
+        intent: { kind: 'vote_commitment', subjectId: 'finn' },
+      },
+    ]
+    const { rerender } = render(<LiveSeasonConversation target={lia} />)
+    const promise = 'Promise recorded: you will vote against Finn today.'
+    expect(screen.getByText(promise)).toBeVisible()
+    expect(screen.getByText('Your commitments · 1')).toBeVisible()
+    rerender(<LiveSeasonConversation target={finn} />)
+    expect(screen.getByRole('heading', { name: 'Talk to Finn' })).toBeVisible()
+    expect(screen.queryByText(promise)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Your commitments/)).not.toBeInTheDocument()
+    rerender(<LiveSeasonConversation target={lia} />)
+    expect(screen.getByText(promise)).toBeVisible()
+  })
+
   it('opens the conversation for the alliance selected in Social and keeps its draft', () => {
     mocked.language = 'en-US'
     addSharedAlliance()

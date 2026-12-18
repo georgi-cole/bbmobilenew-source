@@ -8,7 +8,7 @@ import { projectRealityAffinity } from '../../social/reality/relationships'
 import { participationForDay } from '../../social/socialParticipation'
 import { applyLiveConversationReceipt } from './coordinator'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
-import { createConversationFixture } from './conversationTestFixtures'
+import { conversationTestPlayer, createConversationFixture } from './conversationTestFixtures'
 import { conversationTimeline } from './conversationTimeline'
 import type { LiveSeasonReplyReceipt } from './protocol'
 import { executeLiveConversationCommand, getLiveConversationMoves } from './commands'
@@ -35,6 +35,93 @@ function makeReceipt(
 }
 
 describe('canonical LIVE reply coordination', () => {
+  it('asks in Nova’s chat, keeps Nico’s chat ordinary, and accepts only Nova’s confirmation', () => {
+    const players = [
+      conversationTestPlayer('human', 'You'),
+      conversationTestPlayer('dex', 'Dex', 'loh'),
+      conversationTestPlayer('nova', 'Nova'),
+      conversationTestPlayer('nico', 'Nico'),
+      conversationTestPlayer('kian', 'Kian'),
+    ]
+    const fixture = createConversationFixture({ players })
+    const { state, dispatch } = fixture
+    const misreadVote = { kind: 'vote_commitment', subjectId: 'kian' } as const
+    const reply = (targetId: string, requestId: string, userText: string, text?: string) =>
+      applyLiveConversationReceipt(
+        dispatch,
+        state,
+        makeReceipt(fixture, {
+          targetId,
+          requestId,
+          intent: misreadVote,
+          ...(text ? { text } : {}),
+        }),
+        userText
+      )
+    const promises = () => Object.values(state().social.reality.promises)
+
+    expect(reply('nova', 'ambiguous', "No let's attack Kian")).toMatchObject({
+      status: 'completed',
+      reply: expect.stringMatching(/vote to evict Kian today\? Reply yes to confirm/),
+    })
+    expect(promises()).toHaveLength(0)
+    expect(reply('nico', 'yes-in-wrong-chat', 'Yes', 'Promise recorded.')).toMatchObject({
+      status: 'completed',
+      reply: 'I hear you. Tell me more.',
+    })
+    expect(promises()).toHaveLength(0)
+
+    const accepted = reply('nova', 'yes-to-nova', 'Yes')
+    expect(accepted).toMatchObject({
+      targetId: 'nova',
+      status: 'completed',
+      reply: expect.stringMatching(/^Promise recorded: .*Kian/),
+    })
+    expect(promises()).toEqual([expect.objectContaining({ beneficiaryIds: ['nova'] })])
+    expect(state().game.votes).toEqual({})
+    expect(
+      reply('nico', 'like-nico', 'Hey I like you', 'That’s sweet of you to say.')
+    ).toMatchObject({
+      status: 'completed',
+      reply: 'That’s sweet of you to say.',
+    })
+    expect(promises()).toHaveLength(1)
+
+    const nico = buildLiveSeasonContext(state(), 'nico')!.actor
+    expect(nico.promises).toEqual([])
+    expect(nico.events.some((event) => event.kind === 'LIVE_VOTE_PROMISE')).toBe(false)
+    expect(
+      nico.canonicalConversation?.some((entry) => entry.reply.includes('Promise recorded'))
+    ).toBe(false)
+    const entries = state().game.liveSeason?.conversationEntries ?? []
+    expect(conversationTimeline([], entries, 'nico').some((line) => line.role === 'system')).toBe(
+      false
+    )
+    expect(
+      conversationTimeline([], entries, 'nova').filter((line) => line.role === 'system')
+    ).toHaveLength(1)
+  })
+
+  it('records an explicit eviction commitment from the player’s words even when the model chooses the wrong name', () => {
+    const fixture = createConversationFixture()
+    const result = applyLiveConversationReceipt(
+      fixture.dispatch,
+      fixture.state,
+      makeReceipt(fixture, { intent: { kind: 'vote_commitment', subjectId: 'blue' } }),
+      'I promise I’ll vote for Nico today.'
+    )
+    expect(result).toMatchObject({
+      status: 'completed',
+      intent: { kind: 'vote_commitment', subjectId: 'nico' },
+    })
+    expect(Object.values(fixture.state().social.reality.promises)).toEqual([
+      expect.objectContaining({
+        beneficiaryIds: ['finn'],
+        scope: expect.objectContaining({ targetId: 'nico' }),
+      }),
+    ])
+  })
+
   it('respects the Classic Reality lock while keeping an existing Incoming pact answerable', () => {
     const fixture = createConversationFixture({
       liveSeason: { version: 1, enabled: true, classicHybrid: true, appliedReplyIds: [] },

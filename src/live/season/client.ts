@@ -13,6 +13,7 @@ import {
 } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
 import { prepareLiveSeasonChatRequest } from './chatRequest'
+import { matchesLiveSeasonRequest } from './receiptScope'
 import { fetchLiveSeasonPilot, liveSeasonPilotOrigin } from './pilotTransport'
 import { subscribeBackendAuth } from '../../services/backend/supabaseTransport'
 
@@ -525,6 +526,10 @@ export class LiveSeasonClient {
         throw new Error(result.reason ?? 'provider_unavailable')
       }
       if (result.receipt) {
+        if (!matchesLiveSeasonRequest(result.receipt, pending)) {
+          if (currentScope) this.update({ error: 'stale_context' })
+          throw new Error('stale_context')
+        }
         for (const listener of this.receiptListeners) listener(result.receipt, pending)
       }
       // Canonical action receipts exist before subscribers can render AI prose.

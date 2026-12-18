@@ -3,12 +3,17 @@ import { markLiveSeasonReplyApplied } from '../../store/gameSlice'
 import { recordSocialAction } from '../../social/socialSlice'
 import { isUnrequestedSocialIntent } from './personalDisclosure'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
-import { executeLiveConversationCommand } from './commands'
+import {
+  executeLiveConversationCommand,
+  readPrivateGameVotePromise,
+  voteCommitmentAvailability,
+} from './commands'
 import { recordLiveConversationEntry } from './conversationState'
 import { applyLiveSeasonReplyEffect } from './effects'
 import { canApplyLiveSeasonReply } from './receiptScope'
 import type { LiveSeasonReplyEffect, LiveSeasonReplyReceipt } from './protocol'
 import { normalizeLivePrivateIntent, type LiveConversationEntry } from './conversationTypes'
+import { conversationWithoutVotePromise, votePromiseQuestion } from './votePromiseIntent'
 
 /** Ordinary conversation cannot farm unlimited positive relationship points. */
 function boundedConversationEffect(
@@ -88,7 +93,7 @@ export function applyLiveConversationReceipt(
   }
   if (context.alliance) entry.audienceIds = [...context.alliance.memberIds]
 
-  const intent = receipt.intent
+  const proposedIntent = receipt.intent
     ? normalizeLivePrivateIntent(
         receipt.intent,
         context.humanId,
@@ -96,6 +101,28 @@ export function applyLiveConversationReceipt(
         userText ?? ''
       )
     : undefined
+  const vote =
+    receipt.kind === 'chat' && !context.alliance
+      ? readPrivateGameVotePromise(state.game, receipt.targetId, userText ?? '')
+      : null
+  const voteIntent = vote
+    ? { kind: 'vote_commitment' as const, subjectId: vote.subject.id }
+    : undefined
+  const clarifyingVote = vote?.kind === 'clarify'
+  const intent =
+    vote?.kind === 'commit'
+      ? voteIntent
+      : proposedIntent?.kind === 'vote_commitment' || clarifyingVote
+        ? undefined
+        : proposedIntent
+  if (
+    clarifyingVote &&
+    voteIntent &&
+    !voteCommitmentAvailability(state, receipt.targetId, voteIntent)
+  )
+    entry.reply = votePromiseQuestion(vote.subject.name, context.language)
+  else if (proposedIntent?.kind === 'vote_commitment' && !intent)
+    entry.reply = conversationWithoutVotePromise(receipt.text, context.language)
 
   if (
     receipt.kind === 'chat' &&
@@ -127,7 +154,7 @@ export function applyLiveConversationReceipt(
   }
 
   const effect =
-    receipt.kind === 'initiative' || receipt.intent
+    receipt.kind === 'initiative' || receipt.intent || clarifyingVote
       ? { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
       : boundedConversationEffect(state, receipt)
   if (!applyLiveSeasonReplyEffect(dispatch, getState, { ...receipt, effect })) return null
@@ -152,7 +179,7 @@ export function applyLiveConversationReceipt(
           timestamp: Date.now(),
           source: 'manual',
           visibility: context.alliance ? 'GROUP_VISIBLE' : 'PAIR_ONLY',
-          narrative: receipt.text,
+          narrative: entry.reply,
         },
       })
     )

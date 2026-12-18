@@ -334,7 +334,22 @@ describe('full-season local AI client', () => {
       bodies.push(String(options?.body))
       if (bodies.length === 1) throw new Error('connection lost after dispatch')
       const request = JSON.parse(bodies[0]) as LiveSeasonChatRequest
-      return response({ status: 'ok', chat: status(), receipt: { requestId: request.requestId } })
+      const { seasonId, day, phase, actor } = request.context
+      return response({
+        status: 'ok',
+        chat: status(),
+        receipt: {
+          requestId: request.requestId,
+          seasonId,
+          day,
+          phase,
+          targetId: actor.id,
+          contextKey: getLiveSeasonContextKey(request.context),
+          kind: request.kind,
+          text: 'I heard you.',
+          effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
+        },
+      })
     })
     const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
     client.onReceipt(seenReceipt)
@@ -343,6 +358,53 @@ describe('full-season local AI client', () => {
     await client.send(context(), 'Do you want her to use Safety?')
     expect(bodies).toEqual([bodies[0], bodies[0]])
     expect(seenReceipt).toHaveBeenCalledTimes(1)
+    expect(client.getSnapshot().pending).toBeNull()
+  })
+
+  it('does not publish a receipt or transcript returned for a different housemate', async () => {
+    const seenReceipt = vi.fn()
+    const driftedSession = status()
+    driftedSession.messages = [
+      {
+        id: 'foreign-promise',
+        requestId: 'private-reply',
+        targetId: 'nova',
+        role: 'assistant',
+        text: 'Promise recorded.',
+        day: 2,
+        phase: 'social_1',
+        kind: 'chat',
+      },
+    ]
+    const fetchImpl = vi.fn<typeof fetch>(async (url, options) => {
+      if (String(url).startsWith('/live-season/session')) return response(status())
+      const request = JSON.parse(String(options?.body)) as LiveSeasonChatRequest
+      return response({
+        status: 'ok',
+        chat: driftedSession,
+        receipt: {
+          requestId: request.requestId,
+          seasonId: request.context.seasonId,
+          day: request.context.day,
+          phase: request.context.phase,
+          targetId: 'nova',
+          contextKey: getLiveSeasonContextKey(request.context),
+          kind: 'chat',
+          text: 'Promise recorded.',
+          effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
+          intent: { kind: 'vote_commitment', subjectId: 'kian' },
+        },
+      })
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.onReceipt(seenReceipt)
+    client.setScope('season-1', 2)
+    await client.refresh()
+    await expect(client.send(context(), 'Yes', 'chat', 'private-reply')).rejects.toThrow(
+      'stale_context'
+    )
+    expect(seenReceipt).not.toHaveBeenCalled()
+    expect(client.getSnapshot().session?.messages).toEqual([])
     expect(client.getSnapshot().pending).toBeNull()
   })
 

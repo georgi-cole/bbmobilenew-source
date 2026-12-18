@@ -21,6 +21,7 @@ function isPlainPersonalDisclosure(message: string): boolean {
     return false
 
   return (
+    /^(?:(?:hey|hi|hello)[,!]?\s+)?i (?:really )?like you(?: a lot)?[.!]*$/u.test(text) ||
     /^(?:i (?:am|feel)|i'm|im)\s+(?:(?:quite|a (?:little|bit)|really|pretty|very|so|kind of)\s+)*(?:nervous|anxious|scared|overwhelmed|worried)\b/u.test(
       text
     ) ||

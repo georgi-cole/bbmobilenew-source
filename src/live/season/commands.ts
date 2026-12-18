@@ -72,6 +72,7 @@ import {
 } from './allianceConversation'
 import { getLiveAllianceScope } from './groupScope'
 import type { LiveSeasonContext } from './protocol'
+import { readLiveVotePromise } from './votePromiseIntent'
 import { resolveLanguagePreference } from '../../i18n/languages'
 
 export { LIVE_CONVERSATION_SOCIAL_ACTIONS } from './conversationTypes'
@@ -348,7 +349,7 @@ function incomingOptions(state: RootState, interaction: IncomingInteraction) {
   )
 }
 
-function voteCommitmentAvailability(
+export function voteCommitmentAvailability(
   state: RootState,
   targetId: string,
   intent: LiveConversationIntent
@@ -399,6 +400,21 @@ function voteCommitmentAvailability(
   return null
 }
 
+export function readPrivateGameVotePromise(
+  game: RootState['game'],
+  targetId: string,
+  text: string
+) {
+  const previous = game.liveSeason?.conversationEntries
+    ?.filter((entry) => entry.targetId === targetId && !entry.allianceId)
+    .at(-1)
+  return readLiveVotePromise(
+    text,
+    game.players,
+    previous?.day === game.week && previous.phase === game.phase ? previous : undefined
+  )
+}
+
 function recordVoteCommitment(
   state: RootState,
   command: LiveConversationCommand,
@@ -406,6 +422,14 @@ function recordVoteCommitment(
 ) {
   const reason = voteCommitmentAvailability(state, command.targetId, command.intent)
   if (reason) return { status: 'unavailable' as const, reply: reason }
+  if (command.source === 'ai') {
+    const vote = readPrivateGameVotePromise(state.game, command.targetId, command.userText ?? '')
+    if (vote?.kind !== 'commit' || vote.subject.id !== command.intent.subjectId)
+      return {
+        status: 'unavailable' as const,
+        reply: 'State who you are committing to vote out in this conversation.',
+      }
+  }
   const human = state.game.players.find((player) => player.isUser)!
   const subject = state.game.players.find((player) => player.id === command.intent.subjectId)!
   const alreadyPromisedToKeep =
@@ -507,6 +531,7 @@ function recordVoteCommitment(
         week: command.day,
         phase: command.phase,
         source: 'manual',
+        visibility: 'PAIR_ONLY',
         label: 'Promise recorded',
         narrative: reply,
       },

@@ -243,6 +243,52 @@ describe('hosted Supabase LIVE pilot', () => {
       body: JSON.stringify(body),
     })
 
+  it('only accepts yes in the private chat that asked for a vote promise', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async () =>
+      providerResponse(
+        JSON.stringify({
+          reply: 'I appreciate you telling me.',
+          effect: ZERO,
+          intent: { kind: 'vote_commitment', subjectId: 'kian' },
+        })
+      )
+    )
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const base = context({ language: 'en' })
+    base.cast.push(
+      { id: 'kian', name: 'Kian', status: 'active', isHuman: false },
+      { id: 'nico', name: 'Nico', status: 'active', isHuman: false }
+    )
+    base.activeIds.push('kian', 'nico')
+    const turn = async (targetId: string, requestId: string, text: string) => {
+      const request = command(requestId, { ...base, actor: { ...base.actor, id: targetId } }, text)
+      const response = await handle(post('chat', request))
+      const result = (await response.json()) as LiveSeasonChatResponse
+      expect(result.status).toBe('ok')
+      return result.receipt
+    }
+
+    const question = await turn('nova', 'ask-nova', "Let's attack Kian")
+    expect(question?.text).toBe(
+      'Are you promising to vote to evict Kian today? Reply yes to confirm.'
+    )
+    expect(question?.intent).toBeUndefined()
+    expect((await turn('nico', 'yes-nico', 'Yes'))?.intent).toBeUndefined()
+    expect((await turn('nova', 'confirm-nova', 'Yes'))?.intent).toEqual({
+      kind: 'vote_commitment',
+      subjectId: 'kian',
+    })
+    expect((await turn('nova', 'repeat-yes', 'Yes'))?.intent).toBeUndefined()
+    const nico = await turn('nico', 'like-nico', 'Hey I like you')
+    expect(nico?.text).toBe('I appreciate you telling me.')
+    expect(nico?.intent).toBeUndefined()
+  })
+
   it('accepts Android preflight and delivers a hosted reply for a signed-in Android player', async () => {
     const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
     const handle = createHostedSeasonChat({
@@ -1805,6 +1851,24 @@ describe('full-season local context and exact memory', () => {
 })
 
 describe('unified LIVE conversation contract', () => {
+  it('distinguishes a Bulgarian vote suggestion from an explicit commitment', () => {
+    const reply = { text: 'Слушам те.', effect: ZERO }
+    const suggestion = prepareLiveSeasonReply(
+      command('bg-suggestion', {}, 'Да гласуваме срещу Ali.'),
+      reply
+    )
+    expect(suggestion).toEqual({
+      text: 'Обещаваш ли да гласуваш за изгонването на ali днес? Отговори с „да“, за да потвърдиш.',
+      effect: ZERO,
+    })
+    expect(
+      prepareLiveSeasonReply(command('bg-vote', {}, 'Ще гласувам срещу Ali днес.'), reply).intent
+    ).toEqual({
+      kind: 'vote_commitment',
+      subjectId: 'ali',
+    })
+  })
+
   it('projects current moves into the prompt and declines an unavailable proposal cleanly', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () =>
       providerResponse(
@@ -1916,7 +1980,7 @@ describe('unified LIVE conversation contract', () => {
     },
     {
       intent: { kind: 'vote_commitment', subjectId: 'ali', untilDay: 1 },
-      expected: { kind: 'vote_commitment', subjectId: 'ali', untilDay: 1 },
+      expected: undefined,
     },
     { intent: { kind: 'vote_commitment', subjectId: 'ali', untilDay: 2 }, expected: undefined },
     {
