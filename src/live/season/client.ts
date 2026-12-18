@@ -622,6 +622,10 @@ export function liveSeasonPlayerNotice(reason: string, bg: boolean): string {
     return bg
       ? 'Достъпът ти до чата на живо е спрян. Ако смяташ, че има грешка, изпрати снимка на чата на support@kolequant.xyz.'
       : 'Your Live Chat access has been suspended. If you think this was a mistake, send a screenshot of the chat to support@kolequant.xyz.'
+  if (reason === 'vip_required')
+    return bg
+      ? 'Използва петте си безплатни разговора за този ден в играта. За още е нужен VIP.'
+      : 'You used your five free Live Chat interactions for this game day. VIP unlocks more.'
   if (reason === 'daily_limit')
     return bg ? 'Силата се възстановява на следващия ден.' : 'Power returns on the next game day.'
   if (reason === 'season_limit')

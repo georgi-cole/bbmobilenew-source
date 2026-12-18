@@ -27,6 +27,35 @@
   margin-bottom: 0.4rem;
 }
 
+.live-season-chat__fold {
+  margin-inline-start: auto;
+  display: grid;
+  place-items: center;
+  flex: 0 0 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 1px solid rgba(212, 185, 140, 0.3);
+  border-radius: 0.65rem;
+  background: rgba(25, 16, 36, 0.65);
+  color: #efdbac;
+}
+
+.live-season-chat__power-meters + .live-season-chat__fold {
+  margin-inline-start: 0;
+}
+
+.live-season-chat__fold span {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-inline-end: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  transform: translateY(0.1rem) rotate(225deg);
+}
+
+.live-season-chat__fold[aria-expanded='false'] span {
+  transform: translateY(-0.1rem) rotate(45deg);
+}
+
 .live-season-chat__heading h3,
 .live-season-settings h2 {
   margin: 0;

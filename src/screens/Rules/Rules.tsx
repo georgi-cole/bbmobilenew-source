@@ -126,7 +126,7 @@ const CHAPTERS = {
       },
       {
         title: 'Check your Power',
-        copy: 'The Power meter shows how much Live Chat you have left for the day. Your regular Social moves and Incoming choices are available as you play.',
+        copy: 'You get five free Live Chat interactions per game day. VIP unlocks more within the Power meter. Fold Live Chat any time to reach your Social moves and Incoming choices.',
       },
       {
         title: 'House rules',

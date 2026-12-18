@@ -6,6 +6,7 @@ export type LiveSeasonRequestKind = 'chat' | 'initiative'
 
 export const LIVE_SEASON_TEST_POLICY = Object.freeze({
   dailyReplies: 30,
+  freeChatInteractions: 5,
   dailyConfessionalReplies: 5,
   seasonRequests: 200,
   dailyInitiatives: 1,

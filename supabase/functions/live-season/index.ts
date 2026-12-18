@@ -1,3 +1,5 @@
+import { createAppleVipVerifier } from '../_shared/appleLiveVip.ts'
+import { createLiveVipVerifier, liveVipProductIds } from '../_shared/liveVip.mjs'
 import { createHostedSeasonChat } from '../../../server/live/hostedSeasonChat.ts'
 import { createHostedSeasonStore } from '../../../server/live/hostedSeasonStore.ts'
 import { createLivePlayerAuth } from '../../../server/live/testerAuth.ts'
@@ -20,6 +22,12 @@ function createHandler(): (request: Request) => Response | Promise<Response> {
     )
     return createHostedSeasonChat({
       store,
+      verifyVip: createLiveVipVerifier({
+        bundleId: 'com.georgicole.thebigeye',
+        productIds: liveVipProductIds(Deno.env.get('LIVE_VIP_PRODUCT_ID')),
+        verifyApple: createAppleVipVerifier('com.georgicole.thebigeye', 6828006735),
+        googleKey: Deno.env.get('LIVE_VIP_GOOGLE_PLAY_KEY'),
+      }),
       authenticateTester: createLivePlayerAuth({
         supabaseUrl,
         publishableKey: projectKey(

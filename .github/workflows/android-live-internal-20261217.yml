@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - release/testflight-live-polish-20261218
+      - release/testflight-live-vip-20261218
     paths:
       - .github/workflows/android-live-internal-20261217.yml
 
@@ -146,6 +147,13 @@ jobs:
         with:
           packages: platform-tools
       - run: npm ci
+
+      - name: Configure Android VIP verification
+        if: github.ref == 'refs/heads/release/testflight-live-vip-20261218'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          LIVE_VIP_GOOGLE_PLAY_KEY: ${{ secrets.LIVE_VIP_GOOGLE_PLAY_KEY || secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: node scripts/configure-live-vip-verifier.mjs
 
       - name: Configure Android distribution services
         env:

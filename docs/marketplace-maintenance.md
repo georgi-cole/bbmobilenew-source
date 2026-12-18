@@ -897,3 +897,8 @@ store listings or change configured prices.
   the existing Social cards when the AI allowance is unavailable. The test
   uses the existing season rules for Social actions and alliance decisions.
   Store listings, pricing, and access rules are unchanged.
+
+- 2026-12-18. Reviewed the Live Chat allowance in internal testing. Five player
+  interactions per game day are included for everyone. The existing permanent
+  VIP purchase provides the higher allowance. The Marketplace uses the same
+  checkout and purchase restoration flows.

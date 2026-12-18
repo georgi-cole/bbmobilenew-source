@@ -430,6 +430,22 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(screen.getByRole('textbox', { name: 'Твоето съобщение' })).toHaveValue('Въпрос за Lia')
   })
 
+  it('folds the active chat without losing the draft', () => {
+    mocked.language = 'en'
+    render(<LiveSeasonConversation target={lia} />)
+    const composer = screen.getByRole('textbox', { name: 'Your message' })
+    fireEvent.change(composer, { target: { value: 'Could we talk about the vote?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Fold Live Chat' }))
+    expect(composer).not.toBeVisible()
+    expect(screen.getByRole('button', { name: 'Expand Live Chat' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Live Chat' }))
+    expect(composer).toBeVisible()
+    expect(composer).toHaveValue('Could we talk about the vote?')
+  })
+
   it('shows a host notice and keeps history instead of the composer at the daily limit', () => {
     mocked.language = 'en-US'
     mocked.client.session!.available = false

@@ -18,7 +18,7 @@ await build({
     emptyOutDir: false,
     target: 'es2022',
     rollupOptions: {
-      external: [/^node:/],
+      external: [/^node:/, /^npm:/],
       output: { entryFileNames: 'index.mjs' },
     },
   },

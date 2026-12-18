@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - release/testflight-live-polish-20261218
+      - release/testflight-live-vip-20261218
     paths:
       - .github/workflows/ios-live-profile-age-20261218.yml
 

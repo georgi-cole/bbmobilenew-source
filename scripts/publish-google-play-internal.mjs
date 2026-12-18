@@ -212,6 +212,7 @@ async function main() {
       ![
         'refs/heads/release/testflight-live-android-20261217',
         'refs/heads/release/testflight-live-polish-20261218',
+        'refs/heads/release/testflight-live-vip-20261218',
       ].includes(process.env.GITHUB_REF) ||
       process.env.ANDROID_DISTRIBUTION !== 'internal'
     )

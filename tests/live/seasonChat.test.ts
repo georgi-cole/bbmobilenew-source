@@ -385,6 +385,50 @@ describe('hosted Supabase LIVE pilot', () => {
     expect(unrelated.headers.has('access-control-allow-origin')).toBe(false)
   })
 
+  it('shares five free Live Chat turns across guests and checks ownership before admitting more', async () => {
+    let owned = false
+    const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+    const handle = createHostedSeasonChat({
+      store: {
+        ...hostedStore(),
+        hasVip: async (owner) => owner === 'tester' && owned,
+        recordVip: async (owner, purchaseHash) =>
+          (owned = owner === 'tester' && purchaseHash === 'verified'),
+      },
+      verifyVip: async (owner, input) =>
+        owner === 'tester' && input === 'valid-proof' ? 'verified' : null,
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    for (let turn = 0; turn < 5; turn++) {
+      const result = await (await handle(post('chat', command('free-' + turn)))).json()
+      expect(result).toMatchObject({
+        status: 'ok',
+        chat: { limit: { dailyReplies: 5, remainingReplies: 4 - turn } },
+      })
+    }
+    const next = command('sixth-chat')
+    expect(await (await handle(post('chat', next))).json()).toMatchObject({
+      reason: 'vip_required',
+    })
+    expect(fetchProvider).toHaveBeenCalledTimes(5)
+    const verify = (proof: unknown) =>
+      handle(
+        new Request(hostedOrigin + 'vip', {
+          method: 'POST',
+          headers: { ...auth, 'content-type': 'application/json' },
+          body: JSON.stringify(proof),
+        })
+      )
+    expect((await verify({ vip: true })).status).toBe(403)
+    expect(await (await verify('valid-proof')).json()).toEqual({ active: true })
+    expect(await (await handle(post('chat', next))).json()).toMatchObject({
+      status: 'ok',
+      chat: { limit: { dailyReplies: 30, remainingReplies: 24 } },
+    })
+  })
+
   it('reports the hosted Confessional allocation and admits a social reply after it is used', async () => {
     const fetchProvider = vi.fn<typeof fetch>(async (_url, init) =>
       JSON.parse(String(init?.body)).generationConfig.responseJsonSchema.required.length === 1

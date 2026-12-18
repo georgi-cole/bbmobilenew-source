@@ -29,6 +29,12 @@ export function createHostedSeasonStore(projectUrl: string, key: string): Hosted
   }
 
   return {
+    hasVip: (owner) => rpc<boolean>('live_chat_has_vip', { p_player: owner }),
+    recordVip: (owner, purchaseHash) =>
+      rpc<boolean>('live_chat_record_vip', {
+        p_player: owner,
+        p_purchase_hash: purchaseHash,
+      }),
     async moderate(owner, turn) {
       const result = await rpc<number>(
         'live_chat_moderate',

@@ -1,0 +1,28 @@
+.live-vip-gate {
+  margin-block: 0.35rem;
+}
+
+.live-vip-gate > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.live-vip-gate a,
+.live-vip-gate button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid rgba(212, 185, 140, 0.45);
+  border-radius: 0.55rem;
+  background: rgba(25, 16, 36, 0.8);
+  color: #efdbac;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.live-vip-gate p {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+}

@@ -83,6 +83,8 @@ export interface HostedLiveState {
 }
 
 export interface HostedLiveStore {
+  hasVip?(owner: string): Promise<boolean>
+  recordVip?(owner: string, purchaseHash: string): Promise<boolean>
   moderate?(
     owner: string,
     turn?: { seasonId: string; requestId: string; text: string; conversation?: string }
@@ -113,6 +115,9 @@ function counts(season: Season | null, day: number) {
       ({ kind, outcome }) => kind !== 'initiative' && outcome?.status === 'ok'
     ).length,
     reserved: today.filter(({ kind, outcome }) => kind !== 'initiative' && !outcome).length,
+    chatDelivered: today.filter(({ kind, outcome }) => kind === 'chat' && outcome?.status === 'ok')
+      .length,
+    chatReserved: today.filter(({ kind, outcome }) => kind === 'chat' && !outcome).length,
     initiatives: today.filter(({ kind }) => kind === 'initiative').length,
     confessionalCommitted: today.filter(
       ({ kind, outcome }) => kind === 'confessional' && (!outcome || outcome.status === 'ok')
@@ -134,7 +139,8 @@ function unavailable(
   kind: Turn['kind'],
   keyId: string,
   now: number,
-  hasBackups: boolean
+  hasBackups: boolean,
+  vip: boolean
 ) {
   if (state.global.rejectedKey === keyId) return 'provider_auth_error'
   if (state.global.frozen) return 'accounting_frozen'
@@ -147,6 +153,12 @@ function unavailable(
     return 'initiative_limit'
   if (kind !== 'initiative' && daily.delivered + daily.reserved >= LIMIT.dailyReplies)
     return 'daily_limit'
+  if (
+    kind === 'chat' &&
+    !vip &&
+    daily.chatDelivered + daily.chatReserved >= LIMIT.freeChatInteractions
+  )
+    return 'vip_required'
   if (kind === 'confessional' && daily.confessionalCommitted >= LIMIT.dailyConfessionalReplies)
     return 'confessional_daily_limit'
   if (state.global.committed + LIMIT.reservationMicroEur > LIMIT.globalLimitMicroEur)
@@ -160,13 +172,14 @@ function status(
   day: number,
   keyId: string,
   now: number,
-  hasBackups: boolean
+  hasBackups: boolean,
+  vip: boolean
 ): LiveSeasonStatus {
   const daily = counts(state.season, day)
   const budget = summarizeLiveBudget(state.season?.budget ?? createLiveBudget())
   const pool = budget.pools.chat
   const reason =
-    unavailable(state, day, 'chat', keyId, now, hasBackups) ??
+    unavailable(state, day, 'chat', keyId, now, hasBackups, vip) ??
     (budget.total.committedMicroEur + LIMIT.reservationMicroEur >
       LIVE_BUDGET_POLICY.aiLimitMicroEur ||
     pool.committedMicroEur + LIMIT.reservationMicroEur > LIVE_BUDGET_POLICY.pools.chat
@@ -185,9 +198,17 @@ function status(
     verified: state.season?.requests.some(({ outcome }) => outcome?.status === 'ok') ?? false,
     messages: state.season?.messages ?? [],
     limit: {
-      dailyReplies: LIMIT.dailyReplies,
+      dailyReplies: vip ? LIMIT.dailyReplies : LIMIT.freeChatInteractions,
       deliveredReplies: daily.delivered,
-      remainingReplies: Math.max(0, LIMIT.dailyReplies - daily.delivered - daily.reserved),
+      remainingReplies: Math.max(
+        0,
+        Math.min(
+          LIMIT.dailyReplies - daily.delivered - daily.reserved,
+          vip
+            ? LIMIT.dailyReplies
+            : LIMIT.freeChatInteractions - daily.chatDelivered - daily.chatReserved
+        )
+      ),
       confessionalPower: {
         daily: LIMIT.dailyConfessionalReplies,
         remaining: Math.max(
@@ -280,6 +301,7 @@ function prepareOutcome(
 export function createHostedSeasonChat({
   store,
   authenticateTester,
+  verifyVip,
   geminiKey,
   geminiFallbacks = [],
   openaiKey,
@@ -289,6 +311,7 @@ export function createHostedSeasonChat({
 }: {
   store: HostedLiveStore
   authenticateTester: (request: Request) => Promise<string | null>
+  verifyVip?: (owner: string, input: unknown) => Promise<string | null>
   geminiKey: string
   geminiFallbacks?: readonly Exclude<LiveGeminiProvider, 'gemini'>[]
   openaiKey?: string
@@ -464,8 +487,8 @@ export function createHostedSeasonChat({
     return { outcome, cost, rejectedKey, cooldown, geminiQuotaUntil, openaiCooldown }
   }
 
-  const currentStatus = (state: HostedLiveState, seasonId: string, day: number) =>
-    status(state, seasonId, day, keyId, now(), hasBackups)
+  const currentStatus = (state: HostedLiveState, seasonId: string, day: number, vip: boolean) =>
+    status(state, seasonId, day, keyId, now(), hasBackups, vip)
   const json = (body: unknown, code = 200) =>
     Response.json(body, { status: code, headers: responseHeaders })
   const responseHeaders = {
@@ -479,8 +502,9 @@ export function createHostedSeasonChat({
   async function send(owner: string, turn: Turn, checkOnly: boolean) {
     const { seasonId, day } = turn.context
     const digest = fingerprint(turn)
+    const vip = (await store.hasVip?.(owner)) === true
     const chatStatus = (state: HostedLiveState, revoked = false): LiveSeasonStatus => ({
-      ...currentStatus(state, seasonId, day),
+      ...currentStatus(state, seasonId, day, vip),
       ...(revoked ? { available: false, reason: 'live_chat_revoked' } : {}),
     })
     const render = (state: HostedLiveState, outcome: Outcome) =>
@@ -502,7 +526,7 @@ export function createHostedSeasonChat({
       }
       if (checkOnly) return reject(state, 'request_not_received', 404)
       if (!season) return reject(state, 'season_limit')
-      const reason = unavailable(state, day, turn.kind, keyId, now(), hasBackups)
+      const reason = unavailable(state, day, turn.kind, keyId, now(), hasBackups, vip)
       if (reason) return reject(state, reason)
       let history: LiveSeasonMessage[] = []
       if (turn.kind !== 'confessional') {
@@ -665,7 +689,8 @@ export function createHostedSeasonChat({
       const chat = path === '/live-season/chat'
       const checkReply = path === '/live-season/check-reply'
       const confessional = path === '/live-season/confessional'
-      if (!access && !session && !chat && !checkReply && !confessional)
+      const vipSync = path === '/live-season/vip'
+      if (!access && !session && !chat && !checkReply && !confessional && !vipSync)
         return json({ status: 'rejected', reason: 'not_found' }, 404)
       if (request.method !== (access || session ? 'GET' : 'POST'))
         return json({ status: 'rejected', reason: 'method_not_allowed' }, 405)
@@ -684,7 +709,11 @@ export function createHostedSeasonChat({
           !isLiveSeasonDay(day)
         )
           return json({ status: 'rejected', reason: 'invalid_command' }, 422)
-        const state = currentStatus(await snapshot(tester, seasonId), seasonId, day)
+        const [snapshotState, hasVip] = await Promise.all([
+          snapshot(tester, seasonId),
+          store.hasVip?.(tester),
+        ])
+        const state = currentStatus(snapshotState, seasonId, day, hasVip === true)
         return json(
           (await store.moderate?.(tester)) === 3
             ? { ...state, available: false, reason: 'live_chat_revoked' }
@@ -702,6 +731,14 @@ export function createHostedSeasonChat({
         body = await boundedJson(request, LIMIT.maxRequestBytes)
       } catch {
         return json({ status: 'rejected', reason: 'invalid_command' }, 422)
+      }
+      if (vipSync) {
+        if (await store.hasVip?.(tester)) return json({ active: true })
+        const purchaseHash = await verifyVip?.(tester, body)
+        const active = purchaseHash
+          ? (await store.recordVip?.(tester, purchaseHash)) === true
+          : false
+        return json({ active }, active ? 200 : 403)
       }
       const turn = confessional
         ? parseLiveConfessionalRequest(body)
