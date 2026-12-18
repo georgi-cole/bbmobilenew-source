@@ -1,4 +1,4 @@
-name: Configure Betrayals Play VIP verification
+name: Verify Google Play VIP access for both games
 
 on:
   push:
@@ -35,28 +35,73 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
           create_credentials_file: false
           export_environment_variables: false
-      - name: Configure the dedicated Betrayals Edge Function secret
+      - name: Check both apps and configure the Betrayals Edge Function secret
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
-          LIVE_VIP_GOOGLE_PLAY_KEY: ${{ secrets.BETRAYALS_LIVE_VIP_GOOGLE_PLAY_KEY || secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          BETRAYALS_PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
+          BETRAYALS_PLAY_KEY: ${{ secrets.BETRAYALS_LIVE_VIP_GOOGLE_PLAY_KEY || secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          ORIGINAL_PLAY_KEY: ${{ secrets.LIVE_VIP_GOOGLE_PLAY_KEY || secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           node --input-type=module <<'JS'
-          const { GITHUB_REPOSITORY, GITHUB_REF, SUPABASE_ACCESS_TOKEN, PLAY_TOKEN, LIVE_VIP_GOOGLE_PLAY_KEY } = process.env
+          import { sign } from 'node:crypto'
+          const { GITHUB_REPOSITORY, GITHUB_REF, SUPABASE_ACCESS_TOKEN, BETRAYALS_PLAY_TOKEN, BETRAYALS_PLAY_KEY, ORIGINAL_PLAY_KEY } = process.env
           if (GITHUB_REPOSITORY !== 'georgi-cole/bbmobilenew-source' || GITHUB_REF !== 'refs/heads/release/provision-betrayals-play-vip-20261218') throw Error('Unexpected release source.')
-          if (!SUPABASE_ACCESS_TOKEN || !PLAY_TOKEN || !LIVE_VIP_GOOGLE_PLAY_KEY) throw Error('Existing Play and Supabase credentials are required.')
-          const app = 'com.georgicole.thebigeye.betrayals'
-          const check = await fetch('https://androidpublisher.googleapis.com/androidpublisher/v3/applications/' + app + '/purchases/products/' + app + '.vip/tokens/verification-permission-check', {
-            headers: { authorization: 'Bearer ' + PLAY_TOKEN },
-            redirect: 'error', signal: AbortSignal.timeout(15000),
-          })
-          if (![400, 404, 410].includes(check.status)) throw Error('Google Play did not accept the purchase verification check for Betrayals (HTTP ' + check.status + ').')
+          if (!SUPABASE_ACCESS_TOKEN || !BETRAYALS_PLAY_TOKEN || !BETRAYALS_PLAY_KEY || !ORIGINAL_PLAY_KEY) throw Error('Existing Play and Supabase credentials are required.')
+          const approvedAccount = 'big-eye-play-upload@the-big-eye-sign-in.iam.gserviceaccount.com'
+          if (JSON.parse(BETRAYALS_PLAY_KEY).client_email !== approvedAccount) throw Error('The Betrayals key does not match the approved Play service account.')
+
+          async function getPlayToken(credential) {
+            if (credential === BETRAYALS_PLAY_KEY) return BETRAYALS_PLAY_TOKEN
+            const { client_email, private_key } = JSON.parse(credential)
+            const audience = 'https://oauth2.googleapis.com/token'
+            const now = Math.floor(Date.now() / 1000)
+            const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
+            const header = encode({ alg: 'RS256', typ: 'JWT' })
+            const claims = encode({ iss: client_email, aud: audience, scope: 'https://www.googleapis.com/auth/androidpublisher', iat: now, exp: now + 300 })
+            const unsigned = `${header}.${claims}`
+            const assertion = `${unsigned}.${sign('RSA-SHA256', Buffer.from(unsigned), private_key).toString('base64url')}`
+            const response = await fetch(audience, {
+              method: 'POST',
+              body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+              redirect: 'error', signal: AbortSignal.timeout(15000),
+            })
+            if (!response.ok) throw Error('Google OAuth failed (HTTP ' + response.status + ').')
+            return (await response.json()).access_token
+          }
+
+          async function probe(label, app, accessToken) {
+            const base = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${app}`
+            const read = (suffix) => fetch(base + suffix, {
+              headers: { authorization: 'Bearer ' + accessToken },
+              redirect: 'error', signal: AbortSignal.timeout(15000),
+            })
+            const check = await read(`/purchases/products/${app}.vip/tokens/verification-permission-check`)
+            const passed = [400, 404, 410].includes(check.status)
+            if (passed) {
+              console.log(`${label}: purchase verification endpoint is accessible (HTTP ${check.status} for the test token).`)
+              return true
+            }
+            const error = (await check.json().catch(() => null))?.error
+            const reason = error?.errors?.[0]?.reason ?? error?.status
+            const safeReason = typeof reason === 'string' && /^[a-zA-Z_]{1,60}$/.test(reason) ? reason : 'unspecified'
+            const endTime = Date.now() - 10_000
+            const voided = await read(`/purchases/voidedpurchases?startTime=${endTime - 1}&endTime=${endTime}&maxResults=1`)
+            await voided.body?.cancel()
+            console.log(`${label}: purchase verification HTTP ${check.status} (${safeReason}), read-only permissions probe HTTP ${voided.status}.`)
+            return false
+          }
+
           const setup = await fetch('https://api.supabase.com/v1/projects/cdmimfqlytkdqiryzeat/secrets', {
             method: 'POST',
             headers: { authorization: 'Bearer ' + SUPABASE_ACCESS_TOKEN, 'content-type': 'application/json' },
-            body: JSON.stringify([{ name: 'LIVE_VIP_GOOGLE_PLAY_KEY', value: LIVE_VIP_GOOGLE_PLAY_KEY }]),
+            body: JSON.stringify([{ name: 'LIVE_VIP_GOOGLE_PLAY_KEY', value: BETRAYALS_PLAY_KEY }]),
             redirect: 'error', signal: AbortSignal.timeout(15000),
           })
           if (!setup.ok) throw Error('Supabase rejected Betrayals verifier provisioning (HTTP ' + setup.status + ').')
-          console.log('Google Play VIP verification is configured for Betrayals.')
+          console.log('Betrayals has the approved Google Play purchase verifier in its Edge Function configuration.')
+          const ready = await Promise.all([
+            getPlayToken(ORIGINAL_PLAY_KEY).then((token) => probe('The Big Eye', 'com.georgicole.thebigeye', token)),
+            probe('Betrayals', 'com.georgicole.thebigeye.betrayals', BETRAYALS_PLAY_TOKEN),
+          ])
+          if (!ready.every(Boolean)) throw Error('Google Play purchase access has not been verified for both apps.')
           JS
