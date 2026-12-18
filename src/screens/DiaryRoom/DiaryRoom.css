@@ -990,6 +990,16 @@
   }
 }
 
+.diary-room__live-power {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.4rem;
+  color: #dacbe6;
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .diary-room__confess-form {
   display: flex;
   flex-direction: column;

@@ -1457,10 +1457,11 @@ describe('SocialPanelV2 – scoped alliance consultation', () => {
       })
     )
 
-    const focusTags = document.querySelector('.sp2-focus__tags')
-    expect(focusTags).not.toBeNull()
-    expect(within(focusTags as HTMLElement).getByText('Pact')).toBeInTheDocument()
-    expect(within(focusTags as HTMLElement).queryByText('Alliance')).not.toBeInTheDocument()
+    const focus = screen.getByText('Your read on').closest('.sp2-focus__copy')!
+    expect(within(focus as HTMLElement).getByLabelText('Shared commitments')).toHaveTextContent(
+      `Pact · ${target.name}`
+    )
+    expect(within(focus as HTMLElement).queryByText('Alliance')).not.toBeInTheDocument()
   })
 })
 
@@ -1693,6 +1694,31 @@ describe('SocialPanelV2 – integrated alliance actions', () => {
     expect(Object.values(store.getState().social.reality.allianceManagement.requests)).toHaveLength(
       0
     )
+  })
+
+  it('shows a single named badge for the current personal pact', () => {
+    const store = makeStore({ phase: 'social_1', dramaMode: true })
+    const game = store.getState().game
+    const human = game.players.find((player) => player.isUser)!
+    const candidate = game.players.find((player) => !player.isUser && player.status === 'active')!
+    const reality = structuredClone(store.getState().social.reality)
+    createRealityAlliance(reality, {
+      id: 'focused-pact',
+      kind: 'PACT',
+      founderIds: [human.id, candidate.id],
+      memberIds: [],
+      purpose: 'Mutual protection',
+      at: { day: game.week, phase: game.phase },
+    })
+    store.dispatch(replaceRealityDomain(reality))
+    store.dispatch(openSocialPanel())
+    renderPanel(store)
+    fireEvent.click(screen.getAllByRole('button', { name: new RegExp(candidate.name, 'i') })[0]!)
+    const focus = screen.getByText('Your read on').closest('.sp2-focus__copy')!
+    expect(within(focus as HTMLElement).getByLabelText('Shared commitments')).toHaveTextContent(
+      `New pact · ${candidate.name}`
+    )
+    expect(within(focus as HTMLElement).queryByText(/^New pact$/i)).toBeNull()
   })
 
   it('charges two energy for a new pact from the integrated alliance action card', () => {

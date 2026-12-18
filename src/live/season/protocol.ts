@@ -6,6 +6,7 @@ export type LiveSeasonRequestKind = 'chat' | 'initiative'
 
 export const LIVE_SEASON_TEST_POLICY = Object.freeze({
   dailyReplies: 30,
+  dailyConfessionalReplies: 5,
   seasonRequests: 200,
   dailyInitiatives: 1,
   maxTextCharacters: 800,
@@ -224,6 +225,7 @@ export interface LiveSeasonStatus {
     dailyReplies: number
     deliveredReplies: number
     remainingReplies: number
+    confessionalPower?: { daily: number; remaining: number }
     seasonRequests: number
     seasonRequestLimit: number
     committedMicroEur: number

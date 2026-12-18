@@ -5,6 +5,7 @@ import type { Player } from '../../types'
 import type { LiveSeasonClientState } from './client'
 import type { LiveSeasonContext } from './protocol'
 import type { LiveConversationEntry } from './conversationTypes'
+import { setLiveReplyLike } from './conversationState'
 import { conversationTimeline } from './conversationTimeline'
 import LiveSeasonConversation from './LiveSeasonConversation'
 import LiveSeasonSettings from './LiveSeasonSettings'
@@ -19,13 +20,14 @@ const mocked = vi.hoisted(() => ({
   retry: vi.fn(),
   refresh: vi.fn(),
   moves: vi.fn(),
+  dispatch: vi.fn(),
 }))
 
 vi.mock('../../store/hooks', () => ({
   useAppSelector: (selector: (state: RootState) => unknown) => selector(mocked.state),
 }))
 vi.mock('react-redux', () => ({
-  useStore: () => ({ getState: () => mocked.state }),
+  useStore: () => ({ getState: () => mocked.state, dispatch: mocked.dispatch }),
 }))
 vi.mock('../../i18n', () => ({ useI18n: () => ({ language: mocked.language }) }))
 vi.mock('./runtime', () => ({
@@ -183,6 +185,73 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('LIVE conversation within the normal Social panel', () => {
+  it('lets players double-tap or use the heart button on housemate replies', () => {
+    mocked.language = 'en-US'
+    const { rerender } = render(<LiveSeasonConversation target={lia} />)
+    const reply = screen.getByRole('article')
+    const heart = within(reply).getByRole('button', { name: 'Like message' })
+    expect(heart).toHaveAttribute('aria-pressed', 'false')
+    const touch = () => {
+      const event = new Event('pointerup', { bubbles: true })
+      Object.assign(event, { pointerType: 'touch', isPrimary: true, clientX: 30, clientY: 40 })
+      fireEvent(reply, event)
+    }
+    touch()
+    expect(mocked.dispatch).not.toHaveBeenCalled()
+    touch()
+    expect(mocked.dispatch).toHaveBeenLastCalledWith(
+      setLiveReplyLike({ seasonId: 'live-run', requestId: 'request-1', liked: true })
+    )
+    mocked.state.game.liveSeason!.likedLiveReplies = ['request-1']
+    rerender(<LiveSeasonConversation target={lia} />)
+    expect(heart).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(heart)
+    expect(mocked.dispatch).toHaveBeenLastCalledWith(
+      setLiveReplyLike({ seasonId: 'live-run', requestId: 'request-1', liked: false })
+    )
+    expect(mocked.send).not.toHaveBeenCalled()
+  })
+
+  it('shows a housemate like on the player line and excludes service replies from reactions', () => {
+    mocked.language = 'en-US'
+    mocked.state.game.liveSeason!.conversationEntries = [
+      {
+        id: 'helpful-word',
+        requestId: 'request-like',
+        targetId: 'lia',
+        day: 7,
+        phase: 'social_1',
+        createdAt: 12,
+        source: 'ai',
+        userText: 'You handled that situation pretty well.',
+        reply: 'Thanks for saying that.',
+        likedByHousemate: true,
+        status: 'completed',
+      },
+      {
+        id: 'service-note',
+        requestId: 'request-service',
+        targetId: 'lia',
+        day: 7,
+        phase: 'social_1',
+        createdAt: 13,
+        source: 'ai',
+        userText: 'Can you make that deal?',
+        reply: 'The current vote is closed.',
+        replySpeaker: 'system',
+        status: 'stale',
+      },
+    ]
+    render(<LiveSeasonConversation target={lia} />)
+    const likedMessage = screen.getByText('Lia liked your message').closest('article')!
+    const notice = screen.getByText('The current vote is closed.').closest('article')!
+    expect(within(likedMessage).getByText('You handled that situation pretty well.')).toBeVisible()
+    expect(within(notice).queryByRole('button')).not.toBeInTheDocument()
+    fireEvent.doubleClick(notice)
+    fireEvent.doubleClick(likedMessage)
+    expect(mocked.dispatch).not.toHaveBeenCalled()
+  })
+
   it('keeps the composer and draft available after one unconfirmed provider reply', async () => {
     mocked.language = 'en-US'
     mocked.send.mockImplementationOnce(async () => {
@@ -203,6 +272,27 @@ describe('LIVE conversation within the normal Social panel', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
     await waitFor(() => expect(message).toHaveValue(''))
     expect(screen.queryByText(/What were you saying/)).not.toBeInTheDocument()
+  })
+
+  it('keeps an unavailable move notice in its own thread without adding a housemate reply', async () => {
+    mocked.language = 'en-US'
+    mocked.send.mockImplementation(async () => {
+      mocked.client.error = 'conversation_move_unavailable'
+      throw new Error('conversation_move_unavailable')
+    })
+    const { rerender } = render(<LiveSeasonConversation target={lia} />)
+    const message = screen.getByRole('textbox', { name: 'Your message' })
+    const oldReplies = within(screen.getByRole('log')).getAllByRole('article').length
+    fireEvent.change(message, { target: { value: 'Could you check who he will nominate?' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+    await waitFor(() => expect(message).toBeEnabled())
+    expect(message).toHaveValue('Could you check who he will nominate?')
+    expect(within(screen.getByRole('log')).getAllByRole('article')).toHaveLength(oldReplies)
+    expect(screen.getByText('The Big Eye')).toBeVisible()
+    expect(screen.getByText(/Try rephrasing or choose a Social action/)).toBeVisible()
+    rerender(<LiveSeasonConversation target={finn} />)
+    expect(screen.queryByText(/Try rephrasing or choose a Social action/)).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Your message' })).toBeEnabled()
   })
 
   it('shows the Classic fallback message without exposing AI setup controls', () => {

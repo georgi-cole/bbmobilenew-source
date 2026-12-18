@@ -287,6 +287,35 @@ describe('hosted Supabase LIVE pilot', () => {
     expect(unrelated.headers.has('access-control-allow-origin')).toBe(false)
   })
 
+  it('reports the hosted Confessional allocation and admits a social reply after it is used', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async (_url, init) =>
+      JSON.parse(String(init?.body)).generationConfig.responseJsonSchema.required.length === 1
+        ? providerResponse('{"reply":"I am listening."}')
+        : providerResponse()
+    )
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const budget = LIVE_SEASON_TEST_POLICY.dailyConfessionalReplies
+    for (let i = 0; i < budget; i++) {
+      const result = await (
+        await handle(post('confessional', confessional('hosted-diary-' + i)))
+      ).json()
+      expect(result).toMatchObject({
+        status: 'ok',
+        chat: { limit: { confessionalPower: { daily: budget, remaining: budget - i - 1 } } },
+      })
+    }
+    expect(
+      await (await handle(post('confessional', confessional('hosted-over')))).json()
+    ).toMatchObject({ reason: 'confessional_daily_limit' })
+    expect((await (await handle(post('chat', command('still-social')))).json()).status).toBe('ok')
+    expect(fetchProvider).toHaveBeenCalledTimes(budget + 1)
+  })
+
   it('accepts any signed-in player and keeps receipts private across workers', async () => {
     const primary = { authorization: 'Bearer 00000000-0000-0000-0000-000000000001' }
     const relay = { authorization: 'Bearer 00000000-0000-0000-0000-000000000002' }
@@ -371,6 +400,245 @@ describe('hosted Supabase LIVE pilot', () => {
       chat: { limit: { seasonRequests: 2, deliveredReplies: 1 } },
     })
     expect(fetchProvider).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not insert repeated canned replies for unavailable moves or block the next message', async () => {
+    const reply = 'A little rattled, but I’m all right. Thanks for asking.'
+    const fetchProvider = vi.fn<typeof fetch>(async () =>
+      providerResponse(
+        JSON.stringify({ reply, effect: ZERO, intent: { kind: 'investigate', subjectId: 'rae' } })
+      )
+    )
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const situation = {
+      language: 'en' as const,
+      lohId: 'finn',
+      moves: {
+        social: {},
+        alliances: {},
+        pact: false,
+        found: false,
+        voteTargets: [],
+        investigationContacts: ['finn'],
+        reportContacts: [],
+      },
+    }
+    for (const [id, message] of [
+      ['ask', 'Try to find out who his target is.'],
+      ['repeat', 'Can you find out who he wants to target?'],
+    ]) {
+      const result = await handle(post('chat', command(id, situation, message)))
+      expect(await result.json()).toMatchObject({
+        status: 'fallback',
+        reason: 'conversation_move_unavailable',
+        chat: { available: true, messages: [] },
+      })
+    }
+    fetchProvider.mockImplementationOnce(async () =>
+      providerResponse(
+        JSON.stringify({ reply, effect: ZERO, intent: { kind: 'social', actionId: 'reassure' } })
+      )
+    )
+    const recovered = await handle(post('chat', command('check-in', situation, 'Are you OK Lia?')))
+    expect(await recovered.json()).toMatchObject({
+      status: 'ok',
+      receipt: { text: reply, effect: ZERO },
+      chat: {
+        messages: [{ role: 'user' }, { role: 'assistant', text: reply }],
+      },
+    })
+    expect(fetchProvider).toHaveBeenCalledTimes(3)
+  })
+
+  it('switches quota-limited Gemini models and settles one receipt', async () => {
+    const reply = 'What did you notice before they changed the subject?'
+    const fetchProvider = vi.fn<typeof fetch>(async (url, init) => {
+      const { hostname, pathname } = new URL(String(url))
+      expect(hostname).toBe('generativelanguage.googleapis.com')
+      const headers = new Headers(init?.headers)
+      expect(headers.get('x-goog-api-key')).toBe(TEST_KEY)
+      expect(headers.has('Authorization')).toBe(false)
+      if (!pathname.includes('gemini-3-flash-preview')) {
+        return new Response(null, { status: 429, headers: { 'Retry-After': '60' } })
+      }
+      const payload = JSON.parse(String(init?.body))
+      expect(payload).toMatchObject({
+        generationConfig: { responseJsonSchema: { required: ['reply'] } },
+      })
+      return providerResponse(JSON.stringify({ reply }))
+    })
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      geminiFallbacks: ['geminiFlashLite35', 'geminiFlashPreview'],
+      fetchProvider,
+    })
+    const turn = confessional()
+    const result = await (await handle(post('confessional', turn))).json()
+    expect(result).toMatchObject({
+      status: 'ok',
+      confessionalReply: reply,
+      chat: {
+        available: true,
+        limit: { deliveredReplies: 1, seasonRequests: 1, globalCommittedMicroEur: 138 },
+      },
+    })
+    expect(await (await handle(post('confessional', turn))).json()).toEqual(result)
+    expect(
+      fetchProvider.mock.calls.map(([url]) => new URL(String(url)).pathname.split('/').at(-1))
+    ).toEqual([
+      'gemini-3.1-flash-lite:generateContent',
+      'gemini-3.5-flash-lite:generateContent',
+      'gemini-3-flash-preview:generateContent',
+    ])
+    await handle(post('confessional', confessional('next-turn')))
+    expect(fetchProvider).toHaveBeenCalledTimes(4)
+    expect(String(fetchProvider.mock.calls[3][0])).toContain('gemini-3-flash-preview')
+  })
+
+  const keyForCredits = 'sk-hosted-fixture-no-real-credential'
+  const quotaFailure = () =>
+    Response.json(
+      {
+        error: {
+          status: 'RESOURCE_EXHAUSTED',
+          details: [
+            {
+              '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+              violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }],
+            },
+          ],
+        },
+      },
+      { status: 429 }
+    )
+
+  it('uses the subscription key only after every free model hits quota, including across workers', async () => {
+    const reply = 'Give them one clear reason to listen.'
+    let quotaReached = false
+    const fetchProvider = vi.fn<typeof fetch>(async (url, init) => {
+      const endpoint = new URL(String(url))
+      const headers = new Headers(init?.headers)
+      const payload = JSON.parse(String(init?.body))
+      if (endpoint.hostname === 'generativelanguage.googleapis.com') {
+        expect(headers.get('x-goog-api-key')).toBe(TEST_KEY)
+        expect(headers.has('Authorization')).toBe(false)
+        expect(payload.generationConfig.maxOutputTokens).toBe(144)
+        return quotaReached ? quotaFailure() : providerResponse(JSON.stringify({ reply }))
+      }
+      expect(endpoint.href).toBe('https://api.openai.com/v1/responses')
+      expect(headers.get('Authorization')).toBe('Bearer ' + keyForCredits)
+      expect(headers.has('x-goog-api-key')).toBe(false)
+      expect(payload).toMatchObject({
+        max_output_tokens: 144,
+        reasoning: { effort: 'none' },
+        store: false,
+        text: { format: { strict: true, schema: { required: ['reply'] } } },
+      })
+      return Response.json({
+        status: 'completed',
+        model: 'gpt-5.4-mini-2026-03-17',
+        usage: { input_tokens: 160, output_tokens: 20 },
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: JSON.stringify({ reply }) }],
+          },
+        ],
+      })
+    })
+    const options = {
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      geminiFallbacks: ['geminiFlashLite35', 'geminiFlashPreview'] as const,
+      openaiKey: keyForCredits,
+      fetchProvider,
+    }
+    const handle = createHostedSeasonChat(options)
+
+    expect(await (await handle(post('confessional', confessional()))).json()).toMatchObject({
+      status: 'ok',
+      confessionalReply: reply,
+    })
+    expect(fetchProvider).toHaveBeenCalledTimes(1)
+    quotaReached = true
+    const turn = confessional('quota-turn')
+    const result = await (await handle(post('confessional', turn))).json()
+    expect(result).toMatchObject({
+      status: 'ok',
+      confessionalReply: reply,
+      chat: { limit: { deliveredReplies: 2, seasonRequests: 2 } },
+    })
+    expect(
+      fetchProvider.mock.calls
+        .slice(1)
+        .map(([url]) => new URL(String(url)).pathname.split('/').at(-1))
+    ).toEqual([
+      'gemini-3.1-flash-lite:generateContent',
+      'gemini-3.5-flash-lite:generateContent',
+      'gemini-3-flash-preview:generateContent',
+      'responses',
+    ])
+    expect(await (await handle(post('confessional', turn))).json()).toEqual(result)
+    expect(fetchProvider).toHaveBeenCalledTimes(5)
+
+    const secondWorker = createHostedSeasonChat(options)
+    expect(
+      await (await secondWorker(post('confessional', confessional('cached-quota')))).json()
+    ).toMatchObject({ status: 'ok', confessionalReply: reply })
+    expect(fetchProvider).toHaveBeenCalledTimes(6)
+    expect(String(fetchProvider.mock.calls[5][0])).toBe('https://api.openai.com/v1/responses')
+  })
+
+  it('uses the built-in fallback when a free route has an outage instead of a quota error', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async (url) => {
+      expect(new URL(String(url)).hostname).toBe('generativelanguage.googleapis.com')
+      return String(url).includes('gemini-3.5-flash-lite')
+        ? new Response(null, { status: 503 })
+        : quotaFailure()
+    })
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      geminiFallbacks: ['geminiFlashLite35', 'geminiFlashPreview'],
+      openaiKey: keyForCredits,
+      fetchProvider,
+    })
+    expect(await (await handle(post('confessional', confessional()))).json()).toMatchObject({
+      status: 'fallback',
+    })
+    expect(fetchProvider).toHaveBeenCalledTimes(3)
+  })
+
+  it('finishes a timed-out turn on the next Gemini model and retains its budget reservation', async () => {
+    const fetchProvider = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockImplementation(async () => providerResponse(JSON.stringify({ reply: 'Je t’écoute.' })))
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      geminiFallbacks: ['geminiFlashLite35'],
+      fetchProvider,
+      timeoutMs: 20,
+    })
+    expect(await (await handle(post('confessional', confessional()))).json()).toMatchObject({
+      status: 'ok',
+      confessionalReply: 'Je t’écoute.',
+      chat: { limit: { deliveredReplies: 1, seasonRequests: 1, globalCommittedMicroEur: 20_000 } },
+    })
+    expect(fetchProvider).toHaveBeenCalledTimes(2)
+    expect(String(fetchProvider.mock.calls[1][0])).toContain('gemini-3.5-flash-lite')
   })
 
   it('admits only one concurrent call and recovers after a vanished worker lease', async () => {
@@ -1125,6 +1393,26 @@ describe('full-season local LIVE chat service', () => {
     expect(app.fetchImpl).toHaveBeenCalledTimes(1)
   })
 
+  it('depletes and resets Confessional power without reducing the shared ceiling', async () => {
+    const app = await connected()
+    const budget = LIVE_SEASON_TEST_POLICY.dailyConfessionalReplies
+    app.fetchImpl.mockImplementation(async () => providerResponse('{"reply":"I am listening."}'))
+    for (let i = 0; i < budget; i++) {
+      const result = await (await app.post('confessional', confessional('diary-' + i))).json()
+      expect(result).toMatchObject({
+        status: 'ok',
+        chat: { limit: { confessionalPower: { daily: budget, remaining: budget - i - 1 } } },
+      })
+    }
+    expect(await (await app.post('confessional', confessional('diary-over'))).json()).toMatchObject(
+      { reason: 'confessional_daily_limit' }
+    )
+    expect(app.fetchImpl).toHaveBeenCalledTimes(budget)
+    expect(await app.get('test-season', 2)).toMatchObject({
+      limit: { confessionalPower: { daily: budget, remaining: budget } },
+    })
+  })
+
   it('counts 30 delivered replies per day across housemates and the Confessional', async () => {
     const app = await connected()
     for (let i = 1; i < 30; i++) {
@@ -1517,7 +1805,7 @@ describe('full-season local context and exact memory', () => {
 })
 
 describe('unified LIVE conversation contract', () => {
-  it('projects current moves into the prompt and keeps an unavailable proposal in dialogue', async () => {
+  it('projects current moves into the prompt and declines an unavailable proposal cleanly', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () =>
       providerResponse(
         JSON.stringify({
@@ -1548,10 +1836,12 @@ describe('unified LIVE conversation contract', () => {
       'I want to talk through what happens next.'
     )
     const result = await app.chat(request)
-    expect(result.status).toBe('ok')
-    expect(result.receipt?.intent).toBeUndefined()
-    expect(result.receipt?.effect).toEqual(ZERO)
-    expect(result.receipt?.text).not.toContain('use Safety')
+    expect(result).toMatchObject({
+      status: 'fallback',
+      reason: 'conversation_move_unavailable',
+      chat: { available: true, messages: [] },
+    })
+    expect(result.receipt).toBeUndefined()
     const wire = JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))
     expect(JSON.parse(wire.contents[0].parts[0].text).availableMoves).toEqual(request.context.moves)
   })
@@ -1763,6 +2053,54 @@ describe('unified LIVE conversation contract', () => {
         group
       ).intent
     ).toEqual(group.intent)
+  })
+
+  it('distinguishes campaigning about the current nominees from planning a replacement', () => {
+    const request = command(
+      'active-block-target',
+      { phase: 'nomination_results', nomineeIds: ['rae', 'finn'], language: 'en' },
+      'Who is your target? I can rally votes for you'
+    )
+    request.context.actor.ownNominationPlan = {
+      status: 'initial_block_set',
+      strategy: 'direct',
+      revision: 1,
+      nomineeIds: ['rae', 'finn'],
+      targetId: 'rae',
+      replacementId: 'nova',
+      pawnIds: ['finn'],
+    }
+    request.context.actor.listenerDisclosure = { outcome: 'truthful', targetId: 'rae', askCount: 1 }
+    const replacementReply = {
+      text: 'I am keeping my replacement plan to myself for now.',
+      effect: ZERO,
+      intent: { kind: 'social' as const, actionId: 'ask_loh_target' },
+    }
+    for (const text of [
+      request.text,
+      'I mean who would you vote to evict, rather than your replacement?',
+      'Not the replacement plan. Who is your main target for elimination?',
+    ]) {
+      const grounded = prepareLiveSeasonReply({ ...request, text }, replacementReply)
+      expect(grounded.text).toContain('rae out')
+      expect(grounded.text).not.toContain('replacement')
+      expect(grounded.intent).toBeUndefined()
+    }
+    expect(
+      prepareLiveSeasonReply(
+        { ...request, text: 'Who is your replacement nominee?' },
+        replacementReply
+      ).intent
+    ).toEqual({ kind: 'social', actionId: 'ask_loh_target' })
+
+    request.context.actor.listenerDisclosure = {
+      outcome: 'truthful',
+      targetId: 'nova',
+      askCount: 1,
+    }
+    const guarded = prepareLiveSeasonReply(request, replacementReply)
+    expect(guarded.intent).toBeUndefined()
+    expect(guarded.text).not.toMatch(/nova|replacement/i)
   })
 
   it('uses the LOH’s saved disclosure when a follow-up names nominees in the model payload', () => {

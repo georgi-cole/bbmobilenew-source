@@ -44,6 +44,11 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-18 reviewed the Live conversation and scripted Social integration.
+  Both share the existing alliance, voting and relationship rules. The
+  Confessional allocation uses the existing Live budget. The catalog still
+  matches current prices, entitlements and benefits.
+
 - 2026-12-17: Reviewed the Classic playtest with Live conversations alongside
   scripted Social actions. Both use the same alliance state and Reality access
   checks. The conversation pilot uses tester access.

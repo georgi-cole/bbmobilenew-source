@@ -4,6 +4,7 @@ import { setGameUX } from '../../store/settingsSlice'
 import { executeAllianceManagementCommand } from '../../social/allianceManagementActions'
 import { recordLiveConversationReaction, replaceRealityDomain } from '../../social/socialSlice'
 import { getCurrentPact } from '../../social/reality/allianceIdentity'
+import { projectRealityAffinity } from '../../social/reality/relationships'
 import { participationForDay } from '../../social/socialParticipation'
 import { applyLiveConversationReceipt } from './coordinator'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
@@ -523,6 +524,51 @@ describe('canonical LIVE reply coordination', () => {
     )
     expect(participationForDay(fixture.state(), 'human', 2).credits).toBe(0)
     expect(fixture.state().social.reality.relationships.finn.human.trust).toBe(prior)
+  })
+
+  it('updates the same visible relationship read as Social cards for warm and hostile replies', () => {
+    const fixture = createConversationFixture()
+    const visibleAffinity = () =>
+      projectRealityAffinity(fixture.state().social.reality.relationships.human.finn)
+    const original = visibleAffinity()
+    const warmReply = makeReceipt(fixture, {
+      effect: { warmth: 2, trust: 2, respect: 2, suspicion: 0 },
+    })
+    const first = applyLiveConversationReceipt(
+      fixture.dispatch,
+      fixture.state,
+      warmReply,
+      'Thank you for hearing me out earlier.'
+    )
+    expect(first?.status).toBe('completed')
+    const warmer = visibleAffinity()
+    expect(warmer).toBeGreaterThan(original)
+    expect(fixture.state().social.relationships.human.finn.affinity).toBe(warmer)
+    expect(
+      applyLiveConversationReceipt(
+        fixture.dispatch,
+        fixture.state,
+        warmReply,
+        'Thank you for hearing me out earlier.'
+      )
+    ).toEqual(first)
+    expect(visibleAffinity()).toBe(warmer)
+
+    const harshReply = makeReceipt(fixture, {
+      requestId: 'reply-2',
+      text: 'I do not trust what you are telling me.',
+      effect: { warmth: -2, trust: -2, respect: -2, suspicion: 2 },
+    })
+    expect(
+      applyLiveConversationReceipt(
+        fixture.dispatch,
+        fixture.state,
+        harshReply,
+        'I do not believe a word you say.'
+      )?.status
+    ).toBe('completed')
+    expect(visibleAffinity()).toBeLessThan(warmer)
+    expect(fixture.state().social.relationships.human.finn.affinity).toBe(visibleAffinity())
   })
 
   it('caps repeated positive free-chat effects per actor/day while preserving harmful consequences', () => {

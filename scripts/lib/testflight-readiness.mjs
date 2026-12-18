@@ -175,8 +175,8 @@ export async function completeTestFlight({
     return false
   }
   if (!(await isMember()))
-    await api('POST', `/v1/builds/${build.id}/relationships/betaGroups`, {
-      data: [{ type: 'betaGroups', id: policy.internalGroupId }],
+    await api('POST', membershipPath, {
+      data: [{ type: 'builds', id: build.id }],
     })
   while (true) {
     const detail = (await api('GET', `/v1/builds/${build.id}/buildBetaDetail`)).data

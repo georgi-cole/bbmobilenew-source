@@ -29,6 +29,11 @@ function createHandler(): (request: Request) => Response | Promise<Response> {
         ),
       }),
       geminiKey: Deno.env.get('BIG_EYE_LIVE_GEMINI_KEY')?.trim() ?? '',
+      geminiFallbacks: ['geminiFlashLite35', 'geminiFlashPreview'],
+      openaiKey:
+        Deno.env.get('LIVE_OPENAI_SUBSCRIPTION_FALLBACK') === 'true'
+          ? Deno.env.get('OPENAI_API_KEY')?.trim()
+          : undefined,
     })
   } catch {
     return () =>

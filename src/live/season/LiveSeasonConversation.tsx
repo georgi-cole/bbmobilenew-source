@@ -15,46 +15,13 @@ import {
 } from './client'
 import { buildLiveSeasonContext } from './context'
 import { getLiveConversationMoves } from './commands'
+import { setLiveReplyLike } from './conversationState'
 import { conversationTimeline } from './conversationTimeline'
 import { getLiveAllianceScope } from './groupScope'
+import { LivePowerMeter, LOW_LIVE_POWER } from './LivePowerMeter'
 import { isLiveSeasonChatPhase, LIVE_SEASON_TEST_POLICY } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
 import './LiveSeason.css'
-
-const LOW_POWER = 0.1
-
-function PowerMeter({ label, level, bg }: { label: string; level: number; bg: boolean }) {
-  const fill = Math.max(0, Math.min(1, level))
-  const status =
-    fill === 0
-      ? bg
-        ? 'Изчерпана'
-        : 'Depleted'
-      : fill < LOW_POWER
-        ? bg
-          ? 'Почти изчерпана'
-          : 'Running low'
-        : bg
-          ? 'Налична'
-          : 'Available'
-  return (
-    <div
-      className="live-season-chat__power"
-      role="meter"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={fill * 100}
-      aria-valuetext={status}
-      data-low={fill < LOW_POWER || undefined}
-    >
-      <span>{label}</span>
-      <span className="live-season-chat__power-track">
-        <span style={{ transform: `scaleX(${fill})` }} />
-      </span>
-    </div>
-  )
-}
 
 function canConverse(state: RootState, targetId?: string, allianceId?: string): boolean {
   const { game } = state
@@ -102,6 +69,13 @@ export default function LiveSeasonConversation({
     text: string
   } | null>(null)
   const log = useRef<HTMLDivElement>(null)
+  const lastTouch = useRef<{
+    thread: string
+    messageId: string
+    at: number
+    x: number
+    y: number
+  } | null>(null)
   const human = game.players.find((player) => player.isUser)
   const activeGroups = Object.values(social?.reality?.alliances ?? {}).filter(
     (alliance) =>
@@ -274,7 +248,9 @@ export default function LiveSeasonConversation({
   const latestId = thinking?.requestId ?? visibleMessages.at(-1)?.id
   const latestText = thinking?.text ?? visibleMessages.at(-1)?.text
   const serviceReason =
-    client.error ?? (session?.reason === 'chat_in_flight' ? session.reason : null)
+    client.error === 'conversation_move_unavailable'
+      ? null
+      : (client.error ?? (session?.reason === 'chat_in_flight' ? session.reason : null))
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
@@ -316,6 +292,8 @@ export default function LiveSeasonConversation({
     } catch (error) {
       if (error instanceof Error && error.message === 'provider_result_unknown')
         setPausePrompt({ key, actor: target.name })
+      if (error instanceof Error && error.message === 'conversation_move_unavailable')
+        setThreadNotice({ key, text: liveSeasonReason(error.message, bg) })
     } finally {
       await minimumThinkingTime
       setPresentingTurn((current) => (current?.requestId === requestId ? null : current))
@@ -346,6 +324,12 @@ export default function LiveSeasonConversation({
         error.message === 'provider_result_unknown'
       )
         setPausePrompt({ key: pendingKey, actor: speaker.name })
+      if (
+        pending.kind === 'chat' &&
+        error instanceof Error &&
+        error.message === 'conversation_move_unavailable'
+      )
+        setThreadNotice({ key: pendingKey, text: liveSeasonReason(error.message, bg) })
       if (
         pending.kind === 'chat' &&
         error instanceof Error &&
@@ -394,13 +378,13 @@ export default function LiveSeasonConversation({
 
         {limit && (
           <div className="live-season-chat__power-meters">
-            <PowerMeter
+            <LivePowerMeter
               label={bg ? 'Сила' : 'Power'}
               level={limit.remainingReplies / Math.max(1, limit.dailyReplies)}
               bg={bg}
             />
-            {totalPower < LOW_POWER && (
-              <PowerMeter label={bg ? 'Обща сила' : 'Total Power'} level={totalPower} bg={bg} />
+            {totalPower < LOW_LIVE_POWER && (
+              <LivePowerMeter label={bg ? 'Обща сила' : 'Total Power'} level={totalPower} bg={bg} />
             )}
           </div>
         )}
@@ -453,7 +437,7 @@ export default function LiveSeasonConversation({
             </select>
           </div>
         )}
-        {threadNotice?.key === privateKey && (
+        {threadNotice?.key === key && (
           <p className="live-season-chat__notice" role="status">
             <strong>{hostName}</strong> {threadNotice.text}
           </p>
@@ -508,64 +492,132 @@ export default function LiveSeasonConversation({
           aria-relevant="additions text"
           tabIndex={0}
         >
-          {visibleMessages.map((message) => (
-            <article
-              key={message.id}
-              className={`live-season-chat__message live-season-chat__message--${message.role}`}
-            >
-              <header>
-                <span>
-                  {message.role === 'user'
-                    ? bg
-                      ? 'Ти'
-                      : 'You'
-                    : message.role === 'system'
-                      ? hostName
-                      : game.players.find((player) => player.id === message.targetId)?.name}
-                </span>
-                <small>
-                  {bg ? 'Ден' : 'Day'} {message.day}
-                  {message.initiative
-                    ? bg
-                      ? ' · започва разговор'
-                      : ' · starts a conversation'
-                    : message.source === 'guided'
+          {visibleMessages.map((message) => {
+            const actorName = game.players.find((player) => player.id === message.targetId)?.name
+            const canLike =
+              message.role === 'assistant' &&
+              message.source === 'ai' &&
+              (!message.status || message.status === 'completed' || message.status === 'declined')
+            const liked = game.liveSeason?.likedLiveReplies?.includes(message.requestId) ?? false
+            const setLike = (liked: boolean) => {
+              appStore.dispatch(
+                setLiveReplyLike({ seasonId: game.gameId, requestId: message.requestId, liked })
+              )
+            }
+            return (
+              <article
+                key={message.id}
+                className={
+                  'live-season-chat__message live-season-chat__message--' +
+                  message.role +
+                  (canLike ? ' live-season-chat__message--reactable' : '')
+                }
+                onDoubleClick={canLike ? () => setLike(true) : undefined}
+                onPointerCancel={
+                  canLike
+                    ? () => {
+                        lastTouch.current = null
+                      }
+                    : undefined
+                }
+                onPointerUp={
+                  canLike
+                    ? (event) => {
+                        if (
+                          event.pointerType !== 'touch' ||
+                          !event.isPrimary ||
+                          (event.target as Element).closest('button')
+                        )
+                          return
+                        const now = Date.now()
+                        const { clientX: x, clientY: y } = event
+                        const previous = lastTouch.current
+                        if (
+                          previous?.thread === key &&
+                          previous.messageId === message.id &&
+                          now - previous.at <= 350 &&
+                          Math.hypot(previous.x - x, previous.y - y) <= 32
+                        ) {
+                          lastTouch.current = null
+                          setLike(true)
+                        } else
+                          lastTouch.current = { thread: key, messageId: message.id, at: now, x, y }
+                      }
+                    : undefined
+                }
+              >
+                <header>
+                  <span>
+                    {message.role === 'user'
                       ? bg
-                        ? ' · действие'
-                        : ' · action'
-                      : message.source === 'task'
+                        ? 'Ти'
+                        : 'You'
+                      : message.role === 'system'
+                        ? hostName
+                        : actorName}
+                  </span>
+                  <small>
+                    {bg ? 'Ден' : 'Day'} {message.day}
+                    {message.initiative
+                      ? bg
+                        ? ' · започва разговор'
+                        : ' · starts a conversation'
+                      : message.source === 'guided'
                         ? bg
-                          ? ' · развитие'
-                          : ' · update'
-                        : ''}
-                  {message.role !== 'user' && message.status === 'pending'
-                    ? bg
-                      ? ' · в изчакване'
-                      : ' · pending'
-                    : message.role !== 'user' && message.status === 'stale'
+                          ? ' · действие'
+                          : ' · action'
+                        : message.source === 'task'
+                          ? bg
+                            ? ' · развитие'
+                            : ' · update'
+                          : ''}
+                    {message.role !== 'user' && message.status === 'pending'
                       ? bg
-                        ? ' · ситуацията е променена'
-                        : ' · situation changed'
-                      : ''}
-                </small>
-              </header>
-              {selectedGroupScope &&
-                message.audienceIds &&
-                [...message.audienceIds].sort().join('|') !==
-                  selectedGroupScope.memberIds.join('|') && (
-                  <p className="live-season-chat__audience">
-                    {bg ? 'Участници тогава' : 'Participants then'}:{' '}
-                    {message.audienceIds
-                      .map((memberId) => {
-                        const member = game.players.find((player) => player.id === memberId)
-                        return member?.isUser ? (bg ? 'Ти' : 'You') : (member?.name ?? memberId)
-                      })
-                      .join(' · ')}
-                  </p>
+                        ? ' · в изчакване'
+                        : ' · pending'
+                      : message.role !== 'user' && message.status === 'stale'
+                        ? bg
+                          ? ' · ситуацията е променена'
+                          : ' · situation changed'
+                        : ''}
+                  </small>
+                  {canLike && (
+                    <button
+                      type="button"
+                      className="live-season-chat__like"
+                      aria-label={bg ? 'Харесване на съобщението' : 'Like message'}
+                      aria-pressed={liked}
+                      onClick={() => setLike(!liked)}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                    >
+                      <span aria-hidden="true">{liked ? '♥' : '♡'}</span>
+                    </button>
+                  )}
+                </header>
+                {selectedGroupScope &&
+                  message.audienceIds &&
+                  [...message.audienceIds].sort().join('|') !==
+                    selectedGroupScope.memberIds.join('|') && (
+                    <p className="live-season-chat__audience">
+                      {bg ? 'Участници тогава' : 'Participants then'}:{' '}
+                      {message.audienceIds
+                        .map((memberId) => {
+                          const member = game.players.find((player) => player.id === memberId)
+                          return member?.isUser ? (bg ? 'Ти' : 'You') : (member?.name ?? memberId)
+                        })
+                        .join(' · ')}
+                    </p>
+                  )}
+                <p>{message.text}</p>
+                {message.role === 'user' && message.likedByHousemate && actorName && (
+                  <small className="live-season-chat__liked-by">
+                    <span aria-hidden="true">♥</span>
+                    {actorName} {bg ? 'хареса съобщението ти' : 'liked your message'}
+                  </small>
                 )}
-              <p>{message.text}</p>
-            </article>
-          ))}
+              </article>
+            )
+          })}
           {pausedActor && (
             <article className="live-season-chat__message live-season-chat__message--assistant">
               <header>

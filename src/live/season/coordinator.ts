@@ -157,6 +157,22 @@ export function applyLiveConversationReceipt(
       })
     )
   }
+  // Use the acknowledged emotional response rather than asking a model again.
+  const { warmth, trust, respect, suspicion } = effect
+  if (
+    receipt.kind === 'chat' &&
+    (userText?.match(/\p{L}[\p{L}\p{M}]*/gu)?.length ?? 0) >= 4 &&
+    Math.min(warmth, trust, respect) >= 0 &&
+    warmth + trust + respect >= 2 &&
+    suspicion <= 0 &&
+    !live.conversationEntries?.some(
+      (previous) =>
+        previous.day === receipt.day &&
+        previous.targetId === receipt.targetId &&
+        previous.likedByHousemate
+    )
+  )
+    entry.likedByHousemate = true
   dispatch(recordLiveConversationEntry({ seasonId: receipt.seasonId, entry }))
   return entry
 }

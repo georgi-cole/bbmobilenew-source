@@ -81,6 +81,40 @@ function pendingStore() {
 }
 
 describe('full-season local AI client', () => {
+  it('refreshes Confessional Power after a reply and skips generation once depleted', async () => {
+    const before = status()
+    before.limit.confessionalPower = { daily: 5, remaining: 1 }
+    const after = status()
+    after.limit.confessionalPower = { daily: 5, remaining: 0 }
+    const fetchImpl = vi.fn<typeof fetch>(async (url) =>
+      String(url).startsWith('/live-season/session')
+        ? response(before)
+        : response({ status: 'ok', confessionalReply: 'I heard you.', chat: after })
+    )
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    const request = {
+      requestId: 'diary-1',
+      kind: 'confessional' as const,
+      text: 'It was a long day.',
+      context: {
+        seasonId: 'season-1',
+        day: 2,
+        phase: 'social_1',
+        playerName: 'Player',
+        history: [],
+        facts: [],
+      },
+    }
+    expect(await client.sendConfessional(request)).toBe('I heard you.')
+    expect(client.getSnapshot().session?.limit.confessionalPower?.remaining).toBe(0)
+    expect(await client.sendConfessional({ ...request, requestId: 'diary-2' })).toBeNull()
+    expect(
+      fetchImpl.mock.calls.filter(([url]) => url === '/live-season/confessional')
+    ).toHaveLength(1)
+  })
+
   it('keeps sending after older or oversized context would have caused a 422', async () => {
     const c = context()
     c.socialRevision = 'unchanged-game-evidence'

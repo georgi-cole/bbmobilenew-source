@@ -17,6 +17,7 @@ export interface LiveConversationLine {
   allianceId?: string
   audienceIds?: string[]
   initiative?: boolean
+  likedByHousemate?: true
   status?: LiveConversationEntry['status']
 }
 
@@ -94,6 +95,7 @@ export function conversationTimeline(
           day: entry.day,
           source: entry.source,
           targetId: entry.targetId,
+          ...(entry.likedByHousemate ? { likedByHousemate: true as const } : {}),
           ...(entry.allianceId
             ? { allianceId: entry.allianceId, audienceIds: entry.audienceIds }
             : {}),

@@ -23,14 +23,28 @@ import { isPendingAllianceRequest } from '../../social/reality/allianceManagemen
 import { respondToIncomingInteraction } from '../../social/incomingInteractions'
 import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
 import {
+  getHeadToHeadEvictionTarget,
+  incomingVoteRequestAlreadyAnswered,
+} from '../../social/incomingInteractionValidity'
+import {
   getIncomingInteractionResponseOptions,
   getIncomingInteractionTone,
 } from '../../social/incomingInteractionPresentation'
-import { isIncomingInteractionUrgent } from '../../social/incomingInteractionDeadline'
+import {
+  getScheduledIncomingInteractionClock,
+  isIncomingInteractionUrgent,
+} from '../../social/incomingInteractionDeadline'
 import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntimeConfig'
-import { recordSocialAction, replaceRealityDomain } from '../../social/socialSlice'
+import {
+  invalidateIncomingInteractions,
+  recordSocialAction,
+  replaceRealityDomain,
+} from '../../social/socialSlice'
 import { upsertRealityPromise } from '../../social/reality/commitments'
-import { CAMPAIGN_VOTE_PROMISE } from '../../social/reality/campaignVotePromises'
+import {
+  CAMPAIGN_VOTE_PROMISE,
+  hasActiveCampaignVotePromise,
+} from '../../social/reality/campaignVotePromises'
 import { appendRealityEvent } from '../../social/reality/events'
 import type { IncomingInteraction } from '../../social/types'
 import {
@@ -58,6 +72,7 @@ import {
 } from './allianceConversation'
 import { getLiveAllianceScope } from './groupScope'
 import type { LiveSeasonContext } from './protocol'
+import { resolveLanguagePreference } from '../../i18n/languages'
 
 export { LIVE_CONVERSATION_SOCIAL_ACTIONS } from './conversationTypes'
 const allowedSocialActions = new Set<string>(LIVE_CONVERSATION_SOCIAL_ACTIONS)
@@ -124,7 +139,8 @@ function inquiryDecisionKey(
 function cachedInquiry(
   state: RootState,
   targetId: string,
-  intent: LiveConversationIntent
+  intent: LiveConversationIntent,
+  entry?: LiveConversationEntry
 ): Pick<LiveConversationEntry, 'reply' | 'status'> | undefined {
   if (intent.kind !== 'social') return undefined
   const key = inquiryDecisionKey(state, targetId, intent.actionId)
@@ -179,13 +195,18 @@ function cachedInquiry(
     )
   const previous = history?.receipt?.summary ?? history?.narrative
   if (!previous) return undefined
+  const status = history?.outcome === 'success' ? 'completed' : 'declined'
+  const reply = buildLohConsultationSummary(
+    state,
+    { actorId: human.id, targetId, actionId: intent.actionId },
+    previous
+  )
+  if (entry?.source !== 'ai') return { status, reply }
+  const rememberedReply = liveConversationReply({ ...entry, intent, status, reply })
+  const language = resolveLanguagePreference(state.settings.localization?.language)
   return {
-    status: history?.outcome === 'success' ? 'completed' : 'declined',
-    reply: buildLohConsultationSummary(
-      state,
-      { actorId: human.id, targetId, actionId: intent.actionId },
-      previous
-    ),
+    status,
+    reply: `${language === 'bg-BG' ? 'Казаното по-рано още важи.' : 'My answer from earlier still stands.'} ${rememberedReply}`,
   }
 }
 
@@ -387,21 +408,31 @@ function recordVoteCommitment(
   if (reason) return { status: 'unavailable' as const, reply: reason }
   const human = state.game.players.find((player) => player.isUser)!
   const subject = state.game.players.find((player) => player.id === command.intent.subjectId)!
-  const domain = createDraft(state.social.reality)
-  const existing = Object.values(domain.promises).find(
-    (promise) =>
-      promise.kind === CAMPAIGN_VOTE_PROMISE &&
-      promise.status === 'ACTIVE' &&
-      promise.promisorId === human.id &&
-      promise.beneficiaryIds.includes(command.targetId) &&
-      promise.deadline?.day === command.day &&
-      promise.scope.targetId === subject.id
+  const alreadyPromisedToKeep =
+    getHeadToHeadEvictionTarget(state.game, command.targetId) === subject.id &&
+    state.social.commitments.some(
+      (commitment) =>
+        commitment.kind === 'vote_to_keep' &&
+        commitment.status === 'pending' &&
+        commitment.promisorId === human.id &&
+        commitment.beneficiaryId === command.targetId &&
+        commitment.dueWeek === command.day
+    )
+  if (
+    alreadyPromisedToKeep ||
+    hasActiveCampaignVotePromise(
+      state.social.reality,
+      command.day,
+      human.id,
+      command.targetId,
+      subject.id
+    )
   )
-  if (existing)
     return {
       status: 'completed' as const,
       reply: `Your promise to vote against ${subject.name} today is already recorded, if they remain eligible and you can vote.`,
     }
+  const domain = createDraft(state.social.reality)
   const promiseId = `live-promise:${command.seasonId}:${command.requestId}`
   upsertRealityPromise(domain, {
     id: promiseId,
@@ -438,7 +469,27 @@ function recordVoteCommitment(
     publicEligible: false,
     juryEligible: false,
   })
-  dispatch(replaceRealityDomain(finishDraft(domain)))
+  const updatedDomain = finishDraft(domain)
+  dispatch(replaceRealityDomain(updatedDomain))
+  const duplicateIncomingIds = [
+    ...state.social.incomingInteractions.filter((interaction) => !interaction.resolved),
+    ...state.social.scheduledIncomingInteractions
+      .filter((entry) => getScheduledIncomingInteractionClock(entry, command).day === command.day)
+      .map((entry) => entry.interaction),
+  ]
+    .filter((interaction) =>
+      incomingVoteRequestAlreadyAnswered(interaction, state.game, updatedDomain)
+    )
+    .map((interaction) => interaction.id)
+  if (duplicateIncomingIds.length) {
+    dispatch(
+      invalidateIncomingInteractions({
+        interactionIds: duplicateIncomingIds,
+        resolvedWeek: command.day,
+        answeredInLiveChat: true,
+      })
+    )
+  }
   const reply = `Promise recorded: you will vote against ${subject.name} today if they remain eligible and you can vote. Your ballot is still your decision.`
   dispatch(
     recordSocialAction({
@@ -575,11 +626,12 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
     let disclosedDecisionKey: string | undefined
     if (intent.kind === 'social') {
       const { reason } = socialAvailability(state, command.targetId, intent, group?.id)
+      const remembered = reason
+        ? undefined
+        : (cachedGroupConsultation(state, intent, group?.id) ??
+          cachedInquiry(state, command.targetId, intent, entry))
       if (reason) outcome = { status: 'unavailable', reply: reason }
-      else if (cachedGroupConsultation(state, intent, group?.id))
-        outcome = cachedGroupConsultation(state, intent, group?.id)!
-      else if (cachedInquiry(state, command.targetId, intent))
-        outcome = cachedInquiry(state, command.targetId, intent)!
+      else if (remembered) outcome = remembered
       else {
         const result = dispatch(
           executeHumanRealityAction({

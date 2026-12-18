@@ -415,7 +415,8 @@ export class LiveSeasonClient {
       this.state.busy ||
       this.state.pending ||
       !this.state.session?.configured ||
-      !this.state.session.available
+      !this.state.session.available ||
+      this.state.session.limit.confessionalPower?.remaining === 0
     )
       return null
 
@@ -766,6 +767,10 @@ export function liveSeasonReason(reason: string | undefined | null, bg: boolean)
     provider_result_incomplete: [
       'AI отговорът е непълен. Действието не е изпълнено. Можеш да опиташ отново.',
       'The AI reply was incomplete. No action was taken. You can try your message again.',
+    ],
+    conversation_move_unavailable: [
+      'Това действие не е налично тук. Опитай с други думи или избери социално действие.',
+      'That move isn’t available here. Try rephrasing or choose a Social action.',
     ],
     provider_result_unknown: [
       'Съобщението не получи потвърден отговор. Можеш да опиташ отново.',

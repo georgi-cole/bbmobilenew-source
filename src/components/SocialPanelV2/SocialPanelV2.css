@@ -2540,6 +2540,9 @@
 
 .sp2-moves__execute,
 .live-season-chat__form .live-season-chat__send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: auto;
   max-width: none;
   min-width: 3.8rem;
@@ -2600,11 +2603,7 @@
   }
 
   :root.is-native-status-bar-hidden .sp2-backdrop {
-    padding-top: 0;
-  }
-
-  :root.is-native-status-bar-hidden .sp2-modal {
-    max-height: 94dvh;
+    --sp2-top-clearance: var(--app-safe-area-top, 0px);
   }
 
   .sp2-header {
@@ -3047,6 +3046,8 @@
 
 /* Conversations and scripted actions share one full-height scroll area. */
 .sp2-backdrop.sp2-backdrop--live-season {
+  --sp2-live-safe-top: var(--app-safe-area-top, env(safe-area-inset-top, 0px));
+  --sp2-live-safe-bottom: max(var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px));
   padding-top: 0;
   justify-content: flex-start;
 }
@@ -3059,6 +3060,26 @@
   max-height: 100dvh;
   margin-block: 0;
   border-radius: 0;
+}
+
+.sp2-backdrop--live-season .sp2-header {
+  padding-top: calc(0.48rem + var(--sp2-live-safe-top));
+}
+
+.sp2-backdrop--live-season .sp2-skip-link:focus-visible {
+  top: calc(0.5rem + var(--sp2-live-safe-top));
+}
+
+.sp2-backdrop--live-season .sp2-footer.sp2-footer--unified {
+  padding-bottom: max(0.48rem, var(--sp2-live-safe-bottom));
+}
+
+.sp2-backdrop--live-season .sp2-footer--unified:not(:has(.ra-header)) {
+  padding-block: 0 var(--sp2-live-safe-bottom);
+  border-top: 0;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .sp2-backdrop--live-season .sp2-body {

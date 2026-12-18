@@ -308,7 +308,14 @@ export function createLiveSeasonChat(options: {
         )
         .get(seasonId, day)?.n ?? 0
     )
-    return { total, delivered, reserved, initiatives }
+    const confessionalCommitted = Number(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM live_season_chat_requests WHERE season_id=? AND day=? AND kind='confessional' AND (state='pending' OR (state='settled' AND json_extract(outcome_json, '$.status')='ok'))"
+        )
+        .get(seasonId, day)?.n ?? 0
+    )
+    return { total, delivered, reserved, initiatives, confessionalCommitted }
   }
   function cooldown(): number {
     const now = Date.now()
@@ -387,6 +394,8 @@ export function createLiveSeasonChat(options: {
     if (count.total >= LIMIT.seasonRequests) return 'season_limit'
     if (kind !== 'initiative' && count.delivered + count.reserved >= LIMIT.dailyReplies)
       return 'daily_limit'
+    if (kind === 'confessional' && count.confessionalCommitted >= LIMIT.dailyConfessionalReplies)
+      return 'confessional_daily_limit'
     if (kind === 'initiative' && count.initiatives >= LIMIT.dailyInitiatives)
       return 'initiative_limit'
     if (globalCommitted() + LIMIT.reservationMicroEur > LIMIT.globalLimitMicroEur)
@@ -425,6 +434,17 @@ export function createLiveSeasonChat(options: {
         dailyReplies: LIMIT.dailyReplies,
         deliveredReplies: count.delivered,
         remainingReplies: Math.max(0, LIMIT.dailyReplies - count.delivered - count.reserved),
+        confessionalPower: {
+          daily: LIMIT.dailyConfessionalReplies,
+          remaining: Math.max(
+            0,
+            Math.min(
+              LIMIT.dailyConfessionalReplies - count.confessionalCommitted,
+              LIMIT.dailyReplies - count.delivered - count.reserved,
+              LIMIT.seasonRequests - count.total
+            )
+          ),
+        },
         seasonRequests: count.total,
         seasonRequestLimit: LIMIT.seasonRequests,
         committedMicroEur: summarizeLiveBudget(budget(seasonId)).total.committedMicroEur,
@@ -547,10 +567,11 @@ export function createLiveSeasonChat(options: {
         request.kind !== 'confessional' && parsed.reply
           ? parseLiveSeasonReply(parsed.reply, request.kind === 'initiative')
           : null
-      const reply =
+      const preparedReply =
         request.kind !== 'confessional' && parsedReply
           ? prepareLiveSeasonReply(request, parsedReply, previousMessages)
           : null
+      const reply = preparedReply?.unavailableMove ? null : preparedReply
       return transaction(() => {
         const c = request.context
         const row = rowFor(c.seasonId, request.requestId)
@@ -569,7 +590,11 @@ export function createLiveSeasonChat(options: {
           status: 'fallback',
           reason:
             parsed.reason ??
-            (reply || confessionalReply ? 'provider_result_unknown' : 'provider_result_incomplete'),
+            (preparedReply?.unavailableMove
+              ? 'conversation_move_unavailable'
+              : reply || confessionalReply
+                ? 'provider_result_unknown'
+                : 'provider_result_incomplete'),
         }
         if (deliver && confessionalReply) outcome = { status: 'ok', confessionalReply }
         if (deliver && request.kind !== 'confessional' && reply) {

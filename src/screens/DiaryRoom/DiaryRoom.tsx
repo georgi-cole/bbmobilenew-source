@@ -104,7 +104,9 @@ import {
 } from '../../features/voxNominationRevealStorage'
 import { recordAdShown } from '../../store/adsSlice'
 import { showRewarded } from '../../services/ads/adsService'
-import { liveSeasonClient } from '../../live/season/client'
+import { liveSeasonClient, useLiveSeasonClient } from '../../live/season/client'
+import { LivePowerMeter } from '../../live/season/LivePowerMeter'
+import { useI18n } from '../../i18n'
 import { isLiveSeasonRuntime } from '../../live/season/runtime'
 import type { RootState } from '../../store/store'
 import './DiaryRoom.css'
@@ -549,6 +551,30 @@ function ChatBubbles({
         })
       )}
       <div ref={endRef} />
+    </div>
+  )
+}
+
+function ConfessionalLivePower({ seasonId, day }: { seasonId: string; day: number }) {
+  const { language } = useI18n()
+  const client = useLiveSeasonClient()
+  if (client.seasonId !== seasonId || client.day !== day || !client.session?.configured) return null
+  const power = client.session.limit.confessionalPower
+  if (!power) return null
+  const bg = language.startsWith('bg')
+  return (
+    <div
+      className="diary-room__live-power"
+      title={bg ? 'AI отговори за текущия ден' : 'AI replies left for this game day'}
+    >
+      <LivePowerMeter
+        bg={bg}
+        label={bg ? 'Изповедалня' : 'Confessional Power'}
+        level={power.remaining / Math.max(1, power.daily)}
+      />
+      <span>
+        {power.remaining}/{power.daily}
+      </span>
     </div>
   )
 }
@@ -2304,6 +2330,11 @@ export default function DiaryRoom() {
                     }
                   />
                   <form className="diary-room__confess-form" onSubmit={handleSubmit}>
+                    {isLiveSeasonRuntime &&
+                      gameState.liveSeason?.enabled &&
+                      !confessionalDecisionPending && (
+                        <ConfessionalLivePower seasonId={gameState.gameId} day={gameState.week} />
+                      )}
                     <textarea
                       className="diary-room__textarea"
                       value={entry}

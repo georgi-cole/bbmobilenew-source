@@ -863,6 +863,8 @@ export interface GameState {
     /** Same command ledger for generated dialogue and guided conversation. */
     commandIds?: string[]
     conversationEntries?: import('../live/season/conversationTypes').LiveConversationEntry[]
+    /** Likes on replies are kept with the season and keyed by their stable request ID. */
+    likedLiveReplies?: string[]
     tasks?: import('../live/season/conversationTypes').LiveConversationTask[]
   } & ({ classicHybrid?: never; weekendsEnabled: false } | { classicHybrid: true })
   /** Optional experimental juror presentation; does not change season rules. */

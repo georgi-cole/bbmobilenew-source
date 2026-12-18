@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
 import { hydrateGame } from '../../store/gameSlice'
-import { pushIncomingInteraction, replaceRealityDomain } from '../../social/socialSlice'
+import {
+  addSocialCommitment,
+  pushIncomingInteraction,
+  replaceRealityDomain,
+  scheduleIncomingInteraction,
+} from '../../social/socialSlice'
+import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
+import { isScheduledIncomingInteractionInvalidated } from '../../social/incomingInteractionValidity'
+import type { IncomingInteraction } from '../../social/types'
+import { getCurrentAlliancesBetween } from '../../social/reality/allianceIdentity'
 import { executeAllianceManagementCommand } from '../../social/allianceManagementActions'
 import { executeHumanRealityAction } from '../../social/reality/humanFlow'
 import { executeLiveConversationCommand, getLiveConversationChoices } from './commands'
@@ -15,6 +24,27 @@ import {
 vi.mock('./runtime', () => ({ isLiveSeasonRuntime: true, isLocalLiveSeasonRuntime: true }))
 
 describe('authoritative LIVE conversation commands', () => {
+  it('presents the authoritative reassurance narrative as a Big Eye notice', () => {
+    const { dispatch, state, command } = fixture()
+    const result = dispatch(
+      executeLiveConversationCommand(
+        command({ kind: 'social', actionId: 'reassure' }, 'finn', {
+          source: 'ai',
+          userText: 'You have my word. I’ve got your back.',
+        })
+      )
+    )
+    expect(result.status).toBe('completed')
+    expect(result.reply).toContain('Finn')
+    expect(state().social.actionHistory).toContainEqual(
+      expect.objectContaining({ actionId: 'reassure', targetId: 'finn' })
+    )
+    expect(conversationTimeline([], [result], 'finn').at(-1)).toMatchObject({
+      role: 'system',
+      text: result.reply,
+    })
+  })
+
   it('discloses the saved LOH slate, records the ordinary inquiry, and charges only once', () => {
     const { dispatch, state, command } = fixture()
     const ask = command({ kind: 'social', actionId: 'ask_loh_target' })
@@ -74,6 +104,26 @@ describe('authoritative LIVE conversation commands', () => {
     expect(updated.decisionKey).not.toBe(cached.decisionKey)
     expect(updated.reply).toContain('Blue')
     expect(state().social.energyBank.human).toBeLessThan(remaining)
+  })
+
+  it('acknowledges the current plan disclosed through a Scripted Social card in typed chat', () => {
+    const { dispatch, state, command } = fixture()
+    const previous = dispatch(
+      executeHumanRealityAction({ actorId: 'human', targetId: 'dex', actionId: 'ask_loh_target' })
+    )
+    const remaining = state().social.energyBank.human
+    const reply = dispatch(
+      executeLiveConversationCommand(
+        command({ kind: 'social', actionId: 'ask_loh_target' }, 'dex', {
+          source: 'ai',
+          userText: 'Who are you considering for nominations?',
+        })
+      )
+    )
+    expect(reply.reply).toContain('My answer from earlier still stands.')
+    expect(reply.reply).toContain(previous.summary)
+    expect(state().social.energyBank.human).toBe(remaining)
+    expect(state().social.actionHistory).toHaveLength(1)
   })
 
   it('records an interrupted command as pending and never executes it a second time', () => {
@@ -332,6 +382,153 @@ describe('authoritative LIVE conversation commands', () => {
       )
     ).toHaveLength(1)
     expect(state().social.energyBank.human).toBe(20)
+  })
+
+  it('retires only the matching incoming campaign after a pledge in Live chat', () => {
+    const { dispatch, state, command } = fixture({
+      phase: 'live_vote',
+      nomineeIds: ['nico', 'blue'],
+    })
+    const pitch: IncomingInteraction = {
+      id: 'keep-nico',
+      fromId: 'nico',
+      type: 'deal_offer',
+      text: 'I just need your word.',
+      createdAt: 100,
+      createdWeek: 2,
+      expiresAtWeek: 2,
+      createdDay: 2,
+      createdPhase: 'live_vote',
+      read: false,
+      requiresResponse: true,
+      resolved: false,
+      payload: { scenarioKey: 'live_vote_pitch' },
+    }
+    const otherNominee = { ...pitch, id: 'keep-blue', fromId: 'blue' }
+    const reciprocalDeal = {
+      ...pitch,
+      id: 'safety-in-exchange',
+      payload: { scenarioKey: 'protection_deal_future_vote' },
+    }
+    dispatch(pushIncomingInteraction(pitch))
+    dispatch(pushIncomingInteraction(otherNominee))
+    dispatch(pushIncomingInteraction(reciprocalDeal))
+    const scheduled = {
+      interaction: { ...pitch, id: 'queued-keep-nico' },
+      scheduledForDay: 2,
+      scheduledForPhase: 'live_vote',
+      priority: 'high' as const,
+      scheduledAt: 50,
+    }
+    dispatch(scheduleIncomingInteraction(scheduled))
+    expect(isCurrentIncomingConversation(state(), pitch)).toBe(true)
+
+    const pledge = command({ kind: 'vote_commitment', subjectId: 'blue' }, 'nico', { source: 'ai' })
+    expect(dispatch(executeLiveConversationCommand(pledge)).status).toBe('completed')
+    expect(state().social.incomingInteractions.find((item) => item.id === pitch.id)).toMatchObject({
+      resolved: true,
+      read: true,
+      resolvedLabel: 'Answered in Live chat',
+    })
+    expect(
+      state().social.incomingInteractions.find((item) => item.id === otherNominee.id)?.resolved
+    ).toBe(false)
+    expect(
+      state().social.incomingInteractions.find((item) => item.id === reciprocalDeal.id)?.resolved
+    ).toBe(false)
+    expect(state().social.scheduledIncomingInteractions).toEqual([])
+    expect(isCurrentIncomingConversation(state(), pitch)).toBe(false)
+    expect(
+      isScheduledIncomingInteractionInvalidated(scheduled, state().game, state().social.reality)
+    ).toBe(true)
+    expect(
+      isCurrentIncomingConversation(
+        { ...state(), game: { ...state().game, nomineeIds: ['nico', 'blue', 'kai'] } },
+        pitch
+      )
+    ).toBe(true)
+    expect(state().game.votes).toEqual({})
+  })
+
+  it('recognizes the same active head-to-head promise made through an incoming card', () => {
+    const { dispatch, state, command } = fixture({
+      phase: 'live_vote',
+      nomineeIds: ['nico', 'blue'],
+    })
+    dispatch(
+      addSocialCommitment({
+        id: 'existing-vote-commitment',
+        kind: 'vote_to_keep',
+        interactionId: 'existing-vote-pitch',
+        promisorId: 'human',
+        beneficiaryId: 'nico',
+        createdWeek: 2,
+        dueWeek: 2,
+        status: 'pending',
+      })
+    )
+    const reply = dispatch(
+      executeLiveConversationCommand(
+        command({ kind: 'vote_commitment', subjectId: 'blue' }, 'nico', { source: 'ai' })
+      )
+    )
+    expect(reply).toMatchObject({
+      status: 'completed',
+      reply: expect.stringMatching(/already recorded/),
+    })
+    expect(state().social.commitments).toHaveLength(1)
+    expect(Object.values(state().social.reality.promises)).toHaveLength(0)
+  })
+
+  it('reuses an existing Social pact when the same pair proposes it again in Live chat', () => {
+    const { dispatch, state, command } = fixture()
+    const proposed = dispatch(
+      executeAllianceManagementCommand({
+        type: 'PROPOSE',
+        kind: 'PACT',
+        actorId: 'finn',
+        candidateId: 'human',
+        commandId: 'social-pact-offer',
+      })
+    )
+    const accepted = dispatch(
+      executeAllianceManagementCommand({
+        type: 'RESPOND',
+        actorId: 'human',
+        requestId: proposed.requestId!,
+        accept: true,
+        commandId: 'social-pact-answer',
+      })
+    )
+    const energy = state().social.energyBank.human
+    const reply = dispatch(
+      executeLiveConversationCommand(
+        command({ kind: 'alliance', actionId: 'pact' }, 'finn', { source: 'ai' })
+      )
+    )
+    expect(reply).toMatchObject({
+      status: 'completed',
+      reply: 'We already have a pact. I remember what we agreed.',
+    })
+    expect(
+      getCurrentAlliancesBetween(state().social.reality, 'human', 'finn').map(({ id }) => id)
+    ).toEqual([accepted.allianceId])
+    expect(state().social.energyBank.human).toBe(energy)
+    expect(
+      isCurrentIncomingConversation(state(), {
+        id: 'later-repeat-pact-offer',
+        fromId: 'finn',
+        type: 'alliance_proposal',
+        text: 'Consider a pact?',
+        createdAt: 100,
+        createdWeek: 2,
+        expiresAtWeek: 2,
+        createdPhase: 'social_1',
+        read: false,
+        requiresResponse: true,
+        resolved: false,
+      })
+    ).toBe(false)
   })
 
   it('rejects a late vote promise, future expiry, and unsupported timed pact terms', () => {

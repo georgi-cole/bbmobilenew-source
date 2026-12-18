@@ -20,6 +20,10 @@ import {
 } from '../../src/live/season/protocol'
 import {
   LIVE_PREVIEW_CHAT_PROVIDERS,
+  previewChatCost,
+  type LiveGeminiProvider,
+  type LiveHostedChatProvider,
+  reportsFreeGeminiQuotaExhaustion,
   previewChatProviderRequest,
   previewChatProviderResult,
   validPreviewChatKey,
@@ -69,6 +73,9 @@ export interface HostedLiveState {
     cooldown: number
     recentRequests: number[]
     rejectedKey?: string
+    geminiQuotaKey?: string
+    geminiQuotaUntil?: Partial<Record<LiveGeminiProvider, number>>
+    openaiCooldown?: number
   }
   season: Season | null
   ownerPending: boolean
@@ -89,6 +96,11 @@ export interface HostedLiveStore {
 const unknownReply: Outcome = { status: 'fallback', reason: 'provider_result_unknown' }
 const reservationLeaseMs = 45_000
 const appOrigins = new Set(['capacitor://localhost', 'https://localhost'])
+const outputTokenLimit: Record<Turn['kind'], number> = {
+  chat: 288,
+  initiative: 160,
+  confessional: 144,
+}
 
 function counts(season: Season | null, day: number) {
   const today = season?.requests.filter((request) => request.day === day) ?? []
@@ -98,13 +110,16 @@ function counts(season: Season | null, day: number) {
     ).length,
     reserved: today.filter(({ kind, outcome }) => kind !== 'initiative' && !outcome).length,
     initiatives: today.filter(({ kind }) => kind === 'initiative').length,
+    confessionalCommitted: today.filter(
+      ({ kind, outcome }) => kind === 'confessional' && (!outcome || outcome.status === 'ok')
+    ).length,
   }
 }
 
-function latestCooldown(global: HostedLiveState['global'], now: number) {
+function latestCooldown(global: HostedLiveState['global'], now: number, hasBackups: boolean) {
   const recent = global.recentRequests.filter((timestamp) => timestamp + 60_000 > now)
   return Math.max(
-    global.cooldown,
+    hasBackups ? 0 : global.cooldown,
     recent.length >= LIMIT.requestsPerMinute ? recent[0] + 60_000 : 0
   )
 }
@@ -114,12 +129,13 @@ function unavailable(
   day: number,
   kind: Turn['kind'],
   keyId: string,
-  now: number
+  now: number,
+  hasBackups: boolean
 ) {
   if (state.global.rejectedKey === keyId) return 'provider_auth_error'
   if (state.global.frozen) return 'accounting_frozen'
   if (state.ownerPending) return 'chat_in_flight'
-  if (latestCooldown(state.global, now) > now) return 'rate_limited'
+  if (latestCooldown(state.global, now, hasBackups) > now) return 'rate_limited'
   if (state.seasonLimit || (state.season?.requests.length ?? 0) >= LIMIT.seasonRequests)
     return 'season_limit'
   const daily = counts(state.season, day)
@@ -127,6 +143,8 @@ function unavailable(
     return 'initiative_limit'
   if (kind !== 'initiative' && daily.delivered + daily.reserved >= LIMIT.dailyReplies)
     return 'daily_limit'
+  if (kind === 'confessional' && daily.confessionalCommitted >= LIMIT.dailyConfessionalReplies)
+    return 'confessional_daily_limit'
   if (state.global.committed + LIMIT.reservationMicroEur > LIMIT.globalLimitMicroEur)
     return 'global_budget_limit'
   return undefined
@@ -137,19 +155,20 @@ function status(
   seasonId: string,
   day: number,
   keyId: string,
-  now: number
+  now: number,
+  hasBackups: boolean
 ): LiveSeasonStatus {
   const daily = counts(state.season, day)
   const budget = summarizeLiveBudget(state.season?.budget ?? createLiveBudget())
   const pool = budget.pools.chat
   const reason =
-    unavailable(state, day, 'chat', keyId, now) ??
+    unavailable(state, day, 'chat', keyId, now, hasBackups) ??
     (budget.total.committedMicroEur + LIMIT.reservationMicroEur >
       LIVE_BUDGET_POLICY.aiLimitMicroEur ||
     pool.committedMicroEur + LIMIT.reservationMicroEur > LIVE_BUDGET_POLICY.pools.chat
       ? 'season_budget_limit'
       : undefined)
-  const cooldown = latestCooldown(state.global, now)
+  const cooldown = latestCooldown(state.global, now, hasBackups)
   return {
     seasonId,
     csrfToken: 'bearer',
@@ -165,6 +184,17 @@ function status(
       dailyReplies: LIMIT.dailyReplies,
       deliveredReplies: daily.delivered,
       remainingReplies: Math.max(0, LIMIT.dailyReplies - daily.delivered - daily.reserved),
+      confessionalPower: {
+        daily: LIMIT.dailyConfessionalReplies,
+        remaining: Math.max(
+          0,
+          Math.min(
+            LIMIT.dailyConfessionalReplies - daily.confessionalCommitted,
+            LIMIT.dailyReplies - daily.delivered - daily.reserved,
+            LIMIT.seasonRequests - (state.season?.requests.length ?? 0)
+          )
+        ),
+      },
       seasonRequests: state.season?.requests.length ?? 0,
       seasonRequestLimit: LIMIT.seasonRequests,
       committedMicroEur: budget.total.committedMicroEur,
@@ -218,6 +248,8 @@ function prepareOutcome(
   if (replyText && turn.kind !== 'confessional') {
     const parsed = parseLiveSeasonReply(replyText, turn.kind === 'initiative')
     const reply = parsed && prepareLiveSeasonReply(turn, parsed, history)
+    if (reply?.unavailableMove)
+      return { status: 'fallback', reason: 'conversation_move_unavailable' }
     if (reply) {
       const { seasonId, day, phase, actor, alliance } = turn.context
       return {
@@ -245,6 +277,8 @@ export function createHostedSeasonChat({
   store,
   authenticateTester,
   geminiKey,
+  geminiFallbacks = [],
+  openaiKey,
   fetchProvider = fetch,
   now = Date.now,
   timeoutMs = 20_000,
@@ -252,12 +286,18 @@ export function createHostedSeasonChat({
   store: HostedLiveStore
   authenticateTester: (request: Request) => Promise<string | null>
   geminiKey: string
+  geminiFallbacks?: readonly Exclude<LiveGeminiProvider, 'gemini'>[]
+  openaiKey?: string
   fetchProvider?: typeof fetch
   now?: () => number
   timeoutMs?: number
 }) {
   if (!validPreviewChatKey('gemini', geminiKey)) throw new Error('Invalid managed LIVE key')
   const keyId = fingerprint(geminiKey)
+  const routes: readonly LiveGeminiProvider[] = ['gemini', ...geminiFallbacks]
+  const subscriptionKey = validPreviewChatKey('openai', openaiKey) ? openaiKey : undefined
+  const hasBackups = geminiFallbacks.length > 0 || !!subscriptionKey
+  const backupCooldowns = new Map<LiveGeminiProvider, number>()
 
   async function snapshot(owner: string, seasonId: string): Promise<HostedLiveState> {
     for (let attempt = 0; attempt < 8; attempt++) {
@@ -284,20 +324,17 @@ export function createHostedSeasonChat({
   }
 
   async function requestProvider(
-    turn: Turn,
-    history: LiveSeasonMessage[],
-    prompt: { instructions: string; input: string }
+    route: LiveHostedChatProvider,
+    key: string,
+    prompt: { instructions: string; input: string },
+    schema: Record<string, unknown>,
+    outputTokens: number,
+    deadline: number
   ) {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const wire = previewChatProviderRequest(
-        'gemini',
-        geminiKey,
-        prompt,
-        LIMIT.maxOutputTokens,
-        turn.kind === 'confessional' ? LIVE_CONFESSIONAL_REPLY_SCHEMA : LIVE_SEASON_REPLY_SCHEMA
-      )
+      const wire = previewChatProviderRequest(route, key, prompt, outputTokens, schema)
       const result = await Promise.race([
         (async () => {
           const received = await fetchProvider(wire.endpoint, {
@@ -309,7 +346,10 @@ export function createHostedSeasonChat({
           return {
             ok: received.ok,
             status: received.status,
-            data: await boundedJson(received, 131_072),
+            data: await boundedJson(received, 131_072).catch((error: unknown) => {
+              if (received.ok) throw error
+              return null
+            }),
             retrySeconds: retry && /^\d+$/.test(retry) ? Number(retry) : 0,
           }
         })(),
@@ -317,34 +357,111 @@ export function createHostedSeasonChat({
           timer = setTimeout(() => {
             controller.abort()
             reject(new Error('Provider deadline'))
-          }, timeoutMs)
+          }, deadline)
         }),
       ])
-      const parsed = previewChatProviderResult('gemini', result)
-      return {
-        outcome:
-          parsed.costMicroEur === null
-            ? ({
-                status: 'fallback',
-                reason: parsed.reason ?? 'provider_result_unknown',
-              } satisfies Outcome)
-            : prepareOutcome(turn, parsed.reply, parsed.reason, history),
-        cost: parsed.costMicroEur,
-        rejectedKey: parsed.invalidateKey,
-        cooldown:
-          result.status === 429
-            ? now() + Math.min(3600, Math.max(60, result.retrySeconds)) * 1000
-            : 0,
-      }
+
+      return { result, parsed: previewChatProviderResult(route, result) }
     } catch {
-      return { outcome: unknownReply, cost: null, rejectedKey: false, cooldown: 0 }
+      return null
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }
   }
 
+  async function generateReply(
+    turn: Turn,
+    history: LiveSeasonMessage[],
+    prompt: { instructions: string; input: string },
+    schema: Record<string, unknown>,
+    global: HostedLiveState['global']
+  ) {
+    let outcome: Outcome = unknownReply
+    let cost: number | null = 0
+    let rejectedKey = false
+    let cooldown = 0
+    let openaiCooldown = 0
+    const geminiQuotaUntil = { ...(global.geminiQuotaKey === keyId && global.geminiQuotaUntil) }
+    const outputTokens = outputTokenLimit[turn.kind]
+
+    function recordAttempt(parsed: ReturnType<typeof previewChatProviderResult>) {
+      cost = cost === null || parsed.costMicroEur === null ? null : cost + parsed.costMicroEur
+      outcome =
+        parsed.costMicroEur === null
+          ? { status: 'fallback', reason: parsed.reason ?? 'provider_result_unknown' }
+          : prepareOutcome(turn, parsed.reply, parsed.reason, history)
+    }
+
+    for (const route of routes) {
+      const gemini = route === 'gemini'
+      const currentTime = now()
+      if (gemini && (global.rejectedKey === keyId || global.cooldown > currentTime)) continue
+      if (Math.max(backupCooldowns.get(route) ?? 0, geminiQuotaUntil[route] ?? 0) > currentTime)
+        continue
+
+      const deadline = hasBackups ? Math.min(timeoutMs, gemini ? 8000 : 5000) : timeoutMs
+      const attempt = await requestProvider(
+        route,
+        geminiKey,
+        prompt,
+        schema,
+        outputTokens,
+        deadline
+      )
+      if (!attempt) {
+        cost = null
+        outcome = unknownReply
+        continue
+      }
+      const { result, parsed } = attempt
+      recordAttempt(parsed)
+      if (parsed.invalidateKey) rejectedKey = true
+      if (result.status === 429) {
+        const until = now() + Math.min(3600, Math.max(60, result.retrySeconds)) * 1000
+        if (gemini) cooldown = until
+        else backupCooldowns.set(route, until)
+        if (subscriptionKey && reportsFreeGeminiQuotaExhaustion(result.data))
+          geminiQuotaUntil[route] = until
+      }
+      if (rejectedKey || (![404, 408, 429].includes(result.status) && result.status < 500)) break
+    }
+
+    // Only confirmed, active free quota limits unlock the subscription-funded route.
+    const currentTime = now()
+    if (
+      subscriptionKey &&
+      !rejectedKey &&
+      (global.openaiCooldown ?? 0) <= currentTime &&
+      routes.every((route) => (geminiQuotaUntil[route] ?? 0) > currentTime)
+    ) {
+      const attempt = await requestProvider(
+        'openai',
+        subscriptionKey,
+        prompt,
+        schema,
+        outputTokens,
+        Math.min(5000, timeoutMs)
+      )
+      if (!attempt) {
+        cost = null
+        outcome = unknownReply
+      } else {
+        const { result, parsed } = attempt
+        if ([401, 402, 403, 429].includes(result.status)) {
+          openaiCooldown = now() + Math.min(3600, Math.max(60, result.retrySeconds)) * 1000
+          // The provider refused this request before generating a response.
+          recordAttempt({ ...parsed, costMicroEur: 0 })
+        } else {
+          recordAttempt(parsed)
+        }
+      }
+    }
+
+    return { outcome, cost, rejectedKey, cooldown, geminiQuotaUntil, openaiCooldown }
+  }
+
   const currentStatus = (state: HostedLiveState, seasonId: string, day: number) =>
-    status(state, seasonId, day, keyId, now())
+    status(state, seasonId, day, keyId, now(), hasBackups)
   const json = (body: unknown, code = 200) =>
     Response.json(body, { status: code, headers: responseHeaders })
   const responseHeaders = {
@@ -373,7 +490,7 @@ export function createHostedSeasonChat({
       }
       if (checkOnly) return reject(state, 'request_not_received', 404)
       if (!season) return reject(state, 'season_limit')
-      const reason = unavailable(state, day, turn.kind, keyId, now())
+      const reason = unavailable(state, day, turn.kind, keyId, now(), hasBackups)
       if (reason) return reject(state, reason)
       let history: LiveSeasonMessage[] = []
       if (turn.kind !== 'confessional') {
@@ -392,10 +509,10 @@ export function createHostedSeasonChat({
           ? season.messages
           : season.messages.filter(({ targetId }) => targetId === context.actor.id)
       }
+      const schema =
+        turn.kind === 'confessional' ? LIVE_CONFESSIONAL_REPLY_SCHEMA : LIVE_SEASON_REPLY_SCHEMA
       let prompt
       try {
-        const schema =
-          turn.kind === 'confessional' ? LIVE_CONFESSIONAL_REPLY_SCHEMA : LIVE_SEASON_REPLY_SCHEMA
         const limit = LIMIT.maxInputBytes - Buffer.byteLength(JSON.stringify(schema), 'utf8')
         prompt =
           turn.kind === 'confessional'
@@ -406,10 +523,26 @@ export function createHostedSeasonChat({
       } catch {
         return reject(state, 'context_limit', 422)
       }
+      // Reserve enough for the whole chain before dispatch. A timeout can still be billed.
+      const inputBound =
+        Buffer.byteLength(JSON.stringify(prompt) + JSON.stringify(schema), 'utf8') + 1024
+      const reservableRoutes: readonly LiveHostedChatProvider[] = subscriptionKey
+        ? [...routes, 'openai']
+        : routes
+      const chainCost = hasBackups
+        ? reservableRoutes.reduce(
+            (total, provider) =>
+              total + (previewChatCost(provider, inputBound, outputTokenLimit[turn.kind] * 2) ?? 0),
+            0
+          )
+        : 0
+      const reservation = Math.max(LIMIT.reservationMicroEur, chainCost)
+      if (global.committed + reservation > LIMIT.globalLimitMicroEur)
+        return reject(state, 'global_budget_limit')
       const reserved = reserveLiveBudget(season.budget, {
         requestId: turn.requestId,
         purpose: turn.kind === 'initiative' ? 'npc' : 'chat',
-        maxCostMicroEur: LIMIT.reservationMicroEur,
+        maxCostMicroEur: reservation,
       })
       if (reserved.status !== 'reserved') return reject(state, 'season_budget_limit')
       const createdAt = now()
@@ -424,7 +557,7 @@ export function createHostedSeasonChat({
       }
       const account = {
         ...global,
-        committed: global.committed + LIMIT.reservationMicroEur,
+        committed: global.committed + reservation,
         recentRequests: [
           ...global.recentRequests.filter((timestamp) => timestamp + 60_000 > createdAt),
           createdAt,
@@ -432,8 +565,8 @@ export function createHostedSeasonChat({
       }
       if (!(await store.commit(owner, seasonId, state.revision, account, admitted))) continue
 
-      // Only the request that committed the reservation can contact Gemini.
-      const result = await requestProvider(turn, history, prompt)
+      // Only the request that committed the reservation can contact the providers.
+      const result = await generateReply(turn, history, prompt, schema, global)
       for (let settling = 0; settling < 8; settling++) {
         const fresh = await snapshot(owner, seasonId)
         const current = fresh.season
@@ -449,10 +582,19 @@ export function createHostedSeasonChat({
                 outcome: result.outcome.status === 'ok' ? 'delivered' : 'failed',
               })
         if (budget.status === 'denied') throw new Error('Missing LIVE reservation')
-        const committed =
-          fresh.global.committed +
-          (result.cost ?? LIMIT.reservationMicroEur) -
-          LIMIT.reservationMicroEur
+        const committed = fresh.global.committed + (result.cost ?? reservation) - reservation
+        const quotaNow = now()
+        const geminiQuotaUntil: Partial<Record<LiveGeminiProvider, number>> = {}
+        if (subscriptionKey) {
+          for (const route of routes) {
+            const previousUntil =
+              fresh.global.geminiQuotaKey === keyId
+                ? (fresh.global.geminiQuotaUntil?.[route] ?? 0)
+                : 0
+            const until = Math.max(previousUntil, result.geminiQuotaUntil[route] ?? 0)
+            if (until > quotaNow) geminiQuotaUntil[route] = until
+          }
+        }
         const settledGlobal = {
           ...fresh.global,
           committed,
@@ -461,6 +603,11 @@ export function createHostedSeasonChat({
             budget.status === 'overrun' ||
             committed > LIMIT.globalLimitMicroEur,
           cooldown: Math.max(fresh.global.cooldown, result.cooldown),
+          ...(subscriptionKey && {
+            geminiQuotaKey: keyId,
+            geminiQuotaUntil,
+            openaiCooldown: Math.max(fresh.global.openaiCooldown ?? 0, result.openaiCooldown),
+          }),
           ...(result.rejectedKey ? { rejectedKey: keyId } : {}),
         }
         const lines =

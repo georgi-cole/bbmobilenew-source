@@ -472,7 +472,8 @@ const socialSlice = createSlice({
       // meaningful emotional reaction or increasing familiarity.
       if (dimensions.every((dimension) => deltas[dimension] === 0)) return
       const net = deltas.warmth + deltas.trust + deltas.respect - deltas.suspicion
-      const anchor = net >= 2 ? 'positive' : net <= -2 ? 'negative' : undefined
+      const anchor: 'positive' | 'negative' | undefined =
+        net >= 2 ? 'positive' : net <= -2 ? 'negative' : undefined
       const event = appendRealityEvent(domain, {
         day,
         phase,
@@ -484,26 +485,27 @@ const socialSlice = createSlice({
         witnessIds: [],
         visibility: 'PAIR_ONLY',
         outcome: 'SUCCESS',
-        reason: 'A private conversation affected the contestant’s view of the player.',
+        reason: 'A conversation changed the relationship between the contestants.',
         tags: ['LIVE_CONVERSATION', ...(anchor ? ['anchor'] : [])],
-        relationshipDeltas: { [sourceId]: { [targetId]: deltas } },
+        relationshipDeltas: {
+          [sourceId]: { [targetId]: deltas },
+          [targetId]: { [sourceId]: deltas },
+        },
         relatedFactIds: [],
         relatedPromiseIds: [],
         relatedThreadIds: [],
         publicEligible: false,
         juryEligible: false,
       })
+      const reaction = { deltas, day, phase, eventId: event.id, anchor, meaningful: true }
+      applyRealityRelationshipChange(domain, { ...reaction, sourceId, targetId })
+      // The reply itself is an observed interaction, so it also updates the player's read.
       applyRealityRelationshipChange(domain, {
-        sourceId,
-        targetId,
-        deltas,
-        day,
-        phase,
-        eventId: event.id,
-        anchor,
-        meaningful: true,
+        ...reaction,
+        sourceId: targetId,
+        targetId: sourceId,
       })
-      projectRealityEdgeIntoLegacy(domain, state.relationships, sourceId, targetId)
+      projectRealityPairsIntoLegacy(domain, state.relationships, [{ sourceId, targetId }])
       const intensity =
         dimensions.reduce((sum, dimension) => sum + Math.abs(deltas[dimension]), 0) / 8
       remember(domain, {
@@ -926,6 +928,7 @@ const socialSlice = createSlice({
           string,
           { text: string; outcomeText: string; resolvedLabel: string }
         >
+        answeredInLiveChat?: boolean
       }>
     ) {
       const {
@@ -933,6 +936,7 @@ const socialSlice = createSlice({
         resolvedAt,
         resolvedWeek,
         retiredIntelHistory,
+        answeredInLiveChat,
         scheduledStatus = 'INVALIDATED',
       } = action.payload
       if (interactionIds.length === 0) return
@@ -948,6 +952,10 @@ const socialSlice = createSlice({
           interaction.resolvedWeek = resolvedWeek
           interaction.resolvedWith = 'dismiss'
           closeLinkedIncomingInteraction(state, interaction, scheduledStatus)
+          if (answeredInLiveChat) {
+            interaction.resolvedLabel = 'Answered in Live chat'
+            interaction.outcomeText = 'You already made this voting commitment in Live chat.'
+          }
           const historicalLead = retiredIntelHistory?.[interaction.id]
           if (historicalLead) {
             interaction.text = historicalLead.text

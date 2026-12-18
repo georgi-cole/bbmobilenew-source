@@ -1,6 +1,22 @@
 export type LivePreviewChatProvider = 'openai' | 'gemini'
+export type LiveGeminiProvider = 'gemini' | 'geminiFlashLite35' | 'geminiFlashPreview'
+export type LiveHostedChatProvider = 'openai' | LiveGeminiProvider
 
 export const LIVE_PREVIEW_CHAT_PROVIDERS = Object.freeze({
+  geminiFlashLite35: Object.freeze({
+    model: 'gemini-3.5-flash-lite',
+    endpoint:
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+    inputUsdPerMillion: 0.3,
+    outputUsdPerMillion: 2.5,
+  }),
+  geminiFlashPreview: Object.freeze({
+    model: 'gemini-3-flash-preview',
+    endpoint:
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent',
+    inputUsdPerMillion: 0.5,
+    outputUsdPerMillion: 3,
+  }),
   openai: Object.freeze({
     model: 'gpt-5.4-mini-2026-03-17',
     endpoint: 'https://api.openai.com/v1/responses',
@@ -50,14 +66,14 @@ export function validPreviewChatKey(
 }
 
 export function previewChatProviderRequest(
-  provider: LivePreviewChatProvider,
+  provider: LiveHostedChatProvider,
   apiKey: string,
   prompt: { instructions: string; input: string },
   maxOutputTokens: number,
   responseJsonSchema?: Record<string, unknown>
 ): { endpoint: string; init: RequestInit } {
   const config = LIVE_PREVIEW_CHAT_PROVIDERS[provider]
-  if (provider === 'gemini')
+  if (provider !== 'openai')
     return {
       endpoint: config.endpoint,
       init: {
@@ -109,7 +125,11 @@ function nonnegativeInteger(value: unknown): value is number {
   return Number.isSafeInteger(value) && Number(value) >= 0
 }
 
-function cost(provider: LivePreviewChatProvider, input: number, output: number): number | null {
+export function previewChatCost(
+  provider: LiveHostedChatProvider,
+  input: number,
+  output: number
+): number | null {
   const config = LIVE_PREVIEW_CHAT_PROVIDERS[provider]
   const amount = Math.ceil(
     (input * config.inputUsdPerMillion + output * config.outputUsdPerMillion) *
@@ -122,10 +142,10 @@ function openAiCost(value: unknown): number | null {
   const usage = object(value)
   if (!nonnegativeInteger(usage?.input_tokens) || !nonnegativeInteger(usage?.output_tokens))
     return null
-  return cost('openai', usage.input_tokens, usage.output_tokens)
+  return previewChatCost('openai', usage.input_tokens, usage.output_tokens)
 }
 
-function geminiCost(value: unknown): number | null {
+function geminiCost(provider: LiveGeminiProvider, value: unknown): number | null {
   const usage = object(value)
   if (!usage) return null
   const prompt = usage.promptTokenCount
@@ -152,7 +172,7 @@ function geminiCost(value: unknown): number | null {
     return null
   // promptTokenCount already includes cached tokens. Counting it at the full
   // input price is conservative; thinking tokens belong to the output price.
-  return cost('gemini', input, output)
+  return previewChatCost(provider, input, output)
 }
 
 function boundedText(parts: string[]): string | null {
@@ -192,6 +212,25 @@ function geminiReply(value: unknown): string | null {
     if (part?.thought !== true && typeof part?.text === 'string') parts.push(part.text)
   }
   return boundedText(parts)
+}
+
+export function reportsFreeGeminiQuotaExhaustion(data: unknown): boolean {
+  const error = object(object(data)?.error)
+  const details = Array.isArray(error?.details) ? error.details : []
+  return details.some((detail) => {
+    const failure = object(detail)
+    return (
+      failure?.['@type'] === 'type.googleapis.com/google.rpc.QuotaFailure' &&
+      Array.isArray(failure.violations) &&
+      failure.violations.some((violation: unknown) => {
+        const quota = object(violation)
+        return (
+          /free[_-]?tier/i.test(String(quota?.quotaId ?? quota?.quotaMetric ?? '')) ||
+          /free[_-]?tier/i.test(String(quota?.quotaMetric ?? ''))
+        )
+      })
+    )
+  })
 }
 
 function geminiError(status: number, data: Record<string, unknown> | null): ProviderResult {
@@ -234,11 +273,11 @@ function geminiError(status: number, data: Record<string, unknown> | null): Prov
 }
 
 export function previewChatProviderResult(
-  provider: LivePreviewChatProvider,
+  provider: LiveHostedChatProvider,
   result: { ok: boolean; status: number; data: unknown }
 ): ProviderResult {
   const data = object(result.data)
-  if (provider === 'gemini') {
+  if (provider !== 'openai') {
     if (!result.ok) return geminiError(result.status, data)
     const feedback = object(data?.promptFeedback)
     if (
@@ -256,7 +295,9 @@ export function previewChatProviderResult(
     const usage = object(data?.usageMetadata)
     return {
       costMicroEur:
-        reply && usage?.candidatesTokenCount === 0 ? null : geminiCost(data?.usageMetadata),
+        reply && usage?.candidatesTokenCount === 0
+          ? null
+          : geminiCost(provider, data?.usageMetadata),
       reply,
     }
   }
@@ -266,7 +307,11 @@ export function previewChatProviderResult(
       result.status === 401
         ? 'provider_auth_error'
         : result.status === 429 &&
-            ['insufficient_quota', 'billing_hard_limit_reached'].includes(String(error?.code))
+            [
+              'insufficient_quota',
+              'billing_hard_limit_reached',
+              'credit_balance_exhausted',
+            ].includes(String(error?.code))
           ? 'provider_billing_required'
           : result.status === 429
             ? 'provider_rate_limited'

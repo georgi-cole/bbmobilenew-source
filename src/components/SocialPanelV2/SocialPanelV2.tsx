@@ -2145,6 +2145,9 @@ export default function SocialPanelV2() {
       : focusedRelationshipPulseDelta > 0
         ? 'sp2-focus__meter--pulse-up'
         : 'sp2-focus__meter--pulse-down'
+  const focusedPact = focusedPlayer
+    ? getCurrentPact(socialState.reality, humanPlayer.id, focusedPlayer.id)
+    : undefined
   const focusedRelationship = !focusedPlayer
     ? null
     : dramaMode
@@ -2153,7 +2156,7 @@ export default function SocialPanelV2() {
           focusedCanonical?.alliance?.operational,
           game.week,
           focusedCanonical?.isNemesis,
-          Boolean(getCurrentPact(socialState.reality, humanPlayer.id, focusedPlayer.id)),
+          Boolean(focusedPact),
           hasRealityRomanticBond(socialState.reality, humanPlayer.id, focusedPlayer.id, false)
         )
       : focusedAffinity === undefined
@@ -2176,7 +2179,9 @@ export default function SocialPanelV2() {
         })
       : []
   const focusedAlliances = focusedPlayer
-    ? getCurrentAlliancesBetween(socialState.reality, humanPlayer.id, focusedPlayer.id)
+    ? getCurrentAlliancesBetween(socialState.reality, humanPlayer.id, focusedPlayer.id).filter(
+        (alliance) => allianceKind(alliance) === 'GROUP' || alliance.id === focusedPact?.id
+      )
     : []
   const focusedKnownConflict =
     focusedCanonical?.isNemesis === true ||
@@ -2188,7 +2193,9 @@ export default function SocialPanelV2() {
         )
       : focusedTags
     ).map((tag) => RELATIONSHIP_TAG_LABELS[tag]),
-    ...focusedAlliances.map((alliance) => allianceDisplayLabel(alliance, focusedKnownConflict)),
+    ...focusedAlliances
+      .filter((alliance) => allianceKind(alliance) === 'GROUP')
+      .map((alliance) => allianceDisplayLabel(alliance, focusedKnownConflict)),
   ].filter((label, index, labels) => labels.indexOf(label) === index)
   const focusedCommitments = focusedPlayer
     ? focusedAlliances.map((alliance) =>

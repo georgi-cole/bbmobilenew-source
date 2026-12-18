@@ -42,6 +42,7 @@ import { canEnableClassicLiveChat } from '../live/season/classicHybrid'
 import {
   markLiveConversationCommandPending,
   recordLiveConversationEntry,
+  setLiveReplyLike,
   upsertLiveConversationTask,
 } from '../live/season/conversationState'
 import {
@@ -13869,6 +13870,21 @@ const gameSlice = createSlice({
       entries.push(payload.entry)
       // Completed agreements live in the social domain; this is their bounded display history.
       if (entries.length > 400) entries.splice(0, entries.length - 400)
+    })
+    builder.addCase(setLiveReplyLike, (state, { payload }) => {
+      if (
+        !state.liveSeason?.enabled ||
+        state.gameId !== payload.seasonId ||
+        !payload.requestId ||
+        payload.requestId.length > 160
+      )
+        return
+      const likes = (state.liveSeason.likedLiveReplies ??= [])
+      const existing = likes.indexOf(payload.requestId)
+      if (payload.liked && existing < 0) {
+        likes.push(payload.requestId)
+        if (likes.length > 400) likes.shift()
+      } else if (!payload.liked && existing >= 0) likes.splice(existing, 1)
     })
     builder.addCase(upsertLiveConversationTask, (state, { payload }) => {
       if (!state.liveSeason?.enabled || state.gameId !== payload.seasonId) return

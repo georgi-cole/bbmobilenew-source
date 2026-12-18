@@ -108,19 +108,25 @@ export interface LiveConversationEntry {
   userText?: string
   reply: string
   replySpeaker?: 'system' | 'housemate'
+  /** The replying housemate liked the player's message during this turn. */
+  likedByHousemate?: true
   status: 'completed' | 'declined' | 'pending' | 'unavailable' | 'stale'
   intent?: LiveConversationIntent
   /** Canonical decision identity for free repeats of a completed plan inquiry. */
   decisionKey?: string
 }
 
-/** Older saves can still identify command and validation notices by their outcome. */
+/** Use the source of the response, including when older saves lack a speaker. */
 export function isLiveConversationSystemReply(entry: LiveConversationEntry): boolean {
   if (entry.replySpeaker) return entry.replySpeaker === 'system'
   return (
     entry.status === 'stale' ||
     /^This action requires a different role holder[.!]?$/i.test(entry.reply.trim()) ||
     (entry.status === 'unavailable' && entry.source !== 'task') ||
+    (entry.intent?.kind === 'social' &&
+      !['ask_loh_target', 'ask_safety_plan', 'pitch_target'].includes(
+        entry.intent.actionId ?? ''
+      )) ||
     entry.intent?.kind === 'alliance' ||
     entry.intent?.kind === 'vote_commitment'
   )
