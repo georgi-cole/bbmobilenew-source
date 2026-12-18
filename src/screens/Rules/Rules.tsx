@@ -114,7 +114,7 @@ const CHAPTERS = {
   liveChat: {
     title: 'Live Chat',
     intro:
-      'When Live Chat is available in your season, open Social and choose a hubmate. Look for LIVE below their profile to write your own message and get an AI-generated reply.',
+      'When Live Chat is available, choose a hubmate in Social and look for LIVE below their profile. Talk to them in real time, in your own words, and see how they respond to you.',
     cards: [
       {
         title: 'Get started',

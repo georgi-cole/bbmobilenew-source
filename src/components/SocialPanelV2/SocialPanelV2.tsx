@@ -102,6 +102,8 @@ import { isLiveSeasonRuntime } from '../../live/season/runtime'
 import { liveSeasonPilotOrigin } from '../../live/season/pilotTransport'
 import { canEnableClassicLiveChat } from '../../live/season/classicHybrid'
 import LiveSeasonActivation from '../../live/season/LiveSeasonActivation'
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
+import PracticeLiveChat from '../../screens/PracticeDay/PracticeLiveChat'
 import { isLiveSeasonChatPhase } from '../../live/season/protocol'
 import {
   hasSeenContextualGuide,
@@ -2903,6 +2905,9 @@ export default function SocialPanelV2() {
               />
             )}
 
+          {isPracticeDayRuntime && focusedPlayer && (
+            <PracticeLiveChat key={focusedPlayer.id} name={focusedPlayer.name} />
+          )}
           {livePhase && !finaleReunionSocialOpen && !showSocialTutorialTour && (
             <LiveSeasonConversation
               ref={conversationRef}

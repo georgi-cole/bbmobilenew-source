@@ -175,6 +175,13 @@ export const socialPanelLessons: PracticeLesson[] = [
   },
   { target: '.sp2-execute:enabled' },
   {
+    title: 'Try Live Chat',
+    copy: 'Send a sample message to see what a conversation feels like. In a live season, talk to hubmates in real time and see how they respond to you.',
+    tip: 'For Live Chat in a season, confirm that you’re 18 or older and sign in to your player account.',
+    target: '[data-practice-live-send]',
+    tipTarget: '[aria-label="Practice Live Chat"]',
+  },
+  {
     title: 'Try a social move',
     copy: 'Compliment is a simple way to build goodwill. Check the cost on a move, select it, then use Execute.',
     tip: 'Some advanced moves require a Marketplace unlock. Look for the lock or VIP Eye next to the move.',
@@ -184,7 +191,6 @@ export const socialPanelLessons: PracticeLesson[] = [
   {
     title: 'Choose a Hubmate',
     copy: 'Tap a portrait to see your relationship and the moves available with that person.',
-    tip: 'In a season with Live Chat, look for LIVE below their profile to type your own message. To use it, confirm that you’re 18 or older and sign in to your player account.',
     target: '.sp2-hubmates:has(.pc[aria-disabled="false"])',
     choices: true,
   },
