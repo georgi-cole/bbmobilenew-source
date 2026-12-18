@@ -424,3 +424,53 @@
   color: #ffb6cf;
   font-size: 0.65rem;
 }
+
+.live-season-activation__gate {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.live-season-activation__action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  color: #e0d1ed;
+  font-size: 0.85rem;
+}
+
+.live-season-activation__label {
+  color: #efdbac;
+  font-size: 0.83rem;
+  font-weight: 650;
+}
+
+.live-season-activation__gate small {
+  color: #c4b4d2;
+  font-size: 0.68rem;
+}
+
+.live-season-activation__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.33rem 0.43rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.live-season-activation .live-season-activation__placeholder {
+  min-width: 0;
+  padding: 0.33rem 0.43rem;
+  border: 0;
+  background: transparent;
+  color: #b6a8c3;
+  font-size: 1rem;
+  font-weight: 400;
+  text-align: start;
+}

@@ -1,9 +1,12 @@
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, render, screen, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RootState } from '../../store/store'
 import type { LiveSeasonClientState } from './client'
 import type { LiveSeasonContext, LiveSeasonReplyReceipt } from './protocol'
 import LiveSeasonController from './LiveSeasonController'
+import LiveSeasonActivation from './LiveSeasonActivation'
+import { MemoryRouter } from 'react-router'
+import { liveAccessScope, retryLiveAccess, setLiveAccessStatus, useLiveAccess } from './accessState'
 import { createIncomingInteraction } from '../../social/incomingInteractionFactory'
 import { selectLiveInitiative } from './incoming'
 import { LIVE_INITIATIVE_IDLE_MS, LIVE_INITIATIVE_POLL_MS } from './initiativeScheduling'
@@ -28,8 +31,8 @@ const mocked = vi.hoisted(() => ({
 vi.mock('../../store/hooks', () => ({
   useAppSelector: (selector: (state: RootState) => unknown) => selector(mocked.state),
 }))
-vi.mock('react-redux', () => ({
-  useStore: () => ({
+vi.mock('react-redux', () => {
+  const store = {
     getState: () => mocked.state,
     dispatch: mocked.dispatch,
     subscribe: (listener: () => void) => {
@@ -38,12 +41,13 @@ vi.mock('react-redux', () => ({
         mocked.storeListeners.delete(listener)
       }
     },
-  }),
-}))
+  }
+  return { useStore: () => store }
+})
 vi.mock('../../social/socialAIDriver', () => ({
   getStatus: () => ({ running: mocked.driverRunning }),
 }))
-vi.mock('../../i18n', () => ({ useI18n: () => ({ language: 'bg-BG' }) }))
+vi.mock('../../i18n', () => ({ useI18n: () => ({ language: 'en-US' }) }))
 vi.mock('../../social/socialSlice', () => ({
   openIncomingInbox: (payload: unknown) => ({ type: 'social/openIncomingInbox', payload }),
   openSocialPanel: (payload: unknown) => ({ type: 'social/openSocialPanel', payload }),
@@ -110,6 +114,7 @@ beforeEach(() => {
   mocked.pilotOrigin = null
   mocked.adultAgeConfirmed = true
   mocked.checkAccess.mockReset()
+  setLiveAccessStatus(liveAccessScope('live-run', 'player'), 'checking')
   mocked.storeListeners.clear()
   mocked.receiptHandler = null
   mocked.send.mockResolvedValue(undefined)
@@ -205,6 +210,57 @@ describe('normal-season LIVE controller', () => {
     )
   })
 
+  it('shows a sign-in path instead of hiding chat after a rejected access check; retry attaches to the same season', async () => {
+    mocked.pilotOrigin = 'https://live.example.test'
+    mocked.state.game.liveSeason = undefined
+    mocked.state.profiles = { isGuest: false, activeProfileId: 'player' } as RootState['profiles']
+    mocked.checkAccess
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ available: true }))
+    render(
+      <MemoryRouter>
+        <LiveSeasonController />
+        <LiveSeasonActivation seasonId="live-run" profileId="player" targetName="Lia" />
+      </MemoryRouter>
+    )
+    await act(async () => undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'Your message' }))
+    expect(screen.getByText('Sign in to chat.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible()
+    expect(mocked.dispatch).not.toHaveBeenCalled()
+    await act(async () => retryLiveAccess())
+    expect(mocked.checkAccess).toHaveBeenCalledTimes(2)
+    expect(mocked.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'game/configureClassicLiveChat' })
+    )
+    expect(mocked.state.game.gameId).toBe('live-run')
+  })
+
+  it('reports a timeout and permits retry without waiting for another day', async () => {
+    mocked.pilotOrigin = 'https://live.example.test'
+    mocked.state.game.liveSeason = undefined
+    mocked.state.profiles = { isGuest: false, activeProfileId: 'player' } as RootState['profiles']
+    mocked.checkAccess
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockResolvedValueOnce(Response.json({ available: true }))
+    function Status() {
+      return <span>{useLiveAccess().status}</span>
+    }
+    render(
+      <>
+        <LiveSeasonController />
+        <Status />
+      </>
+    )
+    expect(screen.getByText('checking')).toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(15_000))
+    expect(screen.getByText('unavailable')).toBeInTheDocument()
+    await act(async () => retryLiveAccess())
+    expect(mocked.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'game/configureClassicLiveChat' })
+    )
+  })
+
   it('starts at most one initiative per game day and waits for that day status', () => {
     const { rerender } = render(<LiveSeasonController />)
     expect(mocked.send).not.toHaveBeenCalled()
@@ -222,7 +278,7 @@ describe('normal-season LIVE controller', () => {
     mocked.state.game.week = 3
     rerender(<LiveSeasonController />)
     expect(mocked.send).toHaveBeenCalledTimes(1)
-    mocked.client.day = 3
+    mocked.client = { ...mocked.client, day: 3 }
     rerender(<LiveSeasonController />)
     act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS))
     expect(mocked.send).toHaveBeenCalledTimes(2)

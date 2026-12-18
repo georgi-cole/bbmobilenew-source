@@ -21,6 +21,10 @@ import { getLiveAllianceScope } from './groupScope'
 import { LivePowerMeter, LOW_LIVE_POWER } from './LivePowerMeter'
 import { isLiveSeasonChatPhase, LIVE_SEASON_TEST_POLICY } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
+import { liveSeasonPilotOrigin } from './pilotTransport'
+import { usePlayerSafety } from '../../safety/usePlayerSafety'
+import { openSocialPanel } from '../../social/socialSlice'
+import LiveSeasonActivation from './LiveSeasonActivation'
 import './LiveSeason.css'
 
 function canConverse(state: RootState, targetId?: string, allianceId?: string): boolean {
@@ -57,6 +61,10 @@ export default function LiveSeasonConversation({
   const bg = language.startsWith('bg')
   const id = useId()
   const client = useLiveSeasonClient()
+  const safety = usePlayerSafety()
+  const profileId = useAppSelector((state) =>
+    state.profiles?.isGuest ? null : (state.profiles?.activeProfileId ?? null)
+  )
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [threadSelections, setThreadSelections] = useState<Record<string, string>>({})
   const [speakerSelections, setSpeakerSelections] = useState<Record<string, string>>({})
@@ -350,6 +358,26 @@ export default function LiveSeasonConversation({
         <strong>{hostName}</strong> {threadNotice.text}
       </p>
     ) : null
+
+  if (
+    liveSeasonPilotOrigin &&
+    privateTarget &&
+    (safety?.ageBand !== 'adult' || !profileId || client.error === 'tester_access_required')
+  ) {
+    return (
+      <LiveSeasonActivation
+        ref={ref}
+        seasonId={game.gameId}
+        profileId={profileId}
+        targetName={privateTarget.name}
+        requiresSignIn={client.error === 'tester_access_required'}
+        onOpenAccount={() =>
+          appStore.dispatch(openSocialPanel({ targetId: privateTarget.id, actionId: 'live_chat' }))
+        }
+        onRetry={() => void liveSeasonClient.refresh()}
+      />
+    )
+  }
 
   const limit = session?.limit
   const totalPower = limit

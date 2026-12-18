@@ -18,9 +18,25 @@ export async function fetchLiveSeasonPilot(path: string, init?: RequestInit): Pr
     throw new Error('server_unavailable')
   const token = await withBackendAuthLock('player_account', async (client) => {
     const { data, error } = await client.auth.getSession()
-    if (error) throw error
+    // A deleted or expired refresh session requires interactive sign-in, not
+    // a generic connection failure. Never substitute anonymous credentials.
+    if (error) {
+      if (
+        [
+          'refresh_token_not_found',
+          'refresh_token_already_used',
+          'session_not_found',
+          'session_expired',
+        ].includes(error.code ?? '') ||
+        error.status === 401 ||
+        error.status === 403
+      )
+        return undefined
+      throw error
+    }
     return data.session?.access_token
   })
+  if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   if (!token)
     return Response.json({ status: 'rejected', reason: 'tester_access_required' }, { status: 401 })
   const headers = new Headers(init?.headers)

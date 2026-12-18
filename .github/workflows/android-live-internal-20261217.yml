@@ -60,6 +60,10 @@ jobs:
           jq -e '.reason == "tester_access_required"' "$reply" >/dev/null
           npm exec -- vitest run --config vitest.live.config.ts tests/live/seasonChat.test.ts
       - run: npm run check:pr
+      - name: Verify the Live chat age and account recovery flow
+        run: >-
+          npx vitest run src/live/season/LiveSeasonActivation.test.tsx
+          src/live/season/LiveSeasonController.test.tsx src/live/season/pilotTransport.test.ts
       - name: Verify the approved opening and guided pact flow
         run: >-
           npx vitest run src/onboarding houseWelcomePact FirstHouseWelcome classicWelcomeSeason

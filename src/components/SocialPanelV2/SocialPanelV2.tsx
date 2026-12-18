@@ -13,6 +13,7 @@ import type { RootState } from '../../store/store'
 import {
   clearSessionLogs,
   closeSocialPanel,
+  openSocialPanel,
   selectDramaNetwork,
   selectEnergyBank,
   selectInfluenceBank,
@@ -100,7 +101,7 @@ import LiveSeasonConversation from '../../live/season/LiveSeasonConversation'
 import { isLiveSeasonRuntime } from '../../live/season/runtime'
 import { liveSeasonPilotOrigin } from '../../live/season/pilotTransport'
 import { canEnableClassicLiveChat } from '../../live/season/classicHybrid'
-import { usePlayerSafety } from '../../safety/usePlayerSafety'
+import LiveSeasonActivation from '../../live/season/LiveSeasonActivation'
 import { isLiveSeasonChatPhase } from '../../live/season/protocol'
 import {
   hasSeenContextualGuide,
@@ -257,7 +258,6 @@ export default function SocialPanelV2() {
   const game = useAppSelector((state) => state.game, comparePanelState)
   const liveSeasonEnabled = isLiveSeasonRuntime && game.liveSeason?.enabled === true
   const livePhase = liveSeasonEnabled && isLiveSeasonChatPhase(game.phase)
-  const missingPlayerAge = usePlayerSafety() === null
   const settings = useAppSelector((state) => state.settings, comparePanelState)
   const vip = useAppSelector((state) => state.vip, comparePanelState)
   const socialState = useAppSelector((state) => state.social, comparePanelState)
@@ -2884,24 +2884,20 @@ export default function SocialPanelV2() {
           )}
 
           {liveSeasonPilotOrigin &&
-            missingPlayerAge &&
-            !isGuest &&
-            activeProfileId &&
             focusedPlayer &&
             canEnableClassicLiveChat(game) &&
             isLiveSeasonChatPhase(game.phase) &&
             !finaleReunionSocialOpen &&
             !showSocialTutorialTour && (
-              <div className="live-season-chat__fallback">
-                <p className="live-season-chat__notice">Confirm your age to use Live chat.</p>
-                <button
-                  type="button"
-                  className="game-button game-button--secondary"
-                  onClick={() => navigate('/player-privacy', { state: { returnTo: '/game' } })}
-                >
-                  Confirm age
-                </button>
-              </div>
+              <LiveSeasonActivation
+                ref={conversationRef}
+                seasonId={game.gameId}
+                profileId={isGuest ? null : activeProfileId}
+                targetName={focusedPlayer.name}
+                onOpenAccount={() =>
+                  dispatch(openSocialPanel({ targetId: focusedPlayer.id, actionId: 'live_chat' }))
+                }
+              />
             )}
 
           {livePhase && !finaleReunionSocialOpen && !showSocialTutorialTour && (

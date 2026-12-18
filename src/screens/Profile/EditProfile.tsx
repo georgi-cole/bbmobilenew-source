@@ -46,6 +46,7 @@ type EditProfileRouteState = {
   appearanceSelection?: AppearanceSelection
   adoptGuestRun?: boolean
   fromPlayerAccount?: boolean
+  returnToLiveGame?: boolean
   playerAccountId?: string
 }
 
@@ -242,7 +243,9 @@ export default function EditProfile() {
           })
         }
         void warmSelectedAppearance(creationSelection)
-        if (routeState?.fromPlayerAccount) navigate('/profile/account', { replace: true })
+        if (routeState?.returnToLiveGame && routeState.adoptGuestRun)
+          navigate('/game', { replace: true })
+        else if (routeState?.fromPlayerAccount) navigate('/profile/account', { replace: true })
         else
           navigate('/profile', {
             replace: true,
@@ -510,6 +513,7 @@ export default function EditProfile() {
                   initialLookId: creationSelection.lookId,
                   adoptGuestRun: routeState?.adoptGuestRun === true,
                   ...(routeState?.fromPlayerAccount && { fromPlayerAccount: true }),
+                  ...(routeState?.returnToLiveGame && { returnToLiveGame: true }),
                   ...(routeState?.playerAccountId && {
                     playerAccountId: routeState.playerAccountId,
                   }),

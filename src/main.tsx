@@ -193,6 +193,16 @@ async function mountApp() {
           void router.navigate(PLAYER_ACCOUNT_PATH, {
             replace: true,
             state: {
+              // A native OAuth callback otherwise discards the in-game account
+              // screen's return destination and strands the player in Profile.
+              ...(router.state.location.pathname === PLAYER_ACCOUNT_PATH &&
+                router.state.location.state?.entryFrom === '/game' && {
+                  entryFrom: '/game',
+                  ...(router.state.location.state?.liveChat === true && {
+                    liveChat: true,
+                    liveChatSignInSucceeded: !signInError,
+                  }),
+                }),
               signInError,
               ...(previewReturnTo && { entryFrom: previewReturnTo, realityPreview: true }),
             },

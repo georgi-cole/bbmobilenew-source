@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import ConfirmExitModal from '../../components/ConfirmExitModal/ConfirmExitModal'
 import GameBackButton from '../../components/ui/GameBackButton/GameBackButton'
@@ -45,6 +45,8 @@ export default function PlayerAccount() {
     entryFrom?: RealityPreviewReturnPath
     realityPreview?: boolean
     classicWelcome?: boolean
+    liveChat?: boolean
+    liveChatSignInSucceeded?: boolean
   } | null
   const dispatch = useAppDispatch()
   const profiles = useAppSelector(selectAllProfiles)
@@ -63,6 +65,7 @@ export default function PlayerAccount() {
   const preview = isPlayerSignInPreview()
   const eligible = !safety || safety.ageBand === 'adult'
   const [account, setAccount] = useState<Account | null | undefined>(undefined)
+  const sawSignedOut = useRef(false)
   const [emailOpen, setEmailOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [sentTo, setSentTo] = useState('')
@@ -78,7 +81,10 @@ export default function PlayerAccount() {
   const [profileSyncStatus, setProfileSyncStatus] = useState(getAccountProfileSyncStatus())
   const signInError = error || routeState?.signInError
   const showGuestEntry =
-    !previewReturnTo && !emailOpen && (!configured || !eligible || preview || account === null)
+    !previewReturnTo &&
+    !routeState?.liveChat &&
+    !emailOpen &&
+    (!configured || !eligible || preview || account === null)
 
   useEffect(() => {
     if (!configured || !eligible || preview) return
@@ -109,10 +115,25 @@ export default function PlayerAccount() {
   )
 
   useEffect(() => {
+    if (account === null) sawSignedOut.current = true
+    const liveReturn =
+      routeState?.liveChat && (sawSignedOut.current || routeState.liveChatSignInSucceeded)
+        ? '/game'
+        : undefined
     const signInReturnTo =
-      previewReturnTo ?? (hasSelectedProfile && !isGuest ? welcomeReturnTo : undefined)
+      previewReturnTo ??
+      (hasSelectedProfile && !isGuest ? (welcomeReturnTo ?? liveReturn) : undefined)
     if (account && signInReturnTo) void navigate(signInReturnTo, { replace: true })
-  }, [account, hasSelectedProfile, isGuest, navigate, previewReturnTo, welcomeReturnTo])
+  }, [
+    account,
+    hasSelectedProfile,
+    isGuest,
+    navigate,
+    previewReturnTo,
+    welcomeReturnTo,
+    routeState?.liveChat,
+    routeState?.liveChatSignInSucceeded,
+  ])
 
   function exitPreviewSignIn() {
     realityPreview?.cancelSignIn()
@@ -186,6 +207,7 @@ export default function PlayerAccount() {
         createProfile: true,
         adoptGuestRun: isGuest && gameInProgress,
         fromPlayerAccount: true,
+        ...(routeState?.liveChat && isGuest && gameInProgress && { returnToLiveGame: true }),
         playerAccountId: account?.id,
       },
     })
@@ -295,7 +317,11 @@ export default function PlayerAccount() {
                 disabled={busy || profileSyncStatus !== 'synced'}
                 onClick={createGameProfile}
               >
-                {profiles.length === 0 ? 'Create Profile' : 'Create another profile'}
+                {routeState?.liveChat && isGuest && gameInProgress
+                  ? 'Save this season & enable Live'
+                  : profiles.length === 0
+                    ? 'Create Profile'
+                    : 'Create another profile'}
               </button>
             )}
             {profileSyncStatus === 'syncing' && <p role="status">Syncing profiles…</p>}
@@ -393,7 +419,11 @@ export default function PlayerAccount() {
           </form>
         ) : (
           <>
-            <p>Sign in to sync up to three profiles across your devices.</p>
+            <p>
+              {routeState?.liveChat
+                ? 'Sign in to unlock Live chat.'
+                : 'Sign in to sync up to three profiles across your devices.'}
+            </p>
             <div className="player-account__providers">
               <button type="button" disabled={busy} onClick={() => chooseProvider('apple')}>
                 <img src={appleButton} alt="Sign in with Apple" width={195} height={44} />

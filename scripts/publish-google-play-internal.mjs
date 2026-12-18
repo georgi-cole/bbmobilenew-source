@@ -209,7 +209,10 @@ async function main() {
     if (
       process.env.GITHUB_ACTIONS !== 'true' ||
       process.env.GITHUB_EVENT_NAME !== 'push' ||
-      process.env.GITHUB_REF !== 'refs/heads/release/testflight-live-android-20261217' ||
+      ![
+        'refs/heads/release/testflight-live-android-20261217',
+        'refs/heads/release/testflight-live-polish-20261218',
+      ].includes(process.env.GITHUB_REF) ||
       process.env.ANDROID_DISTRIBUTION !== 'internal'
     )
       throw new Error('The Android Live release requires the dedicated Internal Testing build.')

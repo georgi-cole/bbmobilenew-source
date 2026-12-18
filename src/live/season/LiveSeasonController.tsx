@@ -16,12 +16,14 @@ import { scheduleSettledLiveInitiative } from './initiativeScheduling'
 import { selectUnreadLiveIncoming } from './incoming'
 import { isLiveSeasonRuntime } from './runtime'
 import { fetchLiveSeasonPilot, liveSeasonPilotOrigin } from './pilotTransport'
+import { liveAccessScope, retryLiveAccess, setLiveAccessStatus, useLiveAccess } from './accessState'
+import { subscribeBackendAuth } from '../../services/backend/supabaseTransport'
 import './LiveSeason.css'
 
 /** Adds dialogue to the real season; AI latency never owns the phase transition. */
 export default function LiveSeasonController({ active = true }: { active?: boolean }) {
   const appStore = useStore<RootState>()
-  const enabled = useAppSelector(
+  const configured = useAppSelector(
     (state) => isLiveSeasonRuntime && state.game.liveSeason?.enabled === true
   )
   const seasonId = useAppSelector((state) => state.game.gameId)
@@ -31,11 +33,13 @@ export default function LiveSeasonController({ active = true }: { active?: boole
   const profileId = useAppSelector((state) =>
     state.profiles?.isGuest ? null : state.profiles?.activeProfileId
   )
+  const enabled = configured && (!liveSeasonPilotOrigin || Boolean(profileId && adultAgeConfirmed))
   const day = useAppSelector((state) => state.game.week)
   const phase = useAppSelector((state) => state.game.phase)
   const players = useAppSelector((state) => state.game.players)
   const complete = useAppSelector((state) => state.finale?.isComplete === true)
   const client = useLiveSeasonClient()
+  const { retry: accessRetry } = useLiveAccess()
   const incoming = useAppSelector((state) => selectUnreadLiveIncoming(state, client))
   const attemptedInitiatives = useRef(new Set<string>())
   const human = players.find((player) => player.isUser)
@@ -55,11 +59,24 @@ export default function LiveSeasonController({ active = true }: { active?: boole
     if (!profileId || !adultAgeConfirmed) return
 
     const request = new AbortController()
-    const timeout = window.setTimeout(() => request.abort(), 10_000)
+    const scope = liveAccessScope(seasonId, profileId)
+    setLiveAccessStatus(scope, 'checking')
+    const timeout = window.setTimeout(() => {
+      setLiveAccessStatus(scope, 'unavailable')
+      request.abort()
+    }, 15_000)
     void fetchLiveSeasonPilot('/live-season/access', { signal: request.signal, cache: 'no-store' })
       .then(async (response) => {
-        if (!response.ok || (await response.json()).available !== true || request.signal.aborted)
+        if (request.signal.aborted) return
+        if (!response.ok) {
+          setLiveAccessStatus(scope, response.status === 401 ? 'sign-in-required' : 'unavailable')
           return
+        }
+        if ((await response.json()).available !== true) {
+          if (!request.signal.aborted) setLiveAccessStatus(scope, 'unavailable')
+          return
+        }
+        if (request.signal.aborted) return
         const state = appStore.getState()
         if (
           state.game.gameId === seasonId &&
@@ -69,7 +86,9 @@ export default function LiveSeasonController({ active = true }: { active?: boole
         )
           appStore.dispatch(configureClassicLiveChat())
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (!request.signal.aborted) setLiveAccessStatus(scope, 'unavailable')
+      })
       .finally(() => window.clearTimeout(timeout))
     return () => {
       window.clearTimeout(timeout)
@@ -77,6 +96,7 @@ export default function LiveSeasonController({ active = true }: { active?: boole
     }
   }, [
     active,
+    accessRetry,
     adultAgeConfirmed,
     appStore,
     canEnableHybrid,
@@ -88,9 +108,18 @@ export default function LiveSeasonController({ active = true }: { active?: boole
   ])
 
   useEffect(() => {
+    if (!liveSeasonPilotOrigin || !canEnableHybrid) return
+    let previous: string | null | undefined
+    return subscribeBackendAuth('player_account', (id) => {
+      if (previous !== undefined && previous !== id) retryLiveAccess()
+      previous = id
+    })
+  }, [canEnableHybrid])
+
+  useEffect(() => {
     liveSeasonClient.setScope(enabled ? seasonId : null, day)
-    if (enabled) void liveSeasonClient.refresh()
-  }, [enabled, seasonId, day, phase])
+    if (enabled && active) void liveSeasonClient.refresh()
+  }, [enabled, active, seasonId, day, phase])
 
   useEffect(() => {
     if (
