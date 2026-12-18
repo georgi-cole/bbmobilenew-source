@@ -1,0 +1,94 @@
+name: Publish verified Android Live test build
+
+on:
+  push:
+    branches:
+      - release/testflight-live-polish-20261218
+    paths:
+      - .github/workflows/android-live-polish-internal-recovery.yml
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: big-eye-android-internal-recovery
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Verify and publish the existing signed bundle
+    if: github.ref == 'refs/heads/release/testflight-live-polish-20261218'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BUILT_SOURCE: 78b9841c096bb00b298bb45edce51458e0f20ab7
+      BUILT_VERSION: '1797582329'
+      BUILT_SHA256: 7c9f4396e8db0875d11da4f03572300cfa26b12468a7d3e41615c0ea79123d0a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 78b9841c096bb00b298bb45edce51458e0f20ab7
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: google-play-android-live-internal-50255727610-1
+          run-id: 50255727610
+          github-token: ${{ github.token }}
+          path: recovered-bundle
+      - name: Verify the exact signed artifact
+        run: |
+          mapfile -t bundles < <(find recovered-bundle -type f -name app-release.aab)
+          mapfile -t manifests < <(find recovered-bundle -type f -name build-info.txt)
+          test "${#bundles[@]}" -eq 1
+          test "${#manifests[@]}" -eq 1
+          grep -Fx "Package: com.georgicole.thebigeye" "${manifests[0]}"
+          grep -Fx "Source commit: $BUILT_SOURCE" "${manifests[0]}"
+          grep -Fx "Android version code: $BUILT_VERSION" "${manifests[0]}"
+          grep -Fx "Distribution: internal" "${manifests[0]}"
+          grep -Fx "Bundle SHA-256: $BUILT_SHA256" "${manifests[0]}"
+          printf '%s  %s\n' "$BUILT_SHA256" "${bundles[0]}" | sha256sum --check
+          printf 'VERIFIED_BUNDLE_PATH=%s\n' "${bundles[0]}" >> "$GITHUB_ENV"
+      - name: Check the established Google Play connection
+        id: play_connection
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: node scripts/publish-google-play-internal.mjs --check-connection
+      - name: Authenticate for Google Play Internal Testing
+        id: google_play_auth
+        if: steps.play_connection.outputs.configured == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          credentials_json: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          service_account: ${{ steps.play_connection.outputs.service_account }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Publish and verify the exact internal test version
+        env:
+          GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.google_play_auth.outputs.access_token }}
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFile } from 'node:fs/promises'
+          import { publishPlayInternal } from './scripts/publish-google-play-internal.mjs'
+          try {
+            const result = await publishPlayInternal({
+              token: process.env.GOOGLE_PLAY_ACCESS_TOKEN,
+              versionCode: process.env.BUILT_VERSION,
+              bundlePath: process.env.VERIFIED_BUNDLE_PATH,
+              sourceSha: process.env.BUILT_SOURCE,
+              liveInternal: true,
+            })
+            const summary = 'Verified Google Play Internal Testing version ' + result.versionCode
+            console.log(summary)
+            await appendFile(process.env.GITHUB_STEP_SUMMARY, summary + '\n')
+          } catch (error) {
+            const token = process.env.GOOGLE_PLAY_ACCESS_TOKEN
+            console.error(token ? error.message.split(token).join('[redacted]') : error.message)
+            process.exitCode = 1
+          }
+          JS
