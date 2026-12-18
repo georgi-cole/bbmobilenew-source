@@ -1,9 +1,9 @@
-name: Android Live profile setup for Internal Testing
+name: Android Live Chat practice for Internal Testing
 
 on:
   push:
     branches:
-      - release/testflight-live-polish-20261218
+      - release/testflight-live-practice-android-20261218
     paths:
       - .github/workflows/android-live-internal-20261217.yml
 
@@ -60,6 +60,8 @@ jobs:
           jq -e '.reason == "tester_access_required"' "$reply" >/dev/null
           npm exec -- vitest run --config vitest.live.config.ts tests/live/seasonChat.test.ts
       - run: npm run check:pr
+        env:
+          FORMAT_BASE_REF: 06258426490ab8258a624736387653f7327afcaa
       - name: Verify the Live chat age and account recovery flow
         run: >-
           npx vitest run src/live/season/LiveSeasonActivation.test.tsx
