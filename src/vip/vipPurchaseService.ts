@@ -100,6 +100,32 @@ function isNativeBillingPlatform(): boolean {
   )
 }
 
+export type LiveVipPurchaseProof = {
+  platform: 'ios' | 'android'
+  productId: string
+  proof: string
+}
+
+/** Read the same current StoreKit/Play ownership that powers the Marketplace. */
+export async function getLiveVipPurchaseProof(): Promise<LiveVipPurchaseProof | null> {
+  const platform = Capacitor.getPlatform()
+  if (!isNativeBillingPlatform() || (platform !== 'ios' && platform !== 'android')) return null
+  const { purchases } = await withNativeBilling(
+    () =>
+      NativePurchases.getPurchases({
+        productType: PURCHASE_TYPE.INAPP,
+        onlyCurrentEntitlements: true,
+      }),
+    { retryDisconnected: true }
+  )
+  for (const purchase of purchases) {
+    if (!isActiveVipTransaction(purchase, platform)) continue
+    const proof = platform === 'ios' ? purchase.jwsRepresentation : purchase.purchaseToken
+    if (proof) return { platform, productId: purchase.productIdentifier, proof }
+  }
+  return null
+}
+
 async function loadProducts(
   entitlements: StoreEntitlements
 ): Promise<Partial<Record<StoreProductKey, StoreProduct>>> {

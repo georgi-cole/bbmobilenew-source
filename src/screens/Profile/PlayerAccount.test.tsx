@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import PlayerAccount from './PlayerAccount'
 import type { AccountProfileSyncStatus } from '../../services/backend/playerAccountProfiles'
@@ -7,6 +7,8 @@ import type { GameState } from '../../types'
 const mocks = vi.hoisted(() => ({ navigate: vi.fn(), retry: vi.fn() }))
 let syncStatus: AccountProfileSyncStatus = 'synced'
 let signedIn = true
+let routeState: Record<string, unknown> | null = null
+let accountObserver: ((account: unknown) => void) | undefined
 const initialProfiles = ['Deni', 'Sara', 'Kiki'].map((name) => ({
   id: name,
   name,
@@ -23,7 +25,7 @@ let game: Pick<GameState, 'status' | 'week' | 'phase'> & Partial<GameState> = {
 
 vi.mock('react-router', () => ({
   useNavigate: () => mocks.navigate,
-  useLocation: () => ({ state: null }),
+  useLocation: () => ({ state: routeState }),
 }))
 vi.mock('../../store/hooks', () => ({
   useAppDispatch: () => vi.fn(),
@@ -40,6 +42,7 @@ vi.mock('../../services/backend/config', () => ({
 }))
 vi.mock('../../services/backend/playerSignIn', () => ({
   observePlayerAccount: async (listener: (account: unknown) => void) => {
+    accountObserver = listener
     listener(signedIn ? { id: 'account', email: 'player@example.test' } : null)
     return () => undefined
   },
@@ -59,6 +62,8 @@ vi.mock('../../services/backend/playerAccountProfiles', () => ({
 beforeEach(() => {
   syncStatus = 'synced'
   signedIn = true
+  routeState = null
+  accountObserver = undefined
   profiles = initialProfiles
   activeProfileId = null
   isGuest = false
@@ -181,3 +186,48 @@ it.each([
     })
   }
 )
+
+it('returns from a Live chat sign-in to the same active profile and game only after successful login', async () => {
+  routeState = { entryFrom: '/game', liveChat: true }
+  activeProfileId = initialProfiles[0].id
+  signedIn = false
+  render(<PlayerAccount />)
+  expect(await screen.findByText('Sign in to unlock Live chat.')).toBeVisible()
+  expect(mocks.navigate).not.toHaveBeenCalled()
+  await act(async () => accountObserver?.({ id: 'account', email: 'player@example.test' }))
+  expect(mocks.navigate).toHaveBeenCalledWith('/game', { replace: true })
+})
+
+it('does not auto-return a player who already has a session but needs to reauthenticate', async () => {
+  routeState = { entryFrom: '/game', liveChat: true }
+  activeProfileId = initialProfiles[0].id
+  render(<PlayerAccount />)
+  expect(await screen.findByRole('heading', { name: 'Your account' })).toBeVisible()
+  expect(mocks.navigate).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Back to game' })).toBeVisible()
+})
+
+it('returns directly after the native Live chat OAuth callback completes', async () => {
+  routeState = { entryFrom: '/game', liveChat: true, liveChatSignInSucceeded: true }
+  activeProfileId = initialProfiles[0].id
+  render(<PlayerAccount />)
+  await screen.findByRole('heading', { name: 'Your account' })
+  expect(mocks.navigate).toHaveBeenCalledWith('/game', { replace: true })
+})
+
+it('offers a guest a way to save the current season before activating Live chat', async () => {
+  routeState = { entryFrom: '/game', liveChat: true }
+  profiles = []
+  isGuest = true
+  game = { status: 'active', week: 2, phase: 'social_1' }
+  render(<PlayerAccount />)
+  const save = await screen.findByRole('button', { name: 'Save this season & enable Live' })
+  fireEvent.click(save)
+  expect(mocks.navigate).toHaveBeenCalledWith('/profile/dressing-room', {
+    state: expect.objectContaining({
+      createProfile: true,
+      adoptGuestRun: true,
+      returnToLiveGame: true,
+    }),
+  })
+})

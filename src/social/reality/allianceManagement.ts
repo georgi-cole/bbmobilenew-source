@@ -1,5 +1,5 @@
 import { evaluateAllianceStrategicFit } from './allianceStrategicFit'
-import type { StrategicModeContext } from '../strategicModeContext'
+import type { StrategicModeContext } from '../strategicTypes'
 import { recordAllianceRequestEvent } from './allianceRequestEvents'
 import type { AiGameIdentity } from '../../ai/aiGameIdentity'
 import {
@@ -13,6 +13,7 @@ import {
   synchronizeAllianceOfficers,
 } from './allianceIdentity'
 import { getRealityAllianceKnowledgeView } from './allianceKnowledge'
+import { isRealityPromiseOutcomeKnownTo } from './promiseKnowledge'
 import { compareSocialClock, nextAllianceDeadline } from './clock'
 import { appendRealityEvent } from './events'
 import { reconcileConvergedAllianceRosters } from './allianceRosterConvergence'
@@ -814,6 +815,7 @@ function pactDecision(
   const knownPromises = Object.values(state.promises).filter(
     (promise) =>
       promise.promisorId === proposerId &&
+      isRealityPromiseOutcomeKnownTo(promise, actorId) &&
       (promise.beneficiaryIds.includes(actorId) ||
         promise.witnessIds.includes(actorId) ||
         promise.visibility === 'HOUSE_PUBLIC' ||

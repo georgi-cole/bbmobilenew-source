@@ -43,6 +43,7 @@ import {
   useCinematicPackDownload,
 } from '../../cinematic/media/cinematicPackDownloads'
 import { VIP_CINEMATIC_PACK } from '../../cinematic/media/vipCinematicPack'
+import LiveSeasonSettings from '../../live/season/LiveSeasonSettings'
 
 type LockedFeature = 'realityMode' | 'publicMode'
 
@@ -488,6 +489,7 @@ export default function Settings() {
       </header>
 
       <div className="settings-content settings-content--flat">
+        <LiveSeasonSettings />
         <button
           type="button"
           className="settings-row settings-row--vip"

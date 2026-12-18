@@ -25,7 +25,42 @@ test('store uploads require an explicit run with a selectable platform', () => {
   assert.match(workflow.jobs.upload.if, /inputs\.platform != 'android'/)
   assert.equal(
     workflow.jobs.android.if,
-    "github.ref == 'refs/heads/main' && inputs.platform != 'ios'"
+    "inputs.platform != 'ios' && (github.ref == 'refs/heads/main' || (inputs.platform == 'android' && inputs.android_distribution == 'internal' && startsWith(github.ref, 'refs/heads/release/testflight-')))"
+  )
+})
+
+test('only opt-in release-branch test builds receive the LIVE pilot origin', () => {
+  const { live_pilot } = workflow.on.workflow_dispatch.inputs
+  assert.equal(live_pilot.type, 'boolean')
+  assert.equal(live_pilot.default, false)
+  const check = workflow.jobs.quality.steps.find(
+    ({ if: condition }) => condition === 'inputs.live_pilot'
+  )
+  assert.match(check.run, /refs\/heads\/release\/testflight-/)
+  assert.match(check.run, /"\$PLATFORM" == android && "\$ANDROID_DISTRIBUTION" == internal/)
+  assert.match(check.run, /app_origin=https:\/\/localhost/)
+  assert.match(check.run, /access-control-allow-origin/)
+  assert.match(check.run, /tester_access_required/)
+  assert.match(check.env.LIVE_PILOT_ORIGIN, /vars\.VITE_SUPABASE_URL/)
+  const build = workflow.jobs.upload.steps.find(({ run }) => run === 'npm run sync:ios')
+  assert.equal(
+    build.env.VITE_LIVE_SEASON_PILOT_ORIGIN,
+    "${{ inputs.live_pilot && (vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL)) || '' }}"
+  )
+  const upload = workflow.jobs.upload.steps.find(({ run }) => run?.includes('altool --upload-app'))
+  assert.match(upload.run, /testFlightInternalTestingOnly -bool YES/)
+  assert.match(upload.run, /destination -string upload/)
+  assert.match(upload.run, /else\s+xcrun altool --upload-app/)
+  assert.doesNotMatch(JSON.stringify(workflow), /GEMINI_KEY|GEMINI_API_KEY/)
+  const androidBuild = workflow.jobs.android.steps.find(
+    ({ name }) => name === 'Configure Android distribution services'
+  )
+  assert.equal(
+    androidBuild.env.VITE_LIVE_SEASON_PILOT_ORIGIN,
+    build.env.VITE_LIVE_SEASON_PILOT_ORIGIN
+  )
+  assert.ok(
+    androidBuild.run.includes('VITE_LIVE_SEASON_PILOT_ORIGIN=$VITE_LIVE_SEASON_PILOT_ORIGIN')
   )
 })
 
@@ -207,6 +242,11 @@ test('Android artifacts contain the signed AAB and diagnostics without exporting
     /android\/app\/build\/outputs\/native-debug-symbols\/release\/native-debug-symbols\.zip/
   )
   assert.equal(artifacts[0].with['if-no-files-found'], 'error')
+  const verify = workflow.jobs.android.steps.find(({ id }) => id === 'verify_bundle')
+  assert.match(verify.run, /dexdump/)
+  assert.match(verify.run, /Landroidx\/work\/impl\/WorkDatabase_Impl;/)
+  assert.ok(verify.run.includes('method == "<init>"'))
+  assert.ok(verify.run.includes('$2 == "()V"'))
   assert.match(gradle, /minifyEnabled true/)
   assert.match(gradle, /debugSymbolLevel 'FULL'/)
   assert.match(
@@ -275,7 +315,7 @@ test('Android production builds use production services and a separate traceable
   const artifact = job.steps.find((step) => step.id === 'android_bundle')
   assert.equal(
     artifact.with.name,
-    "google-play-${{ inputs.android_distribution == 'production' && 'production' || 'signed' }}-${{ github.run_id }}-${{ github.run_attempt }}"
+    "google-play-${{ github.ref != 'refs/heads/main' && 'branch-qa' || inputs.android_distribution == 'production' && 'production' || 'signed' }}-${{ github.run_id }}-${{ github.run_attempt }}"
   )
   assert.match(artifact.with.path, /bundle\/release\/build-info\.txt/)
   const verification = job.steps.find((step) => step.id === 'verify_bundle').run
@@ -303,10 +343,16 @@ test('Google Play uploads use a scoped short-lived token after saving the signed
     steps[connection].env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON,
     '${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}'
   )
-  assert.equal(steps[connection].if, "inputs.android_distribution != 'production'")
+  const publish = workflow.on.workflow_dispatch.inputs.publish_android_internal
+  assert.equal(publish.type, 'boolean')
+  assert.equal(publish.default, false)
+  assert.equal(
+    steps[connection].if,
+    "inputs.android_distribution != 'production' && (github.ref == 'refs/heads/main' || (inputs.publish_android_internal && inputs.live_pilot && inputs.platform == 'android' && startsWith(github.ref, 'refs/heads/release/testflight-')))"
+  )
   assert.equal(
     steps[auth].if,
-    "inputs.android_distribution != 'production' && steps.play_connection.outputs.configured == 'true'"
+    steps[connection].if + " && steps.play_connection.outputs.configured == 'true'"
   )
   assert.match(steps[auth].uses, /^google-github-actions\/auth@[a-f0-9]{40}$/)
   assert.equal(steps[auth].with.token_format, 'access_token')

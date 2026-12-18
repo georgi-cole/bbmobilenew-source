@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { configureStore } from '@reduxjs/toolkit'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { Provider } from 'react-redux'
 import gameReducer, { hydrateGame } from '../../../store/gameSlice'
@@ -15,6 +15,14 @@ import {
   isTutorialGuidePending,
   setTutorialReplayEnabled,
 } from '../../../onboarding/tutorialGuidePreference'
+
+const live = vi.hoisted(() => ({ origin: null as string | null }))
+vi.mock('../../../live/season/pilotTransport', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../live/season/pilotTransport')>()),
+  get liveSeasonPilotOrigin() {
+    return live.origin
+  },
+}))
 
 function makeStore({ vipOwned }: { vipOwned: boolean }) {
   const base = configureStore({
@@ -92,6 +100,7 @@ function renderPanel(store: ReturnType<typeof makeStore>) {
 
 describe('adaptive Social first-use tutorial', () => {
   beforeEach(() => {
+    live.origin = null
     window.localStorage.clear()
     window.sessionStorage.clear()
   })
@@ -159,6 +168,17 @@ describe('adaptive Social first-use tutorial', () => {
       screen.getByRole('heading', { name: 'Pacts, groups and invitations' })
     ).toBeInTheDocument()
     expect(screen.getByText(/member vote and the invited person’s acceptance/i)).toBeInTheDocument()
+  })
+
+  it('explains Live Chat and its activation requirements in the Social tour', () => {
+    live.origin = 'https://live.example.com/functions/v1'
+    renderPanel(makeStore({ vipOwned: false }))
+    fireEvent.click(screen.getByRole('button', { name: 'Quick tour' }))
+    for (let step = 0; step < 3; step++) {
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    }
+    expect(screen.getByRole('heading', { name: 'Live Chat' })).toBeVisible()
+    expect(screen.getByText(/18 or older and sign in/i)).toBeVisible()
   })
 
   it('re-arms Social once when the centralized replay toggle is enabled', () => {

@@ -1,0 +1,286 @@
+/* Local LIVE composes the existing game cabinet. These rules style only new
+   dialogue, connection settings and server-controlled decision content. */
+.live-preview-message-stage {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.6rem;
+  min-height: var(--tv-zone-viewport-min-height, 160px);
+  padding: 0.85rem;
+  text-align: center;
+}
+
+.live-preview-tv-brand {
+  color: #d7c391;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+}
+
+.live-preview-message-stage .tv-zone__now {
+  margin: 0;
+  font-size: clamp(0.82rem, 3.3vw, 0.96rem);
+  line-height: 1.55;
+}
+
+.live-preview-tv-hint {
+  margin: 0;
+  color: #bfb3ce;
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.live-preview-tv-link {
+  align-self: center;
+  border: 0;
+  background: none;
+  padding: 0.4rem 0.8rem;
+  color: #e8cf96;
+  font: inherit;
+  font-size: 0.74rem;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+
+.live-preview-status {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #6b5871;
+  border-radius: 0.65rem;
+  background: #281e33;
+  font-size: 0.69rem;
+  line-height: 1.4;
+}
+
+.live-preview-status--error,
+.live-preview-error {
+  color: #ffbaba;
+}
+
+.live-preview-status button {
+  flex: 0 0 6rem;
+  border: 1px solid #806c87;
+  border-radius: 0.5rem;
+  background: #382842;
+  padding: 0.4rem;
+  color: #fff1d2;
+  font: inherit;
+  cursor: pointer;
+}
+
+.live-preview-sheet {
+  z-index: 8100;
+}
+
+.live-preview-sheet__card {
+  width: min(440px, calc(100vw - 24px));
+  max-height: min(90dvh, 780px);
+  padding: 0;
+  overflow: hidden;
+}
+
+.live-preview-sheet__header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.75rem;
+  border-bottom: 1px solid #58415e;
+}
+
+.live-preview-sheet__header h2 {
+  margin: 0;
+  color: #ecd7aa;
+  font-size: 1rem;
+}
+
+.live-preview-sheet__body {
+  padding: 0.9rem 1rem 1.2rem;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: #d8cde3;
+  font-size: 0.81rem;
+  line-height: 1.65;
+  text-align: left;
+}
+
+.live-preview-sheet__body p {
+  margin: 0.55rem 0 0.85rem;
+}
+
+.live-preview-lead {
+  color: #fff4e1;
+  font-weight: 600;
+}
+
+.live-preview-caption {
+  color: #b5a7c3;
+  font-size: 0.7rem;
+}
+
+.live-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 0.9rem;
+}
+
+.live-preview-button {
+  min-height: 42px;
+  border: 1px solid #bc9d61;
+  border-radius: 0.85rem;
+  background: linear-gradient(160deg, #ddc28d, #a48750);
+  padding: 0.65rem 0.9rem;
+  color: #23162c;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.live-preview-button--quiet {
+  border-color: #796283;
+  background: #392641;
+  color: #e8d9ef;
+}
+
+.live-preview-button:disabled,
+.live-preview-tv-link:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.live-preview-settings-section + .live-preview-settings-section {
+  margin-top: 1.2rem;
+  border-top: 1px solid #58415e;
+  padding-top: 0.8rem;
+}
+
+.live-preview-settings-section h3,
+.live-preview-pulse h3 {
+  color: #e5cfa5;
+  font-size: 0.95rem;
+}
+
+.live-preview-settings-form {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.live-preview-settings-section input,
+.live-preview-settings-section select {
+  width: 100%;
+  min-height: 42px;
+  box-sizing: border-box;
+  border: 1px solid #745f80;
+  border-radius: 0.65rem;
+  background: #1d1428;
+  padding: 0.6rem 0.7rem;
+  color: #f3e7fb;
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.live-preview-budget {
+  border-left: 2px solid #bc9d61;
+  padding-left: 0.7rem;
+  font-size: 0.75rem;
+}
+
+.live-preview-duel,
+.live-preview-hands {
+  display: flex;
+  justify-content: space-evenly;
+  gap: 0.65rem;
+  margin: 1rem 0;
+}
+
+.live-preview-duel > div,
+.live-preview-hands > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  text-align: center;
+}
+
+.live-preview-hands > button {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.live-preview-hands span {
+  font-size: 1.7rem;
+}
+
+.live-preview-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.live-preview-results li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid #4d3c59;
+  padding: 0.6rem 0;
+}
+
+.live-preview-pulse {
+  padding-top: 0.8rem;
+  border-top: 1px solid #58415e;
+}
+
+.live-preview-loading {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8rem;
+  padding: 1.5rem;
+  background: radial-gradient(ellipse at center, #412548, #17101e);
+  text-align: center;
+}
+
+.live-preview-loading h1 {
+  font-size: 1.2rem;
+}
+
+.live-preview-spinner {
+  width: 26px;
+  height: 26px;
+  border: 2px solid #5b4764;
+  border-top-color: #dbc18c;
+  border-radius: 50%;
+  animation: live-preview-spin 0.9s linear infinite;
+}
+
+@keyframes live-preview-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-height: 690px) {
+  .live-preview-game {
+    --game-screen-tv-min-height: 190px;
+    --game-screen-tv-viewport-min-height: 132px;
+  }
+  .live-preview-message-stage {
+    gap: 0.35rem;
+    padding: 0.6rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-preview-spinner {
+    animation: none;
+  }
+}

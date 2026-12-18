@@ -37,6 +37,7 @@ import gameReducer, { setPhase } from '../../../store/gameSlice'
 import socialReducer, {
   setEnergyBankEntry,
   setInfluenceBankEntry,
+  setInfoBankEntry,
   openSocialPanel,
   replaceRealityDomain,
 } from '../../../social/socialSlice'
@@ -57,8 +58,30 @@ import {
   manageAlliance,
   type AllianceManagementContext,
 } from '../../../social/reality/allianceManagement'
+import { liveSeasonClient, type LiveSeasonClientState } from '../../../live/season/client'
 import { markSocialTutorialHandled } from '../../../onboarding/tutorialGuidePreference'
 import type { WeekendInterludeState } from '../../../types'
+
+const liveRuntime = vi.hoisted(() => ({
+  enabled: false,
+  client: null as LiveSeasonClientState | null,
+}))
+vi.mock('../../../live/season/runtime', () => ({
+  get isLiveSeasonRuntime() {
+    return liveRuntime.enabled
+  },
+}))
+vi.mock('../../../live/season/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../live/season/client')>()
+  return {
+    ...actual,
+    useLiveSeasonClient: () => liveRuntime.client ?? actual.liveSeasonClient.getSnapshot(),
+  }
+})
+afterEach(() => {
+  liveRuntime.enabled = false
+  liveRuntime.client = null
+})
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -75,6 +98,7 @@ function makeStore(overrides?: {
   posWinnerId?: string | null
   povSavedId?: string | null
   nomineeIds?: string[]
+  liveSeason?: boolean
 }) {
   const base = configureStore({
     reducer: { game: gameReducer, social: socialReducer, settings: settingsReducer },
@@ -110,6 +134,16 @@ function makeStore(overrides?: {
       povSavedId: overrides?.povSavedId ?? defaultState.game.povSavedId,
       nomineeIds: overrides?.nomineeIds ?? defaultState.game.nomineeIds,
       weekendInterlude: overrides?.weekendInterlude ?? defaultState.game.weekendInterlude,
+      ...(overrides?.liveSeason
+        ? {
+            liveSeason: {
+              enabled: true as const,
+              version: 1 as const,
+              weekendsEnabled: false as const,
+              appliedReplyIds: [],
+            },
+          }
+        : {}),
     },
     social: defaultState.social,
     settings: {
@@ -168,6 +202,193 @@ function allianceContextForStore(
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 describe('SocialPanelV2 – visibility', () => {
+  it.each(['daily_limit', 'season_limit', 'season_budget_limit', 'provider_quota_exhausted'])(
+    'keeps the original action cards available before and after %s',
+    (reason) => {
+      liveRuntime.enabled = true
+      const store = makeStore({ phase: 'social_1', liveSeason: true })
+      const before = store.getState().game
+      const human = before.players.find((player) => player.isUser)!
+      const actor = before.players.find((player) => !player.isUser)!
+      const session: NonNullable<LiveSeasonClientState['session']> = {
+        seasonId: before.gameId,
+        csrfToken: 'test-csrf',
+        provider: 'gemini',
+        model: 'test-model',
+        configured: true,
+        verified: true,
+        available: true,
+        messages: [],
+        limit: {
+          dailyReplies: 30,
+          deliveredReplies: 29,
+          remainingReplies: 1,
+          seasonRequests: 1,
+          seasonRequestLimit: 200,
+          committedMicroEur: 1,
+          seasonLimitMicroEur: 400_000,
+          globalCommittedMicroEur: 1,
+          globalLimitMicroEur: 600_000,
+        },
+      }
+      liveRuntime.client = {
+        seasonId: before.gameId,
+        day: before.week,
+        session,
+        pending: null,
+        error: null,
+        notice: null,
+        busy: false,
+        loading: false,
+      }
+      store.dispatch(openSocialPanel())
+      initManeuvers(store)
+      const view = renderPanel(store)
+      fireEvent.click(
+        within(screen.getByRole('region', { name: 'Player roster' })).getByRole('button', {
+          name: new RegExp(actor.name, 'i'),
+        })
+      )
+      expect(screen.getByRole('textbox', { name: 'Your message' })).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Advanced game actions' })
+      ).not.toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'Alliances' })).toBeVisible()
+      const originalAction = view.container.querySelector('[data-action-id="idle"]')!
+      fireEvent.click(originalAction)
+      expect(screen.getByRole('button', { name: 'Execute' })).toBeEnabled()
+
+      if (reason === 'provider_quota_exhausted') {
+        liveRuntime.client = { ...liveRuntime.client, error: reason }
+      } else {
+        liveRuntime.client = {
+          ...liveRuntime.client,
+          session: { ...session, available: false, reason },
+        }
+      }
+      act(() => store.dispatch(setEnergyBankEntry({ playerId: human.id, value: 10 })))
+      expect(screen.queryByRole('textbox', { name: 'Your message' })).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Recent Activity log')).toBeInTheDocument()
+      expect(originalAction).toHaveAttribute('aria-pressed', 'true')
+
+      liveRuntime.client = { ...liveRuntime.client, session, error: null }
+      act(() => store.dispatch(setEnergyBankEntry({ playerId: human.id, value: 11 })))
+      expect(screen.getByRole('textbox', { name: 'Your message' })).toBeInTheDocument()
+      expect(originalAction).toHaveAttribute('aria-pressed', 'true')
+      fireEvent.click(screen.getByRole('button', { name: 'Execute' }))
+      expect(store.getState().social.sessionLogs.length).toBeGreaterThan(0)
+      expect(store.getState().game.liveSeason?.conversationEntries ?? []).toHaveLength(0)
+    }
+  )
+
+  it('shows chat beside a preselected target pitch and records one scripted action', () => {
+    liveRuntime.enabled = true
+    const candidates = makeStore()
+      .getState()
+      .game.players.filter((player) => !player.isUser)
+    const [loh, subject] = candidates
+    const store = makeStore({
+      phase: 'social_1',
+      liveSeason: true,
+      dramaMode: true,
+      lohId: loh.id,
+      playerStatusOverrides: { [loh.id]: 'loh' },
+    })
+    const human = store.getState().game.players.find((player) => player.isUser)!
+    store.dispatch(setEnergyBankEntry({ playerId: human.id, value: 20 }))
+    store.dispatch(setInfluenceBankEntry({ playerId: human.id, value: 100 }))
+    store.dispatch(setInfoBankEntry({ playerId: human.id, value: 100 }))
+    initManeuvers(store)
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+    try {
+      store.dispatch(
+        openSocialPanel({
+          actionId: 'pitch_target',
+          targetId: loh.id,
+          subjectId: subject.id,
+        })
+      )
+      renderPanel(store)
+      act(() => vi.advanceTimersToNextFrame())
+      act(() => vi.advanceTimersToNextFrame())
+      expect(screen.getByRole('textbox', { name: 'Your message' })).toBeInTheDocument()
+      const execute = screen.getByRole('button', { name: 'Execute' })
+      expect(execute).toBeEnabled()
+      fireEvent.click(execute)
+      fireEvent.click(execute)
+      const receipts = (store.getState().social.actionHistory ?? []).filter(
+        (entry) => entry.actionId === 'pitch_target'
+      )
+      expect(receipts).toHaveLength(1)
+      expect(receipts[0]).toMatchObject({
+        targetId: loh.id,
+        subjectId: subject.id,
+        source: 'manual',
+      })
+      expect(store.getState().game.liveSeason?.conversationEntries ?? []).toHaveLength(0)
+      expect(screen.getByLabelText('Recent Activity log')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('opens a LIVE invitation on its housemate without selecting or executing any social action', () => {
+    const store = makeStore({ phase: 'social_1' })
+    const actor = store.getState().game.players.find((player) => !player.isUser)!
+    const before = store.getState().social.reality
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+    try {
+      renderPanel(store)
+      act(() => store.dispatch(openSocialPanel({ actionId: 'live_chat', targetId: actor.id })))
+      act(() => vi.advanceTimersToNextFrame())
+      act(() => vi.advanceTimersToNextFrame())
+      expect(
+        screen.getByRole('button', { name: `Deselect ${actor.name} and show roster` })
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled()
+      expect(store.getState().social.reality).toEqual(before)
+      expect(document.querySelector('[data-action-id][aria-pressed="true"]')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('lets the original Social cards execute during an outage with a pending LIVE message', () => {
+    liveRuntime.enabled = true
+    const store = makeStore({ phase: 'social_1', liveSeason: true })
+    const game = store.getState().game
+    const actor = game.players.find((player) => !player.isUser)!
+    liveRuntime.client = {
+      ...liveSeasonClient.getSnapshot(),
+      seasonId: game.gameId,
+      day: game.week,
+      error: 'server_unavailable',
+      pending: {
+        requestId: 'stuck',
+        kind: 'chat',
+        text: 'Hello',
+        context: { seasonId: game.gameId, day: game.week, actor: { id: actor.id } } as NonNullable<
+          LiveSeasonClientState['pending']
+        >['context'],
+      },
+    }
+    const snapshot = vi.spyOn(liveSeasonClient, 'getSnapshot').mockReturnValue(liveRuntime.client)
+    try {
+      initManeuvers(store)
+      store.dispatch(openSocialPanel())
+      renderPanel(store)
+      fireEvent.click(screen.getByRole('button', { name: /Lay Low/i }))
+      const execute = screen.getByRole('button', { name: 'Execute' })
+      expect(execute).toBeEnabled()
+      fireEvent.click(execute)
+      expect(
+        store.getState().social.actionHistory?.some((action) => action.actionId === 'idle')
+      ).toBe(true)
+    } finally {
+      snapshot.mockRestore()
+    }
+  })
+
   it('moves focus to the preselected Safety action when opened from a prompt', () => {
     const holder = makeStore()
       .getState()
@@ -1236,10 +1457,11 @@ describe('SocialPanelV2 – scoped alliance consultation', () => {
       })
     )
 
-    const focusTags = document.querySelector('.sp2-focus__tags')
-    expect(focusTags).not.toBeNull()
-    expect(within(focusTags as HTMLElement).getByText('Pact')).toBeInTheDocument()
-    expect(within(focusTags as HTMLElement).queryByText('Alliance')).not.toBeInTheDocument()
+    const focus = screen.getByText('Your read on').closest('.sp2-focus__copy')!
+    expect(within(focus as HTMLElement).getByLabelText('Shared commitments')).toHaveTextContent(
+      `Pact · ${target.name}`
+    )
+    expect(within(focus as HTMLElement).queryByText('Alliance')).not.toBeInTheDocument()
   })
 })
 
@@ -1472,6 +1694,31 @@ describe('SocialPanelV2 – integrated alliance actions', () => {
     expect(Object.values(store.getState().social.reality.allianceManagement.requests)).toHaveLength(
       0
     )
+  })
+
+  it('shows a single named badge for the current personal pact', () => {
+    const store = makeStore({ phase: 'social_1', dramaMode: true })
+    const game = store.getState().game
+    const human = game.players.find((player) => player.isUser)!
+    const candidate = game.players.find((player) => !player.isUser && player.status === 'active')!
+    const reality = structuredClone(store.getState().social.reality)
+    createRealityAlliance(reality, {
+      id: 'focused-pact',
+      kind: 'PACT',
+      founderIds: [human.id, candidate.id],
+      memberIds: [],
+      purpose: 'Mutual protection',
+      at: { day: game.week, phase: game.phase },
+    })
+    store.dispatch(replaceRealityDomain(reality))
+    store.dispatch(openSocialPanel())
+    renderPanel(store)
+    fireEvent.click(screen.getAllByRole('button', { name: new RegExp(candidate.name, 'i') })[0]!)
+    const focus = screen.getByText('Your read on').closest('.sp2-focus__copy')!
+    expect(within(focus as HTMLElement).getByLabelText('Shared commitments')).toHaveTextContent(
+      `New pact · ${candidate.name}`
+    )
+    expect(within(focus as HTMLElement).queryByText(/^New pact$/i)).toBeNull()
   })
 
   it('charges two energy for a new pact from the integrated alliance action card', () => {

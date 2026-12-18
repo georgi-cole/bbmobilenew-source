@@ -1,4 +1,4 @@
-import { BELLA_ID } from '../features/twists/bellasWill'
+import { BELLA_ID } from '../features/twists/bellaIdentity'
 import { getFamilyGroupId } from './socialRuntimeConfig'
 
 interface RelationshipPayload {
@@ -45,8 +45,9 @@ function twinEchoFactor(source: string, target: string, week: number): number {
 /** Return echoes in the same order as the individual-action middleware. */
 export function getTwinRelationshipEchoes(
   payload: RelationshipPayload,
-  players: ActivePlayer[],
-  week: number
+  players: readonly ActivePlayer[],
+  week: number,
+  familyGroups?: Readonly<Record<string, string>>
 ): Array<{
   source: string
   target: string
@@ -60,15 +61,15 @@ export function getTwinRelationshipEchoes(
       .filter((player) => player.status !== 'evicted' && player.status !== 'jury')
       .map((player) => player.id)
   )
+  const familyGroupId = (playerId: string) =>
+    familyGroups ? (familyGroups[playerId] ?? null) : getFamilyGroupId(playerId)
   const familyMate = (playerId: string) => {
-    const groupId = getFamilyGroupId(playerId)
+    const groupId = familyGroupId(playerId)
     if (!groupId) return null
     return (
       players.find(
         (player) =>
-          player.id !== playerId &&
-          aliveIds.has(player.id) &&
-          getFamilyGroupId(player.id) === groupId
+          player.id !== playerId && aliveIds.has(player.id) && familyGroupId(player.id) === groupId
       )?.id ?? null
     )
   }

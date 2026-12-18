@@ -7,6 +7,8 @@ import {
   saveProfileContact,
   type ProfileContact,
 } from '../../services/backend/profileContact'
+import { installSafetyFixture } from '../../safety/__tests__/safetyFixture'
+import { getPlayerSafety } from '../../safety/playerSafety'
 import ProfilePicker from './ProfilePicker'
 import Profile from '../Profile/Profile'
 
@@ -116,7 +118,9 @@ function openLegacyCreation() {
   fireEvent.change(screen.getByRole('textbox', { name: 'Display name' }), {
     target: { value: 'Jordan' },
   })
-  fireEvent.change(screen.getByRole('spinbutton', { name: 'Age' }), { target: { value: '28' } })
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Character age' }), {
+    target: { value: '28' },
+  })
   fireEvent.change(screen.getByRole('combobox', { name: 'Sex (Reality storylines)' }), {
     target: { value: 'Other' },
   })
@@ -125,6 +129,7 @@ function openLegacyCreation() {
 
 describe('ProfilePicker', () => {
   beforeEach(() => {
+    installSafetyFixture(28)
     mockNavigate.mockReset()
     mockDispatch.mockReset()
     mockLoadSavedRunProfile.mockReset()
@@ -150,7 +155,8 @@ describe('ProfilePicker', () => {
     }
   })
 
-  it('replaces the picker history entry after creating a profile', async () => {
+  it('confirms age during in-place creation and replaces the picker history entry', async () => {
+    installSafetyFixture()
     render(<ProfilePicker />)
 
     fireEvent.click(screen.getByRole('button', { name: /create new profile/i }))
@@ -162,9 +168,17 @@ describe('ProfilePicker', () => {
     fireEvent.change(screen.getByPlaceholderText(/enter display name/i), {
       target: { value: 'Jordan' },
     })
-    fireEvent.change(screen.getByLabelText(/age/i), { target: { value: '28' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Character age' }), {
+      target: { value: '28' },
+    })
     fireEvent.change(screen.getByLabelText(/sex/i), { target: { value: 'Female' } })
-    fireEvent.click(screen.getByRole('button', { name: /create profile/i }))
+    const create = screen.getByRole('button', { name: /create profile/i })
+    expect(create).toBeDisabled()
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Your real age' }), {
+      target: { value: '16' },
+    })
+    expect(create).toBeEnabled()
+    fireEvent.click(create)
 
     await waitFor(() => {
       expect(mockNavigate).toHaveBeenCalledWith('/profile', {
@@ -172,6 +186,7 @@ describe('ProfilePicker', () => {
         state: { from: '/game' },
       })
     })
+    expect(getPlayerSafety()?.ageBand).toBe('16to17')
   })
 
   it('blocks signed-out creation when three account profiles already exist on the device', () => {
@@ -345,7 +360,9 @@ describe('ProfilePicker', () => {
     fireEvent.change(screen.getByPlaceholderText(/enter display name/i), {
       target: { value: 'Casey' },
     })
-    fireEvent.change(screen.getByLabelText(/age/i), { target: { value: '23' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Character age' }), {
+      target: { value: '23' },
+    })
     fireEvent.change(screen.getByLabelText(/sex/i), { target: { value: 'Other' } })
     fireEvent.click(screen.getByRole('button', { name: /create profile/i }))
 
@@ -384,7 +401,9 @@ describe('ProfilePicker', () => {
     expect(screen.getByRole('textbox', { name: 'Display name' }).hasAttribute('required')).toBe(
       true
     )
-    expect(screen.getByRole('spinbutton', { name: 'Age' }).hasAttribute('required')).toBe(true)
+    expect(screen.getByRole('spinbutton', { name: 'Character age' }).hasAttribute('required')).toBe(
+      true
+    )
     expect(
       screen.getByRole('combobox', { name: 'Sex (Reality storylines)' }).hasAttribute('required')
     ).toBe(true)
@@ -397,7 +416,9 @@ describe('ProfilePicker', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Display name' }), {
       target: { value: '  Jordan  ' },
     })
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Age' }), { target: { value: '28' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Character age' }), {
+      target: { value: '28' },
+    })
     fireEvent.change(screen.getByRole('combobox', { name: 'Sex (Reality storylines)' }), {
       target: { value: 'Other' },
     })
@@ -493,7 +514,9 @@ describe('ProfilePicker', () => {
       fireEvent.change(screen.getByPlaceholderText(/enter display name/i), {
         target: { value: 'Jordan' },
       })
-      fireEvent.change(screen.getByLabelText(/age/i), { target: { value: '28' } })
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'Character age' }), {
+        target: { value: '28' },
+      })
       fireEvent.change(screen.getByLabelText(/sex/i), { target: { value: sex } })
       fireEvent.click(screen.getByRole('button', { name: /create profile/i }))
 
@@ -536,7 +559,9 @@ describe('ProfilePicker', () => {
     fireEvent.change(screen.getByPlaceholderText(/enter display name/i), {
       target: { value: 'Jordan' },
     })
-    fireEvent.change(screen.getByLabelText(/age/i), { target: { value: '28' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Character age' }), {
+      target: { value: '28' },
+    })
     fireEvent.change(screen.getByLabelText(/sex/i), { target: { value: 'Female' } })
     fireEvent.click(screen.getByRole('button', { name: /create profile/i }))
 
@@ -584,7 +609,9 @@ describe('ProfilePicker', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Display name' }), {
       target: { value: 'Jordan' },
     })
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Age' }), { target: { value: '28' } })
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Character age' }), {
+      target: { value: '28' },
+    })
     fireEvent.change(screen.getByRole('combobox', { name: 'Sex (Reality storylines)' }), {
       target: { value: 'Other' },
     })

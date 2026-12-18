@@ -111,6 +111,29 @@ const CHAPTERS = {
       },
     ],
   },
+  liveChat: {
+    title: 'Live Chat',
+    intro:
+      'When Live Chat is available, choose a hubmate in Social and look for LIVE below their profile. Talk to them in real time, in your own words, and see how they respond to you.',
+    cards: [
+      {
+        title: 'Get started',
+        copy: 'Tap the message field. If prompted, confirm that you’re 18 or older and sign in to your player account. Return to Social to start chatting.',
+      },
+      {
+        title: 'Talk strategy',
+        copy: 'Ask a question, build rapport or discuss the upcoming vote. Live Chat and Social moves can both change how a hubmate feels about you. If your voting intent is unclear, the chat can ask you to confirm a promise. You cast your ballot yourself when voting opens.',
+      },
+      {
+        title: 'Check your Power',
+        copy: 'You get five free Live Chat interactions per game day. VIP unlocks more within the Power meter. Fold Live Chat any time to reach your Social moves and Incoming choices.',
+      },
+      {
+        title: 'House rules',
+        copy: 'Keep Live Chat respectful. The Big Eye gives a warning, then a final warning. A third breach suspends Live Chat. You can continue playing with Social moves.',
+      },
+    ],
+  },
   twists: {
     title: 'Special Days',
     intro: 'When the schedule changes, check the broadcast for the rules that apply that day.',
@@ -222,7 +245,7 @@ const SEGMENTS: [RulesSegment, ...RulesSegment[]] = [
     summary:
       'Use social windows to build trust and line up votes. Watch your Energy, Influence, and Info, and check the Confessional for private decisions.',
     image: 'diary-room/confessional-locked-door.webp',
-    chapters: [CHAPTERS.social, CHAPTERS.confessional],
+    chapters: [CHAPTERS.social, CHAPTERS.liveChat, CHAPTERS.confessional],
   },
   {
     label: 'Live vote',

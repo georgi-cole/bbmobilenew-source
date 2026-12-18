@@ -1,5 +1,8 @@
 export const seasonOpeningGuideCopy = {
   en: {
+    liveTitle: 'Live Chat',
+    liveBody:
+      'Choose a hubmate and look for LIVE below their profile. Talk to them in real time, in your own words, and see how they respond to you. To join in, confirm you’re 18 or older and sign in to your player account.',
     play: 'Play',
     playBody: 'Press Play to continue the show. Important announcements wait for you here.',
     tapPlay: 'Tap the highlighted Play button',
@@ -32,6 +35,9 @@ export const seasonOpeningGuideCopy = {
       'You declined {name}’s offer, so no pact was created. You can still talk to them and build a relationship. Social shows the choices available now.',
   },
   bg: {
+    liveTitle: 'Чат на живо',
+    liveBody:
+      'Избери участник и потърси LIVE под профила му. Говори с него в реално време със свои думи и виж как ще отговори. За да се включиш, потвърди, че си навършил 18 години, и влез в акаунта си.',
     play: 'Play',
     playBody: 'Натисни Play, за да продължиш шоуто. Важните съобщения изчакват теб.',
     tapPlay: 'Натисни осветения бутон Play',
@@ -64,6 +70,9 @@ export const seasonOpeningGuideCopy = {
       'Отказа предложението на {name} и пакт не е създаден. Все още можеш да разговаряш и да развиеш отношения. Социални показва наличните действия.',
   },
   fr: {
+    liveTitle: 'Chat en direct',
+    liveBody:
+      'Choisissez un candidat et repérez LIVE sous son profil. Discutez en temps réel, avec vos propres mots, et découvrez comment il vous répond. Pour participer, confirmez que vous avez au moins 18 ans et connectez-vous à votre compte joueur.',
     play: 'Jouer',
     playBody:
       'Appuyez sur Jouer pour poursuivre le spectacle. Les annonces importantes vous attendent ici.',

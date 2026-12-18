@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createInitialBigEyeState,
   generateBigBrotherReply,
@@ -27,6 +27,31 @@ const world: BigEyeWorldContext = {
 describe('free local Big Eye conversation', () => {
   it('keeps the ordinary Confessional local even when a legacy AI flag is present', () => {
     expect(isBigEyeGenerativeDirectorEnabled()).toBe(false)
+  })
+
+  it('uses the LIVE host for free conversation and preserves the existing reply when it is unavailable', async () => {
+    const turn = {
+      diaryText: 'I feel overwhelmed when everyone expects me to take a side.',
+      playerName: 'Alex',
+      seed: 14,
+      state: createInitialBigEyeState(),
+      world,
+    }
+    const fallback = await generateBigBrotherReply(turn)
+    const text = 'The house can wait for an answer. What would you choose if nobody were watching?'
+    const liveReply = vi
+      .fn<() => Promise<string | null>>()
+      .mockResolvedValueOnce(text)
+      .mockResolvedValue(null)
+    expect(await generateBigBrotherReply({ ...turn, liveReply })).toMatchObject({
+      text,
+      source: 'ai',
+    })
+    expect(await generateBigBrotherReply({ ...turn, liveReply })).toMatchObject({
+      text: fallback.text,
+      source: 'offline',
+    })
+    expect(liveReply).toHaveBeenCalledTimes(2)
   })
 
   it('handles duplicate, flood, prompt-trick, and threat turns locally without writing memory', async () => {
@@ -172,6 +197,7 @@ describe('free local Big Eye conversation', () => {
   })
 
   it('answers factual game questions deterministically without spending VIP', async () => {
+    const liveReply = vi.fn(async () => 'Invented leader.')
     const response = await generateBigBrotherReply({
       diaryText: 'Who is the leader right now?',
       playerName: 'Alex',
@@ -181,14 +207,17 @@ describe('free local Big Eye conversation', () => {
       memorySummary: '',
       world,
       skipDirector: true,
+      liveReply,
     })
 
     expect(response.text).toContain('Jordan')
     expect(response.vipEligible).toBe(false)
     expect(response.source).toBe('offline')
+    expect(liveReply).not.toHaveBeenCalled()
   })
 
   it('keeps authored follow-up flows deterministic', async () => {
+    const liveReply = vi.fn(async () => 'No game here.')
     const response = await generateBigBrotherReply({
       diaryText: 'I am bored',
       playerName: 'Alex',
@@ -197,11 +226,13 @@ describe('free local Big Eye conversation', () => {
       history: [],
       memorySummary: '',
       world,
+      liveReply,
     })
 
     expect(response.nextState.lastQuestion).toBe('offer_game')
     expect(response.text).toMatch(/game|tic tac toe|board/i)
     expect(response.vipEligible).toBe(false)
+    expect(liveReply).not.toHaveBeenCalled()
   })
 
   it('carries named conversation focus into a short yes response', async () => {

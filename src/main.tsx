@@ -174,6 +174,11 @@ async function mountApp() {
     store.dispatch(advance())
   } else {
     await initializeDurablePersistence()
+    if (import.meta.env.VITE_LIVE_SEASON_LOCAL === 'true') {
+      const { installLiveSeasonPersistence } = await import('./live/season/persistence')
+      const stopLivePersistence = installLiveSeasonPersistence(store)
+      if (import.meta.hot) import.meta.hot.dispose(stopLivePersistence)
+    }
   }
   if (!isPracticeDayRuntime && isPlayerSignInConfigured()) {
     void import('./services/backend/playerSignInRedirects')
@@ -188,6 +193,16 @@ async function mountApp() {
           void router.navigate(PLAYER_ACCOUNT_PATH, {
             replace: true,
             state: {
+              // A native OAuth callback otherwise discards the in-game account
+              // screen's return destination and strands the player in Profile.
+              ...(router.state.location.pathname === PLAYER_ACCOUNT_PATH &&
+                router.state.location.state?.entryFrom === '/game' && {
+                  entryFrom: '/game',
+                  ...(router.state.location.state?.liveChat === true && {
+                    liveChat: true,
+                    liveChatSignInSucceeded: !signInError,
+                  }),
+                }),
               signInError,
               ...(previewReturnTo && { entryFrom: previewReturnTo, realityPreview: true }),
             },

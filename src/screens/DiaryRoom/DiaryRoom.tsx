@@ -4,9 +4,8 @@ import { isCurrentAlliance } from '../../social/reality/allianceIdentity'
 /**
  * DiaryRoom — private player confessional / game log screen.
  *
- * Privacy guarantee: verbatim messages exchanged in the Confess tab are stored
- * only in sessionStorage (key: `bb_dr_chat_<playerId>`) and are never dispatched to the
- * global tvFeed.  A single generic summary event is emitted to the tvFeed once
+ * The Confess tab keeps its transcript in sessionStorage. Optional AI replies
+ * use recent turns as context. Only a generic summary reaches the global tvFeed once
  * when the component unmounts after at least one message was sent — the summary
  * does NOT contain any private content.  The summary flag is persisted in
  * sessionStorage (key: `bb_dr_summary_emitted_<playerId>`) so it survives
@@ -105,6 +104,10 @@ import {
 } from '../../features/voxNominationRevealStorage'
 import { recordAdShown } from '../../store/adsSlice'
 import { showRewarded } from '../../services/ads/adsService'
+import { liveSeasonClient, useLiveSeasonClient } from '../../live/season/client'
+import { LivePowerMeter } from '../../live/season/LivePowerMeter'
+import { useI18n } from '../../i18n'
+import { isLiveSeasonRuntime } from '../../live/season/runtime'
 import type { RootState } from '../../store/store'
 import './DiaryRoom.css'
 
@@ -548,6 +551,30 @@ function ChatBubbles({
         })
       )}
       <div ref={endRef} />
+    </div>
+  )
+}
+
+function ConfessionalLivePower({ seasonId, day }: { seasonId: string; day: number }) {
+  const { language } = useI18n()
+  const client = useLiveSeasonClient()
+  if (client.seasonId !== seasonId || client.day !== day || !client.session?.configured) return null
+  const power = client.session.limit.confessionalPower
+  if (!power) return null
+  const bg = language.startsWith('bg')
+  return (
+    <div
+      className="diary-room__live-power"
+      title={bg ? 'AI отговори за текущия ден' : 'AI replies left for this game day'}
+    >
+      <LivePowerMeter
+        bg={bg}
+        label={bg ? 'Изповедалня' : 'Confessional Power'}
+        level={power.remaining / Math.max(1, power.daily)}
+      />
+      <span>
+        {power.remaining}/{power.daily}
+      </span>
     </div>
   )
 }
@@ -1437,6 +1464,32 @@ export default function DiaryRoom() {
           currentNames: Object.fromEntries(playerNameById),
         }),
       }
+      const liveReply =
+        isLiveSeasonRuntime && gameState.liveSeason?.enabled && !requestVipForThisTurn
+          ? () =>
+              liveSeasonClient.sendConfessional({
+                requestId: msgId,
+                kind: 'confessional',
+                text,
+                context: {
+                  seasonId: gameState.gameId,
+                  day: gameState.week,
+                  phase,
+                  playerName: playerName.slice(0, 80),
+                  history: messages
+                    .filter((message) => message.text.trim())
+                    .slice(-6)
+                    .map((message) => ({ role: message.role, text: message.text.slice(0, 360) })),
+                  facts: [
+                    `The contestant's status: ${historicalWorld.playerStatus}.`,
+                    ...(historicalWorld.historicalFacts ?? []),
+                    ...historicalWorld.recentPublicEvents,
+                  ]
+                    .slice(0, 10)
+                    .map((fact) => fact.slice(0, 220)),
+                },
+              })
+          : undefined
       const resp = await generateBigBrotherReply({
         diaryText: text,
         playerName,
@@ -1447,6 +1500,7 @@ export default function DiaryRoom() {
         memorySummary,
         world: historicalWorld,
         skipDirector: requestVipForThisTurn,
+        liveReply,
       })
       if (!isCurrent() || selectActiveConfessionalDecision(reduxStore.getState())) return
       let replyText = resp.text
@@ -2276,6 +2330,11 @@ export default function DiaryRoom() {
                     }
                   />
                   <form className="diary-room__confess-form" onSubmit={handleSubmit}>
+                    {isLiveSeasonRuntime &&
+                      gameState.liveSeason?.enabled &&
+                      !confessionalDecisionPending && (
+                        <ConfessionalLivePower seasonId={gameState.gameId} day={gameState.week} />
+                      )}
                     <textarea
                       className="diary-room__textarea"
                       value={entry}

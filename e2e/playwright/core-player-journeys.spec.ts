@@ -59,7 +59,8 @@ async function createProfileFromHome(page: Page, playerName: string): Promise<vo
   }))
   if (fieldMetrics.coarsePointer) expect(fieldMetrics.fontSize).toBeGreaterThanOrEqual(16)
   await nameField.fill(playerName)
-  await page.getByLabel('Age').fill('28')
+  await page.getByRole('spinbutton', { name: 'Character age', exact: true }).fill('28')
+  await page.getByRole('spinbutton', { name: 'Your real age', exact: true }).fill('28')
   await page.getByLabel('Location', { exact: false }).first().fill('QA Test City')
   await page.getByLabel('Sex (Reality storylines)').selectOption('Male')
 

@@ -1,8 +1,6 @@
 import type { GameState as BaseGameState, Player as BasePlayer } from '../types'
-
-export type GameMode = 'classic' | 'survival'
-export type SeasonExpansionMode = 'cupidArrow' | 'voxPopuli'
-export type GameRunStatus = 'active' | 'paused' | 'completed' | 'failed'
+import type { GameMode, GameRunStatus, SeasonExpansionMode } from './modeLifecycle'
+export type { GameMode, GameRunStatus, SeasonExpansionMode } from './modeLifecycle'
 
 export interface ClassicModeState {
   kind: 'classic'

@@ -25,6 +25,7 @@ export default function DressingRoom() {
     initialLookId?: string
     adoptGuestRun?: boolean
     fromPlayerAccount?: boolean
+    returnToLiveGame?: boolean
     playerAccountId?: string
   } | null
   const creatingProfile = routeState?.createProfile === true
@@ -157,6 +158,7 @@ export default function DressingRoom() {
           appearanceSelection: { kind: 'catalog', lookId: selectedId, revision: 1 },
           adoptGuestRun: routeState?.adoptGuestRun === true,
           ...(routeState?.fromPlayerAccount && { fromPlayerAccount: true }),
+          ...(routeState?.returnToLiveGame && { returnToLiveGame: true }),
           ...(routeState?.playerAccountId && { playerAccountId: routeState.playerAccountId }),
         },
       })
@@ -179,7 +181,11 @@ export default function DressingRoom() {
           <GameBackButton
             onClick={() =>
               navigate(creatingProfile ? creationBack : '/profile', {
-                state: creatingProfile ? undefined : { from: returnTo },
+                state: creatingProfile
+                  ? routeState?.returnToLiveGame
+                    ? { entryFrom: '/game', liveChat: true }
+                    : undefined
+                  : { from: returnTo },
               })
             }
             label={

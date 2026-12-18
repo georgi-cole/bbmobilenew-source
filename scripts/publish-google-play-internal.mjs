@@ -48,6 +48,7 @@ export async function publishPlayInternal({
   versionCode,
   bundlePath,
   sourceSha,
+  liveInternal = false,
   fetchImpl = fetch,
 }) {
   if (!token?.trim())
@@ -158,7 +159,7 @@ export async function publishPlayInternal({
         track: PLAY_TRACK,
         releases: [
           {
-            name: `main-${sourceSha.slice(0, 12)}-${code}`,
+            name: `${liveInternal ? 'android-live' : 'main'}-${sourceSha.slice(0, 12)}-${code}`,
             versionCodes: [code],
             status: 'completed',
           },
@@ -203,8 +204,25 @@ async function main() {
       )
     return
   }
-  if (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REF !== 'refs/heads/main')
-    throw new Error('Automatic Google Play releases are restricted to main.')
+  const liveInternal = process.argv.includes('--android-live-internal')
+  if (liveInternal) {
+    if (
+      process.env.GITHUB_ACTIONS !== 'true' ||
+      process.env.GITHUB_EVENT_NAME !== 'push' ||
+      ![
+        'refs/heads/release/testflight-live-android-20261217',
+        'refs/heads/release/testflight-live-polish-20261218',
+        'refs/heads/release/testflight-live-vip-20261218',
+      ].includes(process.env.GITHUB_REF) ||
+      process.env.ANDROID_DISTRIBUTION !== 'internal'
+    )
+      throw new Error('The Android Live release requires the dedicated Internal Testing build.')
+  } else if (
+    process.env.GITHUB_ACTIONS === 'true' &&
+    process.env.GITHUB_REF !== 'refs/heads/main'
+  ) {
+    throw new Error('Automatic Google Play internal releases are restricted to main.')
+  }
   const result = await publishPlayInternal({
     token: process.env.GOOGLE_PLAY_ACCESS_TOKEN,
     versionCode: process.env.ANDROID_VERSION_CODE,
@@ -212,6 +230,7 @@ async function main() {
       process.env.GOOGLE_PLAY_BUNDLE_PATH ??
       'android/app/build/outputs/bundle/release/app-release.aab',
     sourceSha: process.env.GITHUB_SHA,
+    liveInternal,
   })
   const summary = `Verified Google Play internal release: ${result.packageName}, version ${result.versionCode}.`
   console.log(summary)

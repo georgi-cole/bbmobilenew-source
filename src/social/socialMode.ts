@@ -1,5 +1,6 @@
 import type { IncomingInteraction } from './types'
 import type { SocialMode } from './socialRuntimeConfig'
+import { isLiveSeasonRuntime } from '../live/season/runtime'
 import {
   hasEffectiveRealityModeAccess,
   type VipEntitlementStateLike,
@@ -9,6 +10,7 @@ interface SocialModeState {
   game?: {
     dramaSocialMode?: boolean
     firstSeasonReality?: true
+    liveSeason?: { enabled: true; classicHybrid?: true }
   }
   settings?: {
     gameUX?: {
@@ -27,6 +29,8 @@ interface SocialModeState {
  * historical settings-only behavior.
  */
 export function getEffectiveSocialMode(state: SocialModeState): SocialMode {
+  const live = state.game?.liveSeason
+  if (isLiveSeasonRuntime && live?.enabled && !live.classicHybrid) return 'drama'
   const adminOverride = state.settings?.gameUX?.dramaModeAdminOverride === true
   const settingEnabled = state.settings?.gameUX?.dramaMode === true
   if (adminOverride) return settingEnabled ? 'drama' : 'normal'

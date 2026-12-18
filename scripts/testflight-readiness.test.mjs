@@ -57,7 +57,7 @@ function fixture({
     if (method === 'PATCH') return { data: target }
     if (method === 'GET' && endpoint.includes('/relationships/betaGroups'))
       throw new Error('Apple does not support GET on this build relationship.')
-    if (method === 'POST' && endpoint.endsWith('/relationships/betaGroups')) {
+    if (method === 'POST' && endpoint === '/v1/betaGroups/internal/relationships/builds') {
       grouped = true
       return null
     }
@@ -119,9 +119,14 @@ test('copies the approved answer, adds the existing internal group, and verifies
   assert.deepEqual(calls.find((entry) => entry.method === 'PATCH').body, {
     data: { type: 'builds', id: 'current', attributes: { usesNonExemptEncryption: false } },
   })
-  assert.deepEqual(calls.find((entry) => entry.method === 'POST').body, {
-    data: [{ type: 'betaGroups', id: 'internal' }],
-  })
+  assert.deepEqual(
+    calls.find((entry) => entry.method === 'POST'),
+    {
+      method: 'POST',
+      endpoint: '/v1/betaGroups/internal/relationships/builds',
+      body: { data: [{ type: 'builds', id: 'current' }] },
+    }
+  )
   const lookup = new URL(
     calls.find((entry) => entry.endpoint.startsWith('/v1/builds?')).endpoint,
     'https://example.test'
@@ -268,7 +273,7 @@ test('Apple authentication uses a valid short-lived ES256 JWT, refreshes it, and
       return { ok: true, status: 204 }
     },
   })
-  await api('POST', '/v1/builds/current/relationships/betaGroups', { data: [] })
+  await api('POST', '/v1/betaGroups/internal/relationships/builds', { data: [] })
   time += 600000
   await api('GET', '/v1/builds/current')
   for (const { url, options } of captured) {

@@ -1,3 +1,20 @@
+import {
+  DEFAULT_SEASON_STATE,
+  averageBaselineSkill,
+  clamp,
+  clampCompetitionSeasonState,
+} from './competitionPerception'
+export {
+  clampCompetitionSeasonState,
+  getCompetitionPerceptionRead,
+  getCompetitionSeasonState,
+  getDefaultCompetitionSeasonState,
+  type CompetitionPerceptionRead,
+} from './competitionPerception'
+export {
+  updateCompetitionSeasonStateByPlayerId,
+  type CompetitionSeasonUpdateInput,
+} from './competitionSeasonUpdate'
 import type { GameRegistryEntry } from '../../minigames/registry'
 import {
   simulateFindYourTwinCompetitionScore,
@@ -42,51 +59,11 @@ const DEFAULT_WEIGHTS: CompetitionSkillWeights = {
   luck: 1,
 }
 
-const DEFAULT_SEASON_STATE: CompetitionSeasonState = {
-  form: 0,
-  confidence: 0,
-  fatigue: 0,
-  observedStrength: 50,
-  recentBottomStreak: 0,
-  sandbagSuspicion: 0,
-  performanceSamples: 0,
-  peakRelativePerformance: 50,
-}
-
-const SEASON_STATE_BOUNDS = {
-  form: { min: -5, max: 5 },
-  confidence: { min: -3, max: 3 },
-  fatigue: { min: 0, max: 5 },
-  observedStrength: { min: 0, max: 100 },
-  recentBottomStreak: { min: 0, max: 8 },
-  sandbagSuspicion: { min: 0, max: 100 },
-  performanceSamples: { min: 0, max: 20 },
-  peakRelativePerformance: { min: 0, max: 100 },
-} as const
-
 const SEASON_MODIFIER_WEIGHTS = {
   form: 0.01,
   confidence: 0.008,
   fatigue: 0.01,
 } as const
-
-const SEASON_DECAY = {
-  form: 0.5,
-  confidence: 0.5,
-  fatigueRecovery: 0.5,
-  fatigueGain: 0.75,
-} as const
-
-const SEASON_OUTCOME_BONUSES = {
-  winForm: 1,
-  winConfidence: 0.5,
-  topForm: 0.25,
-  topConfidence: 0.25,
-  bottomForm: 0.5,
-  bottomConfidence: 0.25,
-} as const
-
-const SEASON_BAND_RATIO = 0.3
 
 const MINIGAME_AI_REGISTRY: Record<string, MinigameAiModel> = Object.fromEntries(
   Object.entries(minigameAiRegistry).map(([key, model]) => [key, cloneMinigameAiModel(model)])
@@ -105,13 +82,6 @@ const DEFAULT_TIME_BASE_SECONDS = 10
 const LOWER_BETTER_MIN_RATIO = 0.2
 const MIN_SCORE_FLOOR = 1
 const DEFAULT_LOWER_BETTER_MIN = 5
-const BASELINE_SKILL_KEYS: Array<keyof CompetitionSkillProfile> = [
-  'physical',
-  'mental',
-  'precision',
-  'nerve',
-  'luck',
-]
 const PARTICIPANT_HASH_PREFIX = 'participant'
 const VOLATILITY_SCALE = 0.35
 const MAX_BUCKET_SELECTION_ROLL = 0.999999
@@ -154,119 +124,8 @@ export interface CompetitionSeasonModifiers {
   totalAdjustment: number
 }
 
-export interface CompetitionSeasonUpdateInput {
-  playerIds: string[]
-  participants: string[]
-  /** Optional scores for placement bonuses; omit when only the winner is known. */
-  scores?: Record<string, number>
-  winnerId?: string
-  /** When false, only winner boosts + fatigue are applied (no placement bonuses). */
-  includePlacementBonuses?: boolean
-}
-
 export function getDefaultCompetitionProfile(): CompetitionSkillProfile {
   return { ...DEFAULT_PROFILE }
-}
-
-export function getDefaultCompetitionSeasonState(): CompetitionSeasonState {
-  return { ...DEFAULT_SEASON_STATE }
-}
-
-export function clampCompetitionSeasonState(state: CompetitionSeasonState): CompetitionSeasonState {
-  return {
-    form: clamp(state.form, SEASON_STATE_BOUNDS.form.min, SEASON_STATE_BOUNDS.form.max),
-    confidence: clamp(
-      state.confidence,
-      SEASON_STATE_BOUNDS.confidence.min,
-      SEASON_STATE_BOUNDS.confidence.max
-    ),
-    fatigue: clamp(state.fatigue, SEASON_STATE_BOUNDS.fatigue.min, SEASON_STATE_BOUNDS.fatigue.max),
-    observedStrength: clamp(
-      state.observedStrength ?? 50,
-      SEASON_STATE_BOUNDS.observedStrength.min,
-      SEASON_STATE_BOUNDS.observedStrength.max
-    ),
-    recentBottomStreak: clamp(
-      state.recentBottomStreak ?? 0,
-      SEASON_STATE_BOUNDS.recentBottomStreak.min,
-      SEASON_STATE_BOUNDS.recentBottomStreak.max
-    ),
-    sandbagSuspicion: clamp(
-      state.sandbagSuspicion ?? 0,
-      SEASON_STATE_BOUNDS.sandbagSuspicion.min,
-      SEASON_STATE_BOUNDS.sandbagSuspicion.max
-    ),
-    performanceSamples: clamp(
-      state.performanceSamples ?? 0,
-      SEASON_STATE_BOUNDS.performanceSamples.min,
-      SEASON_STATE_BOUNDS.performanceSamples.max
-    ),
-    peakRelativePerformance: clamp(
-      state.peakRelativePerformance ?? 50,
-      SEASON_STATE_BOUNDS.peakRelativePerformance.min,
-      SEASON_STATE_BOUNDS.peakRelativePerformance.max
-    ),
-  }
-}
-
-export function getCompetitionSeasonState(
-  seasonStateByPlayerId: Record<string, CompetitionSeasonState> | undefined,
-  playerId: string
-): CompetitionSeasonState {
-  const state = seasonStateByPlayerId?.[playerId]
-  return clampCompetitionSeasonState({ ...DEFAULT_SEASON_STATE, ...state })
-}
-
-export interface CompetitionPerceptionRead {
-  observedStrength: number
-  recentBottomStreak: number
-  sandbagSuspicion: number
-  performanceSamples: number
-  peakRelativePerformance: number
-  perceivedStrength: number
-  threatBonus: number
-  pawnSuitability: number
-}
-
-/**
- * Translate observable competition results into the house's strategic read.
- * Weak results can lower perceived strength, but never become a direct safety
- * bonus: persistent weakness instead increases pawn suitability. Suspicion
- * partially restores threat when a pattern looks deliberately understated.
- */
-export function getCompetitionPerceptionRead(
-  profile: CompetitionSkillProfile | undefined,
-  seasonState: CompetitionSeasonState | undefined
-): CompetitionPerceptionRead {
-  const current = clampCompetitionSeasonState({ ...DEFAULT_SEASON_STATE, ...seasonState })
-  const rawBaseline = profile?.overall ?? (profile ? averageBaselineSkill(profile) : 50)
-  const baseline = clamp(rawBaseline, 0, 100)
-  const samples = current.performanceSamples ?? 0
-  const sampleWeight = Math.min(0.82, samples * 0.18)
-  const observedStrength = current.observedStrength ?? 50
-  const suspicion = current.sandbagSuspicion ?? 0
-  const recentBottomStreak = current.recentBottomStreak ?? 0
-  const perceivedStrength = clamp(
-    baseline * (1 - sampleWeight) + observedStrength * sampleWeight + suspicion * 0.12,
-    0,
-    100
-  )
-  const threatBonus = clamp(Math.max(0, (perceivedStrength - 52) / 8) + suspicion / 25, 0, 8)
-  const pawnSuitability = clamp(
-    Math.max(0, (45 - perceivedStrength) * 0.45) + recentBottomStreak * 2.5 - suspicion * 0.1,
-    0,
-    24
-  )
-  return {
-    observedStrength,
-    recentBottomStreak,
-    sandbagSuspicion: suspicion,
-    performanceSamples: samples,
-    peakRelativePerformance: current.peakRelativePerformance ?? 50,
-    perceivedStrength,
-    threatBonus,
-    pawnSuitability,
-  }
 }
 
 export function getCompetitionSeasonModifiers(
@@ -353,120 +212,6 @@ export function registerMinigameAiModel(model: MinigameAiModel): void {
   MINIGAME_AI_REGISTRY[model.key] = cloneMinigameAiModel(model)
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
-}
-
-function driftTowardZero(value: number, step: number): number {
-  if (value > 0) return Math.max(0, value - step)
-  if (value < 0) return Math.min(0, value + step)
-  return 0
-}
-
-export function updateCompetitionSeasonStateByPlayerId(
-  seasonStateByPlayerId: Record<string, CompetitionSeasonState> | undefined,
-  update: CompetitionSeasonUpdateInput
-): Record<string, CompetitionSeasonState> {
-  const { playerIds, participants, scores, winnerId, includePlacementBonuses = true } = update
-  const participantSet = new Set(participants)
-  // When placement bonuses are disabled we ignore scores for placement entirely.
-  const scoresOrDefault = scores ?? {}
-  const ranked = includePlacementBonuses
-    ? participants
-        .map((id) => ({ id, score: scoresOrDefault[id] ?? 0 }))
-        .sort((a, b) => b.score - a.score)
-    : []
-  // Without placement bonuses we rely on an explicit winnerId for winner boosts.
-  const resolvedWinnerId = includePlacementBonuses ? (winnerId ?? ranked[0]?.id) : winnerId
-  // Guard against empty-string or non-participant IDs if a caller passes malformed data.
-  const hasWinner =
-    typeof resolvedWinnerId === 'string' &&
-    resolvedWinnerId.length > 0 &&
-    participantSet.has(resolvedWinnerId)
-  const bandSize =
-    includePlacementBonuses && ranked.length > 0
-      ? Math.max(1, Math.ceil(ranked.length * SEASON_BAND_RATIO))
-      : 0
-  const rankById = includePlacementBonuses
-    ? new Map(ranked.map((entry, index) => [entry.id, index]))
-    : new Map()
-
-  const next: Record<string, CompetitionSeasonState> = {}
-  for (const playerId of playerIds) {
-    const current = getCompetitionSeasonState(seasonStateByPlayerId, playerId)
-    let form = driftTowardZero(current.form, SEASON_DECAY.form)
-    let confidence = driftTowardZero(current.confidence, SEASON_DECAY.confidence)
-    let fatigue = current.fatigue
-    let observedStrength = current.observedStrength ?? 50
-    let recentBottomStreak = current.recentBottomStreak ?? 0
-    let sandbagSuspicion = current.sandbagSuspicion ?? 0
-    let performanceSamples = current.performanceSamples ?? 0
-    let peakRelativePerformance = current.peakRelativePerformance ?? 50
-
-    if (participantSet.has(playerId)) {
-      fatigue += SEASON_DECAY.fatigueGain
-      if (hasWinner && playerId === resolvedWinnerId) {
-        form += SEASON_OUTCOME_BONUSES.winForm
-        confidence += SEASON_OUTCOME_BONUSES.winConfidence
-      } else if (includePlacementBonuses) {
-        const rankIndex = rankById.get(playerId)
-        if (rankIndex !== undefined && bandSize > 0) {
-          if (rankIndex < bandSize) {
-            form += SEASON_OUTCOME_BONUSES.topForm
-            confidence += SEASON_OUTCOME_BONUSES.topConfidence
-          } else if (rankIndex >= ranked.length - bandSize) {
-            form -= SEASON_OUTCOME_BONUSES.bottomForm
-            confidence -= SEASON_OUTCOME_BONUSES.bottomConfidence
-          }
-        }
-      }
-
-      if (includePlacementBonuses) {
-        const rankIndex = rankById.get(playerId)
-        if (rankIndex !== undefined && ranked.length > 0) {
-          let relativePerformance = 100
-          if (ranked.length > 1) {
-            const placementsBelow = ranked.length - 1 - rankIndex
-            relativePerformance = (placementsBelow / (ranked.length - 1)) * 100
-          }
-          const wasBottomStreak = recentBottomStreak
-          const isBottomBand = relativePerformance <= 25
-          recentBottomStreak = isBottomBand ? recentBottomStreak + 1 : 0
-          performanceSamples = Math.min(20, performanceSamples + 1)
-          observedStrength = observedStrength * 0.68 + relativePerformance * 0.32
-
-          // Suspicion fades when the pattern stops looking odd, but repeated
-          // bottom finishes and sudden danger-time rebounds are observable tells.
-          sandbagSuspicion = Math.max(0, sandbagSuspicion - 4)
-          if (isBottomBand && recentBottomStreak >= 3) {
-            const mismatch = Math.max(0, peakRelativePerformance - relativePerformance - 30)
-            sandbagSuspicion += 5 + mismatch * 0.2 + (recentBottomStreak - 3) * 3
-          }
-          if (relativePerformance >= 70 && wasBottomStreak >= 2) {
-            sandbagSuspicion += 18 + Math.min(16, wasBottomStreak * 4)
-          }
-          peakRelativePerformance = Math.max(peakRelativePerformance, relativePerformance)
-        }
-      }
-    } else {
-      fatigue -= SEASON_DECAY.fatigueRecovery
-    }
-
-    next[playerId] = clampCompetitionSeasonState({
-      form,
-      confidence,
-      fatigue,
-      observedStrength,
-      recentBottomStreak,
-      sandbagSuspicion,
-      performanceSamples,
-      peakRelativePerformance,
-    })
-  }
-
-  return next
-}
-
 function hashString(value: string): number {
   let hash = 0x811c9dc5 >>> 0 // FNV-1a 32-bit offset basis
   for (let i = 0; i < value.length; i++) {
@@ -474,11 +219,6 @@ function hashString(value: string): number {
     hash = Math.imul(hash, 0x01000193) >>> 0 // FNV-1a 32-bit prime
   }
   return hash
-}
-
-function averageBaselineSkill(profile: CompetitionSkillProfile): number {
-  const total = BASELINE_SKILL_KEYS.reduce((sum, key) => sum + (profile[key] ?? 0), 0)
-  return total / BASELINE_SKILL_KEYS.length
 }
 
 function hashParticipantIndex(participantIndex?: number): number {

@@ -13,6 +13,7 @@ import type { RootState } from '../../store/store'
 import {
   clearSessionLogs,
   closeSocialPanel,
+  openSocialPanel,
   selectDramaNetwork,
   selectEnergyBank,
   selectInfluenceBank,
@@ -33,7 +34,7 @@ import {
   logBlockedSocialModuleOpen,
 } from '../../social/socialModuleAvailability'
 import ActionGrid from './ActionGrid'
-import GameBackButton from '../ui/GameBackButton/GameBackButton'
+import SocialPanelShell from './SocialPanelShell'
 import PlayerList from './PlayerList'
 import RecentActivity from './RecentActivity'
 import HousePulse from '../HousePulse/HousePulse'
@@ -96,6 +97,14 @@ import RealitySocialTutorialTour, {
   RealitySocialTutorialPrompt,
 } from '../../onboarding/RealitySocialTutorialTour'
 import ContextualGuidePrompt from '../../onboarding/ContextualGuidePrompt'
+import LiveSeasonConversation from '../../live/season/LiveSeasonConversation'
+import { isLiveSeasonRuntime } from '../../live/season/runtime'
+import { liveSeasonPilotOrigin } from '../../live/season/pilotTransport'
+import { canEnableClassicLiveChat } from '../../live/season/classicHybrid'
+import LiveSeasonActivation from '../../live/season/LiveSeasonActivation'
+import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
+import PracticeLiveChat from '../../screens/PracticeDay/PracticeLiveChat'
+import { isLiveSeasonChatPhase } from '../../live/season/protocol'
 import {
   hasSeenContextualGuide,
   markContextualGuideSeen,
@@ -249,6 +258,8 @@ export default function SocialPanelV2() {
   // but stop Redux changes to the season and social world from rerendering it.
   // Opening the panel reselects the latest slices before rendering its content.
   const game = useAppSelector((state) => state.game, comparePanelState)
+  const liveSeasonEnabled = isLiveSeasonRuntime && game.liveSeason?.enabled === true
+  const livePhase = liveSeasonEnabled && isLiveSeasonChatPhase(game.phase)
   const settings = useAppSelector((state) => state.settings, comparePanelState)
   const vip = useAppSelector((state) => state.vip, comparePanelState)
   const socialState = useAppSelector((state) => state.social, comparePanelState)
@@ -435,7 +446,8 @@ export default function SocialPanelV2() {
       setMultiSelectActive(false)
       setPrimaryTargetId(panelFocus.targetId)
       setSelectedTargets(new Set([panelFocus.targetId]))
-      setSelectedActionId(panelFocus.actionId)
+      // A LIVE invitation selects a conversation, never an executable social move.
+      setSelectedActionId(panelFocus.actionId === 'live_chat' ? null : panelFocus.actionId)
       setSelectedSubjectId(panelFocus.subjectId ?? null)
       setMoveFilter('all')
     })
@@ -529,6 +541,7 @@ export default function SocialPanelV2() {
       socialPanelOpen ? resolveSocialTutorialVariant(activeProfileId, isGuest, dramaMode) : null
   )
   const [socialTutorialTourOpen, setSocialTutorialTourOpen] = useState(false)
+
   const [, refreshContextualGuides] = useState(0)
 
   useEffect(() => {
@@ -1745,15 +1758,11 @@ export default function SocialPanelV2() {
         return
       }
       if (selectedAllianceAction) {
+        const command = selectedAllianceAction.buildCommand(targetIds)
         const previousLogIds = new Set(
           appStore.getState().social.sessionLogs.map((entry) => entry.id)
         )
-        const managed = dispatch(
-          executeAllianceManagementCommand(
-            selectedAllianceAction.buildCommand(targetIds),
-            totalCosts ?? undefined
-          )
-        )
+        const managed = dispatch(executeAllianceManagementCommand(command, totalCosts ?? undefined))
         setFeedbackMsg(managed.receiptRecorded ? '' : managed.reason)
         const newReceipt = appStore
           .getState()
@@ -1973,15 +1982,34 @@ export default function SocialPanelV2() {
 
   const subjectPickerRef = useRef<HTMLDivElement>(null)
   const movesRef = useRef<HTMLElement>(null)
+  const conversationRef = useRef<HTMLElement>(null)
   const focusedPanelRequest = useRef<typeof panelFocus>(undefined)
   const reducedPresentationMotion = usePresentationReducedMotion()
   useEffect(() => {
+    const requestedChatSelected =
+      panelFocus?.actionId === 'live_chat' && panelFocus.targetId === effectivePrimaryTargetId
     const requestedActionSelected =
       panelFocus &&
       panelFocus.actionId === selectedActionId &&
       panelFocus.targetId === effectivePrimaryTargetId
-    if (!open || (!requestedActionSelected && !needsSubject && !isAllianceSway)) return
+    if (
+      !open ||
+      (!requestedChatSelected && !requestedActionSelected && !needsSubject && !isAllianceSway)
+    )
+      return
     const frame = window.requestAnimationFrame(() => {
+      if (requestedChatSelected && focusedPanelRequest.current !== panelFocus) {
+        const conversation = conversationRef.current
+        if (conversation) {
+          focusedPanelRequest.current = panelFocus
+          conversation.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+          const focus =
+            conversation.querySelector<HTMLElement>('textarea:not([disabled])') ??
+            conversation.querySelector<HTMLElement>('[role="log"]')
+          focus?.focus({ preventScroll: true })
+          return
+        }
+      }
       if (requestedActionSelected && focusedPanelRequest.current !== panelFocus) {
         const card = movesRef.current?.querySelector<HTMLElement>(
           '[data-action-id][aria-pressed="true"]'
@@ -2119,6 +2147,9 @@ export default function SocialPanelV2() {
       : focusedRelationshipPulseDelta > 0
         ? 'sp2-focus__meter--pulse-up'
         : 'sp2-focus__meter--pulse-down'
+  const focusedPact = focusedPlayer
+    ? getCurrentPact(socialState.reality, humanPlayer.id, focusedPlayer.id)
+    : undefined
   const focusedRelationship = !focusedPlayer
     ? null
     : dramaMode
@@ -2127,7 +2158,7 @@ export default function SocialPanelV2() {
           focusedCanonical?.alliance?.operational,
           game.week,
           focusedCanonical?.isNemesis,
-          Boolean(getCurrentPact(socialState.reality, humanPlayer.id, focusedPlayer.id)),
+          Boolean(focusedPact),
           hasRealityRomanticBond(socialState.reality, humanPlayer.id, focusedPlayer.id, false)
         )
       : focusedAffinity === undefined
@@ -2150,7 +2181,9 @@ export default function SocialPanelV2() {
         })
       : []
   const focusedAlliances = focusedPlayer
-    ? getCurrentAlliancesBetween(socialState.reality, humanPlayer.id, focusedPlayer.id)
+    ? getCurrentAlliancesBetween(socialState.reality, humanPlayer.id, focusedPlayer.id).filter(
+        (alliance) => allianceKind(alliance) === 'GROUP' || alliance.id === focusedPact?.id
+      )
     : []
   const focusedKnownConflict =
     focusedCanonical?.isNemesis === true ||
@@ -2162,7 +2195,9 @@ export default function SocialPanelV2() {
         )
       : focusedTags
     ).map((tag) => RELATIONSHIP_TAG_LABELS[tag]),
-    ...focusedAlliances.map((alliance) => allianceDisplayLabel(alliance, focusedKnownConflict)),
+    ...focusedAlliances
+      .filter((alliance) => allianceKind(alliance) === 'GROUP')
+      .map((alliance) => allianceDisplayLabel(alliance, focusedKnownConflict)),
   ].filter((label, index, labels) => labels.indexOf(label) === index)
   const focusedCommitments = focusedPlayer
     ? focusedAlliances.map((alliance) =>
@@ -2260,58 +2295,173 @@ export default function SocialPanelV2() {
   }
 
   return (
-    <div
-      className={`sp2-backdrop${weekendActive ? ' sp2-backdrop--weekend' : ''}`}
-      role="dialog"
-      aria-modal="true"
-      aria-label={weekendActive ? 'Weekend Social' : 'Social Phase'}
+    <SocialPanelShell
+      resources={{ energy, influence, info }}
+      onClose={handleClose}
+      dramaMode={dramaMode}
+      weekendActive={weekendActive}
+      fullscreen={liveSeasonEnabled}
+      overlays={
+        <>
+          {pregnancyRolePromptOpen && (
+            <div className="sp2-story-role-overlay" role="presentation">
+              <section
+                className="sp2-story-role-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="sp2-story-role-title"
+              >
+                <span className="sp2-story-role-eyebrow">Pregnancy storyline</span>
+                <h2 id="sp2-story-role-title">How should this storyline apply to you?</h2>
+                <p>
+                  This one-time choice is stored only for the current season. It does not change
+                  your public profile.
+                </p>
+                <div className="sp2-story-role-actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dispatch(setHumanPregnancyRole('Male'))
+                      setPregnancyRolePromptOpen(false)
+                      setFeedbackMsg('Story role set for this season. Tap Execute again.')
+                    }}
+                  >
+                    Male
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      dispatch(setHumanPregnancyRole('Female'))
+                      setPregnancyRolePromptOpen(false)
+                      setFeedbackMsg('Story role set for this season. Tap Execute again.')
+                    }}
+                  >
+                    Female
+                  </button>
+                  <button
+                    type="button"
+                    className="sp2-story-role-actions__secondary"
+                    onClick={() => {
+                      dispatch(setHumanPregnancyRole('disabled'))
+                      setPregnancyRolePromptOpen(false)
+                      setSelectedActionId(null)
+                      setFeedbackMsg('Pregnancy storyline disabled for this season.')
+                    }}
+                  >
+                    Don&apos;t use this storyline
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="sp2-story-role-cancel"
+                  onClick={() => setPregnancyRolePromptOpen(false)}
+                >
+                  Not now
+                </button>
+              </section>
+            </div>
+          )}
+          {pendingAllianceNaming && (
+            <div className="sp2-alliance-naming-overlay" role="presentation">
+              <section
+                className="sp2-alliance-naming-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="sp2-alliance-naming-title"
+                aria-describedby="sp2-alliance-naming-description"
+              >
+                <span className="sp2-alliance-naming-eyebrow">ALLIANCE APPROVED</span>
+                <h2 id="sp2-alliance-naming-title">Give your group a name</h2>
+                <p id="sp2-alliance-naming-description">
+                  Your founders agreed and the alliance is formed. Choose its name, or keep the
+                  suggested name, <strong>{pendingAllianceNaming.name ?? 'The Winners'}</strong>.
+                </p>
+                <form
+                  className="sp2-alliance-naming-form"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    finishInitialAllianceNaming(false)
+                  }}
+                >
+                  <label htmlFor="sp2-initial-alliance-name">Alliance name</label>
+                  <input
+                    id="sp2-initial-alliance-name"
+                    type="text"
+                    value={initialAllianceNameDraft}
+                    minLength={2}
+                    maxLength={28}
+                    autoComplete="off"
+                    autoFocus
+                    placeholder="For example, The Winners"
+                    onChange={(event) =>
+                      setInitialAllianceNameDraftState({
+                        allianceId: pendingAllianceNaming.id,
+                        value: event.target.value,
+                      })
+                    }
+                  />
+                  <div className="sp2-alliance-naming-actions">
+                    <button type="submit" disabled={initialAllianceNameDraft.trim().length < 2}>
+                      Name alliance
+                    </button>
+                    <button
+                      type="button"
+                      className="sp2-alliance-naming-actions__secondary"
+                      onClick={() => finishInitialAllianceNaming(true)}
+                    >
+                      Keep {pendingAllianceNaming.name ?? 'suggested name'}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </div>
+          )}
+          {showSocialTutorialPrompt && socialTutorialVariant && (
+            <RealitySocialTutorialPrompt
+              variant={socialTutorialVariant}
+              onStart={() => setSocialTutorialTourOpen(true)}
+              onSkip={completeSocialTutorial}
+            />
+          )}
+          {showSocialTutorialTour && socialTutorialVariant && (
+            <RealitySocialTutorialTour
+              variant={socialTutorialVariant}
+              showLiveChat={Boolean(
+                liveSeasonPilotOrigin && (liveSeasonEnabled || canEnableClassicLiveChat(game))
+              )}
+              openingPact={
+                openingPartner
+                  ? {
+                      name: openingPartner.name,
+                      accepted: game.houseWelcome?.pactAnswer === 'accepted',
+                    }
+                  : undefined
+              }
+              onClearTarget={clearRealityTutorialTarget}
+              onEnsureTarget={ensureRealityTutorialTarget}
+              onComplete={completeSocialTutorial}
+            />
+          )}
+          {showAllianceContextGuide && (
+            <ContextualGuidePrompt
+              eyebrow="ALLIANCE"
+              title="You're in an alliance"
+              body="Alliances have their own cohesion and secrecy. Open the Alliances category to review your groups, roles and available actions."
+              onComplete={() => dismissContextualGuide('alliance')}
+            />
+          )}
+          {showAllianceConsultGuide && (
+            <ContextualGuidePrompt
+              eyebrow="ALLIANCE MOVE"
+              title="Consult the alliance"
+              body="Ask your allies what they think before a major move. If most of the alliance agrees, that choice becomes the group's plan. Following or deliberately breaking it can affect the alliance."
+              onComplete={() => dismissContextualGuide('alliance-consult')}
+            />
+          )}
+        </>
+      }
     >
-      <a className="sp2-skip-link" href="#sp2-body">
-        Skip to actions
-      </a>
-      <div
-        className={`sp2-modal${dramaMode ? ' sp2-modal--drama' : ' sp2-modal--normal'}${weekendActive ? ' sp2-modal--weekend' : ''}`}
-      >
-        <header className="sp2-header" data-reality-tutorial="social-header">
-          <span className="sp2-header__identity">
-            <span className="sp2-header__title">
-              {weekendActive ? 'Weekend Social' : dramaMode ? 'Reality Mode' : 'Social Phase'}
-            </span>
-            {!weekendActive && <span className="sp2-header__subtitle">Hub relationships</span>}
-          </span>
-          <div
-            className={`sp2-header__resources${dramaMode ? '' : ' sp2-header__resources--normal'}${weekendActive ? ' sp2-header__resources--weekend' : ''}`}
-            data-reality-tutorial="resources"
-          >
-            <span className="sp2-energy-chip" aria-live="polite" aria-label={`Energy: ${energy}`}>
-              ⚡ {energy}
-            </span>
-            <button
-              type="button"
-              className="sp2-resource-chip sp2-resource-chip--influence"
-              aria-live="polite"
-              aria-label={`Influence: ${influence}`}
-              title="Influence"
-            >
-              🤝 {influence}
-            </button>
-            <button
-              type="button"
-              className="sp2-resource-chip sp2-resource-chip--info"
-              aria-live="polite"
-              aria-label={`Info: ${info}`}
-              title="Information"
-            >
-              💡 {info}
-            </button>
-          </div>
-          <GameBackButton
-            className="sp2-header__close"
-            label="Close social panel"
-            onClick={handleClose}
-          />
-        </header>
-
+      <>
         <div className="sp2-briefing">
           {activePublicDirection && (
             <section className="sp2-public-request" aria-label="Active public request">
@@ -2738,6 +2888,34 @@ export default function SocialPanelV2() {
             </section>
           )}
 
+          {liveSeasonPilotOrigin &&
+            focusedPlayer &&
+            canEnableClassicLiveChat(game) &&
+            isLiveSeasonChatPhase(game.phase) &&
+            !finaleReunionSocialOpen &&
+            !showSocialTutorialTour && (
+              <LiveSeasonActivation
+                ref={conversationRef}
+                seasonId={game.gameId}
+                profileId={isGuest ? null : activeProfileId}
+                targetName={focusedPlayer.name}
+                onOpenAccount={() =>
+                  dispatch(openSocialPanel({ targetId: focusedPlayer.id, actionId: 'live_chat' }))
+                }
+              />
+            )}
+
+          {isPracticeDayRuntime && focusedPlayer && (
+            <PracticeLiveChat key={focusedPlayer.id} name={focusedPlayer.name} />
+          )}
+          {livePhase && !finaleReunionSocialOpen && !showSocialTutorialTour && (
+            <LiveSeasonConversation
+              ref={conversationRef}
+              target={focusedPlayer}
+              preferredAllianceId={selectedAllianceId}
+            />
+          )}
+
           <section
             ref={movesRef}
             className="sp2-moves"
@@ -3005,159 +3183,7 @@ export default function SocialPanelV2() {
             />
           </div>
         </footer>
-      </div>
-      {pregnancyRolePromptOpen && (
-        <div className="sp2-story-role-overlay" role="presentation">
-          <section
-            className="sp2-story-role-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="sp2-story-role-title"
-          >
-            <span className="sp2-story-role-eyebrow">Pregnancy storyline</span>
-            <h2 id="sp2-story-role-title">How should this storyline apply to you?</h2>
-            <p>
-              This one-time choice is stored only for the current season. It does not change your
-              public profile.
-            </p>
-            <div className="sp2-story-role-actions">
-              <button
-                type="button"
-                onClick={() => {
-                  dispatch(setHumanPregnancyRole('Male'))
-                  setPregnancyRolePromptOpen(false)
-                  setFeedbackMsg('Story role set for this season. Tap Execute again.')
-                }}
-              >
-                Male
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  dispatch(setHumanPregnancyRole('Female'))
-                  setPregnancyRolePromptOpen(false)
-                  setFeedbackMsg('Story role set for this season. Tap Execute again.')
-                }}
-              >
-                Female
-              </button>
-              <button
-                type="button"
-                className="sp2-story-role-actions__secondary"
-                onClick={() => {
-                  dispatch(setHumanPregnancyRole('disabled'))
-                  setPregnancyRolePromptOpen(false)
-                  setSelectedActionId(null)
-                  setFeedbackMsg('Pregnancy storyline disabled for this season.')
-                }}
-              >
-                Don&apos;t use this storyline
-              </button>
-            </div>
-            <button
-              type="button"
-              className="sp2-story-role-cancel"
-              onClick={() => setPregnancyRolePromptOpen(false)}
-            >
-              Not now
-            </button>
-          </section>
-        </div>
-      )}
-      {pendingAllianceNaming && (
-        <div className="sp2-alliance-naming-overlay" role="presentation">
-          <section
-            className="sp2-alliance-naming-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="sp2-alliance-naming-title"
-            aria-describedby="sp2-alliance-naming-description"
-          >
-            <span className="sp2-alliance-naming-eyebrow">ALLIANCE APPROVED</span>
-            <h2 id="sp2-alliance-naming-title">Give your group a name</h2>
-            <p id="sp2-alliance-naming-description">
-              Your founders agreed and the alliance is formed. Choose its name, or keep the
-              suggested name, <strong>{pendingAllianceNaming.name ?? 'The Winners'}</strong>.
-            </p>
-            <form
-              className="sp2-alliance-naming-form"
-              onSubmit={(event) => {
-                event.preventDefault()
-                finishInitialAllianceNaming(false)
-              }}
-            >
-              <label htmlFor="sp2-initial-alliance-name">Alliance name</label>
-              <input
-                id="sp2-initial-alliance-name"
-                type="text"
-                value={initialAllianceNameDraft}
-                minLength={2}
-                maxLength={28}
-                autoComplete="off"
-                autoFocus
-                placeholder="For example, The Winners"
-                onChange={(event) =>
-                  setInitialAllianceNameDraftState({
-                    allianceId: pendingAllianceNaming.id,
-                    value: event.target.value,
-                  })
-                }
-              />
-              <div className="sp2-alliance-naming-actions">
-                <button type="submit" disabled={initialAllianceNameDraft.trim().length < 2}>
-                  Name alliance
-                </button>
-                <button
-                  type="button"
-                  className="sp2-alliance-naming-actions__secondary"
-                  onClick={() => finishInitialAllianceNaming(true)}
-                >
-                  Keep {pendingAllianceNaming.name ?? 'suggested name'}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
-      {showSocialTutorialPrompt && socialTutorialVariant && (
-        <RealitySocialTutorialPrompt
-          variant={socialTutorialVariant}
-          onStart={() => setSocialTutorialTourOpen(true)}
-          onSkip={completeSocialTutorial}
-        />
-      )}
-      {showSocialTutorialTour && socialTutorialVariant && (
-        <RealitySocialTutorialTour
-          variant={socialTutorialVariant}
-          openingPact={
-            openingPartner
-              ? {
-                  name: openingPartner.name,
-                  accepted: game.houseWelcome?.pactAnswer === 'accepted',
-                }
-              : undefined
-          }
-          onClearTarget={clearRealityTutorialTarget}
-          onEnsureTarget={ensureRealityTutorialTarget}
-          onComplete={completeSocialTutorial}
-        />
-      )}
-      {showAllianceContextGuide && (
-        <ContextualGuidePrompt
-          eyebrow="ALLIANCE"
-          title="You're in an alliance"
-          body="Alliances have their own cohesion and secrecy. Open the Alliances category to review your groups, roles and available actions."
-          onComplete={() => dismissContextualGuide('alliance')}
-        />
-      )}
-      {showAllianceConsultGuide && (
-        <ContextualGuidePrompt
-          eyebrow="ALLIANCE MOVE"
-          title="Consult the alliance"
-          body="Ask your allies what they think before a major move. If most of the alliance agrees, that choice becomes the group's plan. Following or deliberately breaking it can affect the alliance."
-          onComplete={() => dismissContextualGuide('alliance-consult')}
-        />
-      )}
-    </div>
+      </>
+    </SocialPanelShell>
   )
 }

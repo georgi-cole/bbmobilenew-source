@@ -21,6 +21,7 @@ import {
 } from '../../store/gameSlice'
 import { loadSeasonArchives } from '../../store/archivePersistence'
 import { withSeasonLaunchIntent } from '../../modes/seasonLaunchIntent'
+import { isLiveSeasonRuntime } from '../../live/season/runtime'
 import { hydrateFinale } from '../../store/finaleSlice'
 import { hydrateSocial } from '../../social/socialSlice'
 import { hydratePublicOpinion } from '../../publicOpinion/publicOpinionSlice'
@@ -326,6 +327,16 @@ export default function HomeHub() {
   const activeProfileId = useAppSelector(selectActiveProfileId)
   const currentProfile = useAppSelector(selectCurrentProfile)
   const isGuest = useAppSelector(selectIsGuest)
+  const localLiveGuestActive = useAppSelector(
+    (state) =>
+      isLiveSeasonRuntime &&
+      state.profiles.isGuest &&
+      state.game.liveSeason?.enabled === true &&
+      state.game.status !== 'completed' &&
+      state.game.status !== 'failed' &&
+      state.game.seasonFinale?.phase !== 'seasonComplete' &&
+      !state.game.players.some((player) => player.isWinner)
+  )
   const hasProfiles = useAppSelector(selectAllProfiles).length > 0
   const accountProfileSync = useSyncExternalStore(
     subscribeAccountProfileSync,
@@ -627,6 +638,12 @@ export default function HomeHub() {
   async function startSeasonRun(ruleset: SeasonRuleset, standard = false) {
     SoundManager.unlockFromGesture()
 
+    if (localLiveGuestActive) {
+      beginGameplayAudioExit()
+      navigate(gameRoute)
+      return
+    }
+
     if (ruleset === 'cupidArrow' && !cupidArrowAvailable) {
       openStoreFromPlayMenu()
       return
@@ -683,7 +700,7 @@ export default function HomeHub() {
     // single autosave-suspended operation so an expansion never briefly saves a
     // second Classic slot before expansionMode is applied. The transient launch
     // intent also lets reset-time schedulers distinguish Classic from Vox/Cupid.
-    withRunAutosaveSuspended(() => {
+    withRunAutosaveSuspended(() =>
       withSeasonLaunchIntent(
         ruleset,
         () => {
@@ -706,7 +723,7 @@ export default function HomeHub() {
         },
         welcomeSeasonId
       )
-    })
+    )
     if (welcomeAccountId && welcomeSeasonId) {
       persistCurrentRunSnapshot()
       if (await flushSavePersistence()) recordClassicWelcomeSeasonStarted(welcomeAccountId)
@@ -848,7 +865,19 @@ export default function HomeHub() {
     onClick: () => setPlaySelectionOpen(false),
   }
   const playSelectionButtons = hasProfiles && !currentProfile ? [playProfileButton] : []
-  if (lastSnapshot) {
+  if (localLiveGuestActive) {
+    playSelectionButtons.push({
+      key: 'continue-live-local',
+      label: 'Continue Last',
+      icon: <HomeHubButtonIcon name="play" />,
+      variant: 'primary_large',
+      onClick: () => {
+        SoundManager.unlockFromGesture()
+        beginGameplayAudioExit()
+        navigate(gameRoute)
+      },
+    })
+  } else if (lastSnapshot) {
     playSelectionButtons.push({
       key: 'continue-last',
       label: 'Continue Last',
@@ -870,7 +899,7 @@ export default function HomeHub() {
         onClick: resumeActiveSeason,
       })
     }
-  } else {
+  } else if (!localLiveGuestActive) {
     playSelectionButtons.push(
       {
         key: 'classic',

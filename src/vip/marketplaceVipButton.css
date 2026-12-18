@@ -1,0 +1,12 @@
+.marketplace-vip-button {
+  border: 1px solid rgba(254, 243, 199, 0.46);
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f0dda4, #d6aa54);
+  box-shadow:
+    0 12px 28px rgba(214, 171, 85, 0.2),
+    0 0 22px rgba(224, 190, 112, 0.12);
+  color: #111827;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}

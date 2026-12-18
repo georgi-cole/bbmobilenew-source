@@ -18,6 +18,8 @@ import { INCOMING_INTEL_LEAD } from './incomingIntelLead'
 import { isLohReplacementPending } from './lohReplacementWindow'
 import type { IncomingInteraction, ScheduledIncomingInteraction } from './types'
 import type { RealityDomainState } from './reality/types'
+import { getCurrentPact } from './reality/allianceIdentity'
+import { hasActiveCampaignVotePromise } from './reality/campaignVotePromises'
 import {
   arePlayersEligibleForCurrentUse,
   isRealityFactEligibleForCurrentUse,
@@ -616,6 +618,42 @@ function violatesDeclarativeRule(
   return false
 }
 
+/** Only a head-to-head ballot makes an eviction vote equivalent to keeping the other nominee. */
+export function getHeadToHeadEvictionTarget(
+  game: Parameters<typeof isSameCupidPair>[0] & { nomineeIds?: readonly string[] },
+  keepId: string
+): string | undefined {
+  const { nomineeIds } = game
+  if (nomineeIds?.length !== 2 || !nomineeIds.includes(keepId)) return undefined
+  const otherId = nomineeIds.find((id) => id !== keepId)
+  return isSameCupidPair(game, keepId, otherId) ? undefined : otherId
+}
+
+/** An already-recorded vote pledge satisfies the same contestant's request for the same ballot. */
+export function incomingVoteRequestAlreadyAnswered(
+  interaction: IncomingInteraction,
+  game: InteractionValidityGameState,
+  reality: RealityDomainState
+): boolean {
+  const human = humanPlayer(game)
+  const { week, nomineeIds } = game
+  if (!human || week === undefined || (interaction.createdDay ?? interaction.createdWeek) !== week)
+    return false
+
+  const scenarioKey = getScenarioKey(interaction)
+  const targetId =
+    scenarioKey === 'direct_vote_pitch'
+      ? interaction.payload?.subjectId
+      : ['nominee_campaign', 'post_veto_campaign', 'live_vote_pitch'].includes(scenarioKey ?? '')
+        ? getHeadToHeadEvictionTarget(game, interaction.fromId)
+        : undefined
+  return (
+    typeof targetId === 'string' &&
+    nomineeIds?.includes(targetId) === true &&
+    hasActiveCampaignVotePromise(reality, week, human.id, interaction.fromId, targetId)
+  )
+}
+
 export function isIncomingInteractionInvalidated(
   interaction: IncomingInteraction,
   game: InteractionValidityGameState,
@@ -645,6 +683,10 @@ export function isIncomingInteractionInvalidated(
   if (human && isEvictedOrGone(human)) return true
   if (human && interaction.fromId === human.id) return true
   if (activePlayers.length <= 2) return true
+  if (interaction.type === 'alliance_proposal' && human && reality) {
+    const pact = getCurrentPact(reality, human.id, interaction.fromId)
+    if (pact && pact.provenance !== 'UNRESOLVED') return true
+  }
 
   // A newly nominated person must react to the decision before an older warm
   // check-in can be delivered as if the LOH had done nothing to them.
@@ -707,6 +749,7 @@ export function isIncomingInteractionInvalidated(
   }
 
   return (
+    (reality && incomingVoteRequestAlreadyAnswered(interaction, game, reality)) ||
     violatesDeclarativeRule(interaction, game) ||
     violatesNominationBlockContext(interaction, game, linked?.contextSnapshot?.atRiskActorIds) ||
     violatesLohNominationPlanContext(interaction, game) ||

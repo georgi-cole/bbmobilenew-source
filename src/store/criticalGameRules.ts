@@ -1,3 +1,7 @@
+import {
+  canCastClassicEvictionVoteFromRead,
+  getClassicEvictionTieBreakerIdFromRead,
+} from '../ai/evictionVoting'
 import type { ForcedShockType, GameState } from '../types'
 import { expandCupidIds, isSameCupidPair } from '../features/twists/cupidArrow'
 import { TWIN_SHOCK_ALI_ID, TWIN_SHOCK_LIA_ID } from '../bb/twinShock'
@@ -189,10 +193,14 @@ export function getClassicLeaderRoleIds(state: GameState): string[] {
  * presentation status.
  */
 export function canCastClassicEvictionVote(state: GameState, playerId: string): boolean {
-  if (!isActivePlayer(state, playerId)) return false
-  if (state.nomineeIds.includes(playerId)) return false
-  if (getClassicLeaderRoleIds(state).includes(playerId)) return false
-  return true
+  return canCastClassicEvictionVoteFromRead(
+    {
+      players: state.players,
+      nomineeIds: state.nomineeIds,
+      leaderRoleIds: getClassicLeaderRoleIds(state),
+    },
+    playerId
+  )
 }
 
 /**
@@ -203,51 +211,8 @@ export function canCastClassicEvictionVote(state: GameState, playerId: string): 
  * tie, which matters for shocks that can put an office holder on the block.
  */
 export function getClassicEvictionTieBreakerId(state: GameState): string | null {
-  const isDoubleEvictionTie = state.doubleEviction?.weekActive === true
-  // A double-elimination tie is decided by the audience when Public Mode is
-  // on, otherwise by the sitting LOH. The POS holder is only the fallback if
-  // that LOH is ineligible.
-  if (isDoubleEvictionTie && state.publicModeEnabled) return null
-  const isCoLohDay = Boolean(state.coLohIds && state.coLohIds.length >= 2)
-  const primaryCandidateId = isCoLohDay ? state.posWinnerId : state.lohId
-  if (
-    primaryCandidateId &&
-    isActivePlayer(state, primaryCandidateId) &&
-    !state.nomineeIds.includes(primaryCandidateId)
-  ) {
-    return primaryCandidateId
-  }
-
-  // If the LOH cannot decide (for example, they are a nominee), let an
-  // eligible Safety holder break the tie instead of choosing a random exit.
-  if (isDoubleEvictionTie && state.lohId) {
-    const fallbackId = state.posWinnerId
-    if (fallbackId && isActivePlayer(state, fallbackId) && !state.nomineeIds.includes(fallbackId)) {
-      return fallbackId
-    }
-  }
-
-  // Some shocks (currently Detox) can put the LOH on the block. For an
-  // ordinary Classic tie, delegate to an eligible Safety holder in that case.
-  if (
-    !isDoubleEvictionTie &&
-    !isCoLohDay &&
-    state.lohId &&
-    state.nomineeIds.includes(state.lohId)
-  ) {
-    const fallbackId = state.posWinnerId
-    if (fallbackId && isActivePlayer(state, fallbackId) && !state.nomineeIds.includes(fallbackId)) {
-      return fallbackId
-    }
-  }
-
-  return null
+  return getClassicEvictionTieBreakerIdFromRead(state)
 }
 
 /** Synthetic vote keys still belong to the player who owns the power. */
-export function getCanonicalVoterId(voteKey: string): string {
-  for (const suffix of ['__dv2', '__bellaWill', '__storeExtraVote'] as const) {
-    if (voteKey.endsWith(suffix)) return voteKey.slice(0, -suffix.length)
-  }
-  return voteKey
-}
+export { getCanonicalVoterId } from '../ai/evictionVoting'

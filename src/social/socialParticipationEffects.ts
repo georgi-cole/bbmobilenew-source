@@ -11,6 +11,7 @@ import {
 } from './socialSlice'
 import {
   normalizeSocialParticipation,
+  settleFirstSocialParticipationDay,
   participationForDay,
   participationQuietStreak,
   backingTarget,
@@ -42,6 +43,11 @@ export function processSocialParticipationDay(
   const day = game.week
   if (ledger.processedDays.includes(day)) return
   const dispatch = api.dispatch as AppDispatch
+  const firstDayLedger = settleFirstSocialParticipationDay(snapshot)
+  if (firstDayLedger) {
+    dispatch(recordSocialParticipation(firstDayLedger))
+    return
+  }
   const getState = api.getState as () => RootState
   const players = game.players.filter((player) => active(player.status))
   for (const player of players) {

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import {
   closeIncomingInbox,
+  openSocialPanel,
   markIncomingInteractionRead,
   selectDramaNetwork,
   selectIncomingInboxOpen,
@@ -54,6 +55,7 @@ import {
   type IncomingInteractionResponsePolicy,
 } from '../../social/socialRuntimeConfig'
 import {
+  isCurrentIncomingConversation,
   isRequiredIncomingDecision,
   selectRequiredIncomingDecision,
 } from '../../social/incomingDecisions'
@@ -80,6 +82,16 @@ import {
   markContextualGuideSeen,
 } from '../../onboarding/contextualGuidePreference'
 import IncomingInteractionIcon from './IncomingInteractionIcon'
+import { isLiveSeasonRuntime } from '../../live/season/runtime'
+import { isLiveSeasonChatPhase } from '../../live/season/protocol'
+import { liveIncomingEntryId } from '../../live/season/conversationState'
+import {
+  finishLiveIncoming,
+  finishLiveInitiative,
+  recordLiveIncomingOpener,
+  selectLiveInitiative,
+} from '../../live/season/incoming'
+import { liveSeasonFallbackReason, useLiveSeasonClient } from '../../live/season/client'
 import './IncomingInteractionsInbox.css'
 
 function formatResponseLabel(interaction: IncomingInteraction): string {
@@ -298,6 +310,9 @@ interface InteractionItemProps {
   humanId: string
   commitment?: SocialCommitment
   interactionDramaMode: boolean
+  openConversation?: ReactNode
+  ignoreConversation?: ReactNode
+  keepUnreadUntilResponse?: boolean
 }
 
 function InteractionItem({
@@ -318,6 +333,9 @@ function InteractionItem({
   humanId,
   commitment,
   interactionDramaMode,
+  openConversation,
+  ignoreConversation,
+  keepUnreadUntilResponse,
 }: InteractionItemProps) {
   const itemRef = useRef<HTMLDivElement>(null)
   const [nominationChoiceId, setNominationChoiceId] = useState('')
@@ -344,6 +362,7 @@ function InteractionItem({
   const privateIntel = isIncomingIntelLead(interaction)
   const relationshipContext = privateIntel ? null : relationshipContextLabel(interaction)
   const isUnread = !interaction.read && !interaction.resolved
+  const markReadWhenVisible = isUnread && !keepUnreadUntilResponse
   const isUrgent =
     policy === 'required' &&
     isIncomingInteractionUrgent(interaction, { day: currentWeek, phase: currentPhase })
@@ -353,7 +372,8 @@ function InteractionItem({
   const outcomeText = reactionText && privateIntel ? undefined : getVisibleOutcomeText(interaction)
 
   useEffect(() => {
-    if (!isUnread || !itemRef.current) return
+    // LIVE entries leave the inbox after an explicit open or reply.
+    if (!markReadWhenVisible || !itemRef.current) return
     const element = itemRef.current
     if (typeof IntersectionObserver === 'undefined') {
       onRead(interaction.id)
@@ -370,7 +390,7 @@ function InteractionItem({
     )
     observer.observe(element)
     return () => observer.disconnect()
-  }, [interaction.id, isUnread, onRead])
+  }, [interaction.id, markReadWhenVisible, onRead])
 
   const tone = useMemo(
     () =>
@@ -411,11 +431,31 @@ function InteractionItem({
     (option) => option.id === nominationChoiceId
   )
   const buttons = responseOptions.filter((option) => !option.nominationTargetId)
+  const distinctReplies = ignoreConversation
+    ? buttons.filter(
+        (option) => option.action || !['dismiss', 'ignore'].includes(option.responseType)
+      )
+    : buttons
+  const showAllReplies =
+    !openConversation ||
+    policy === 'required' ||
+    nominationChoices.length > 0 ||
+    distinctReplies.some((option) => option.createsCommitment || option.action)
+  const quickReplies = showAllReplies
+    ? distinctReplies
+    : [...distinctReplies]
+        .sort(
+          (left, right) =>
+            Number(left.responseType === 'negative') - Number(right.responseType === 'negative')
+        )
+        .slice(0, 2)
 
   const resolvedLabel = interaction.resolved
     ? formatResponseLabel(interaction)
     : isUnread
-      ? 'New'
+      ? openConversation
+        ? null
+        : 'New'
       : policy === 'readOnly'
         ? 'Update'
         : null
@@ -428,7 +468,9 @@ function InteractionItem({
       data-reply-required={needsAnswer || undefined}
       className={`inbox-item inbox-item--priority-${priority} inbox-item--policy-${policy}${
         isUnread ? ' inbox-item--unread' : ''
-      }${interaction.resolved ? ' inbox-item--resolved' : ''}`}
+      }${interaction.resolved ? ' inbox-item--resolved' : ''}${
+        openConversation ? ' inbox-item--live' : ''
+      }`}
       role="listitem"
     >
       <div className="inbox-item__header">
@@ -457,7 +499,9 @@ function InteractionItem({
               <IncomingInteractionIcon name={interaction.type} />
             </span>
             <span className="inbox-item__type">{typeLabel}</span>
-            {relationshipContext && <span className="inbox-item__tone">{relationshipContext}</span>}
+            {!openConversation && relationshipContext && (
+              <span className="inbox-item__tone">{relationshipContext}</span>
+            )}
             {interactionDramaMode && policy === 'required' && tone && (
               <span className="inbox-item__tone">{tone}</span>
             )}
@@ -553,14 +597,17 @@ function InteractionItem({
           )}
           <div
             className={
-              safetyConsultation ||
-              buttons.length > 4 ||
-              buttons.some((option) => option.createsCommitment || option.label.length > 26)
-                ? 'inbox-item__actions inbox-item__actions--stacked'
-                : 'inbox-item__actions'
+              openConversation
+                ? 'inbox-item__actions inbox-item__actions--live'
+                : safetyConsultation ||
+                    buttons.length > 4 ||
+                    buttons.some((option) => option.createsCommitment || option.label.length > 26)
+                  ? 'inbox-item__actions inbox-item__actions--stacked'
+                  : 'inbox-item__actions'
             }
           >
-            {buttons.map((option) => (
+            {openConversation}
+            {quickReplies.map((option) => (
               <button
                 key={option.id}
                 type="button"
@@ -572,6 +619,7 @@ function InteractionItem({
                 {option.label}
               </button>
             ))}
+            {ignoreConversation}
           </div>
         </>
       )}
@@ -620,6 +668,20 @@ export default function IncomingInteractionsInbox() {
   const [, refreshContextualGuides] = useState(0)
 
   const players = game.players
+  const liveSeason = isLiveSeasonRuntime && game.liveSeason?.enabled === true
+  const liveClient = useLiveSeasonClient()
+  const initiative = open ? selectLiveInitiative(game, liveClient) : undefined
+  const liveThreadsAvailable =
+    liveSeason && !liveSeasonFallbackReason(liveClient, game.gameId, game.week)
+  const openedLiveEntries = useMemo(
+    () =>
+      new Set(
+        game.liveSeason?.conversationEntries
+          ?.filter((entry) => entry.source === 'incoming')
+          .map((entry) => entry.requestId)
+      ),
+    [game.liveSeason?.conversationEntries]
+  )
   const currentWeek = game.week ?? 1
   const humanPlayer = players.find((player) => player.isUser)
   const socialModuleAvailability = useMemo(() => getIncomingSocialModuleAvailability(game), [game])
@@ -669,9 +731,15 @@ export default function IncomingInteractionsInbox() {
   const visibleConversationInteractions = useMemo(
     () =>
       sortedInteractions.filter(
-        (entry) => !entry.interaction.resolved || recentlyResolvedIds.has(entry.interaction.id)
+        ({ interaction, policy }) =>
+          recentlyResolvedIds.has(interaction.id) ||
+          (!interaction.resolved &&
+            (!liveSeason ||
+              policy === 'readOnly' ||
+              (!interaction.read &&
+                isCurrentIncomingConversation({ game, social: { reality } }, interaction))))
       ),
-    [sortedInteractions, recentlyResolvedIds]
+    [sortedInteractions, recentlyResolvedIds, liveSeason, game, reality]
   )
   const resolvedInteractions = useMemo(
     () =>
@@ -707,10 +775,15 @@ export default function IncomingInteractionsInbox() {
     [dramaNetwork.beliefs, humanPlayer]
   )
 
-  const openConversationCount = openInteractions.filter(
-    ({ policy }) => policy !== 'readOnly'
+  const visibleOpenInteractions = liveSeason
+    ? visibleConversationInteractions.filter(({ interaction }) => !interaction.resolved)
+    : openInteractions
+  const openConversationCount =
+    visibleOpenInteractions.filter(({ policy }) => policy !== 'readOnly').length +
+    Number(Boolean(initiative))
+  const houseUpdateCount = visibleOpenInteractions.filter(
+    ({ policy }) => policy === 'readOnly'
   ).length
-  const houseUpdateCount = openInteractions.length - openConversationCount
   const headerSummary =
     [
       required ? 'Reply required' : null,
@@ -757,12 +830,41 @@ export default function IncomingInteractionsInbox() {
 
   if (!open || !socialModuleAvailability.canOpen || !humanPlayer) return null
 
+  const canOpenLiveThread = (actorId: string) => {
+    const actor = playerById.get(actorId)
+    return Boolean(
+      liveThreadsAvailable &&
+      isLiveSeasonChatPhase(game.phase) &&
+      actor &&
+      !actor.isUser &&
+      !['evicted', 'jury'].includes(actor.status)
+    )
+  }
+  const bg = language.startsWith('bg')
+  const fr = language.startsWith('fr')
+  const renderOpenConversation = (onClick: () => void) => (
+    <button type="button" className="inbox-action inbox-action--open-live" onClick={onClick}>
+      {bg ? 'Отвори разговора' : fr ? 'Ouvrir la conversation' : 'Open conversation'}
+    </button>
+  )
+  const renderIgnoreConversation = (onClick: () => void) => (
+    <button type="button" className="inbox-action inbox-action--ignore-live" onClick={onClick}>
+      {bg ? 'Игнорирай' : fr ? 'Ignorer' : 'Ignore'}
+    </button>
+  )
+  const initiativeActor = initiative && playerById.get(initiative.targetId)
+
   const renderInteraction = (
     interaction: IncomingInteraction,
     priority: IncomingInteractionPriority,
     policy: IncomingInteractionResponsePolicy,
     showActions: boolean
   ) => {
+    const canDiscuss =
+      showActions &&
+      policy !== 'readOnly' &&
+      canOpenLiveThread(interaction.fromId) &&
+      isCurrentIncomingConversation({ game, social: { reality } }, interaction)
     const interactionDramaMode =
       getInteractionSocialMode(interaction, { game, settings, vip }) === 'drama'
     return (
@@ -808,6 +910,19 @@ export default function IncomingInteractionsInbox() {
         humanId={humanPlayer.id}
         commitment={humanCommitments.find((entry) => entry.interactionId === interaction.id)}
         interactionDramaMode={interactionDramaMode}
+        keepUnreadUntilResponse={liveSeason && policy !== 'readOnly'}
+        openConversation={
+          canDiscuss
+            ? renderOpenConversation(() => dispatch(finishLiveIncoming(interaction.id, 'open', bg)))
+            : undefined
+        }
+        ignoreConversation={
+          canDiscuss
+            ? renderIgnoreConversation(() =>
+                dispatch(finishLiveIncoming(interaction.id, 'ignore', bg))
+              )
+            : undefined
+        }
       />
     )
   }
@@ -879,7 +994,8 @@ export default function IncomingInteractionsInbox() {
               {allianceDecisionFeedback}
             </p>
           )}
-          {visibleConversationInteractions.length === 0 &&
+          {!initiative &&
+          visibleConversationInteractions.length === 0 &&
           resolvedInteractions.length === 0 &&
           pendingCommitments.length === 0 &&
           actionableAllianceRequests.length === 0 ? (
@@ -894,11 +1010,9 @@ export default function IncomingInteractionsInbox() {
                   <div className="inbox-section__list" role="list">
                     {actionableAllianceRequests.map((request) => {
                       const openingOffer = request.id === game.houseWelcome?.pactRequestId
-                      const openingPartner = openingOffer
-                        ? playerById.get(request.proposerId)
-                        : undefined
-                      const proposerName =
-                        playerById.get(request.proposerId)?.name ?? request.proposerId
+                      const canDiscuss = !openingOffer && canOpenLiveThread(request.proposerId)
+                      const proposer = playerById.get(request.proposerId)
+                      const proposerName = proposer?.name ?? request.proposerId
                       const candidateName = request.candidateId
                         ? (playerById.get(request.candidateId)?.name ?? request.candidateId)
                         : 'the candidate'
@@ -934,17 +1048,22 @@ export default function IncomingInteractionsInbox() {
                         ? 'Accept and switch alliances'
                         : defaultAcceptLabel
                       const departureChoice = allianceDepartureChoices[request.id] ?? ''
+                      const decisionText = openingOffer
+                        ? openingCopy.pact
+                        : allianceDecisionCopy(request, allianceName, roster, candidateName)
+                      const wasDiscussed = openedLiveEntries.has(liveIncomingEntryId(request.id))
                       return (
                         <article
-                          className="inbox-item inbox-item--alliance inbox-item--unread"
+                          className={`inbox-item inbox-item--alliance${wasDiscussed ? '' : ' inbox-item--unread'}`}
                           key={request.id}
+                          data-interaction-id={request.id}
                           data-house-welcome-pact={openingOffer || undefined}
                           role="listitem"
                         >
                           <div className="inbox-item__header">
-                            {openingPartner && (
+                            {proposer && (openingOffer || canDiscuss) && (
                               <PlayerAvatar
-                                player={openingPartner}
+                                player={proposer}
                                 size="sm"
                                 showRelationshipOutline={false}
                               />
@@ -970,11 +1089,7 @@ export default function IncomingInteractionsInbox() {
                               </div>
                             </div>
                           </div>
-                          <p className="inbox-item__text">
-                            {openingOffer
-                              ? openingCopy.pact
-                              : allianceDecisionCopy(request, allianceName, roster, candidateName)}
-                          </p>
+                          <p className="inbox-item__text">{decisionText}</p>
                           {inviteeAtGroupLimit && (
                             <label className="inbox-alliance-switch">
                               <span>
@@ -1055,6 +1170,25 @@ export default function IncomingInteractionsInbox() {
                               {openingOffer ? openingCopy.decline : declineLabel}
                             </button>
                           </div>
+                          {canDiscuss &&
+                            renderOpenConversation(() => {
+                              if (!wasDiscussed)
+                                dispatch(
+                                  recordLiveIncomingOpener(
+                                    game,
+                                    request.id,
+                                    request.proposerId,
+                                    decisionText
+                                  )
+                                )
+                              dispatch(closeIncomingInbox())
+                              dispatch(
+                                openSocialPanel({
+                                  targetId: request.proposerId,
+                                  actionId: 'live_chat',
+                                })
+                              )
+                            })}
                         </article>
                       )
                     })}
@@ -1082,12 +1216,37 @@ export default function IncomingInteractionsInbox() {
                 </details>
               )}
 
-              {visibleConversationInteractions.length > 0 && (
+              {(visibleConversationInteractions.length > 0 || initiative) && (
                 <section className="inbox-section" aria-label="Messages">
                   <h3 className="inbox-section__title">Messages</h3>
                   <div className="inbox-section__list" role="list">
                     {visibleConversationInteractions.map(({ interaction, priority, policy }) =>
                       renderInteraction(interaction, priority, policy, !interaction.resolved)
+                    )}
+                    {initiative && initiativeActor && (
+                      <article className="inbox-item inbox-item--live" role="listitem">
+                        <div className="inbox-item__header">
+                          <PlayerAvatar
+                            player={initiativeActor}
+                            size="sm"
+                            showRelationshipOutline={false}
+                            showEvictedStyle={false}
+                          />
+                          <div className="inbox-item__title">
+                            <span className="inbox-item__from">{initiativeActor.name}</span>
+                            <span className="inbox-item__type">LIVE</span>
+                          </div>
+                        </div>
+                        <p className="inbox-item__text">{initiative.text}</p>
+                        <div className="inbox-item__actions inbox-item__actions--live">
+                          {renderOpenConversation(() =>
+                            dispatch(finishLiveInitiative(initiative, 'open', bg))
+                          )}
+                          {renderIgnoreConversation(() =>
+                            dispatch(finishLiveInitiative(initiative, 'ignore', bg))
+                          )}
+                        </div>
+                      </article>
                     )}
                   </div>
                 </section>

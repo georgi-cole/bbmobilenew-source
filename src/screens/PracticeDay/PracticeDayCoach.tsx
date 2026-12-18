@@ -79,7 +79,11 @@ export default function PracticeDayCoach() {
 
     function currentLesson(): ActiveLesson | null {
       if (inboxOpen) return findLesson(...inboxLessons)
-      if (socialOpen) return findLesson(...socialPanelLessons)
+      if (socialOpen) {
+        return document.querySelector('[data-practice-live-reading]')
+          ? null
+          : findLesson(...socialPanelLessons)
+      }
       if (pathname === '/diary-room') {
         if (document.querySelector('.rcd-read-sheet[open]')) return findLesson(READ_CLOSE)
         if (document.querySelector('.required-confessional__entry-overlay')) return null
@@ -126,6 +130,7 @@ export default function PracticeDayCoach() {
         'aria-disabled',
         'aria-hidden',
         'aria-pressed',
+        'data-practice-live-reading',
         'hidden',
         'open',
       ],

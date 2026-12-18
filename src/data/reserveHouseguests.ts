@@ -1,4 +1,4 @@
-import type { Houseguest } from '../types/houseguest'
+import type { Houseguest } from '../types/houseguestProfile'
 
 /**
  * Contestants who can enter through the standard reserve-entrant path.

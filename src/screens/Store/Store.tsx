@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core'
 import { useLocation, useNavigate } from 'react-router'
 import StoreProductIcon from '../../components/StoreProductModal/StoreProductIcon'
 import StoreProductModal from '../../components/StoreProductModal/StoreProductModal'
+import '../../vip/marketplaceVipButton.css'
 import GameBackButton from '../../components/ui/GameBackButton/GameBackButton'
 import GameButton from '../../components/GameButton/GameButton'
 import { useTranslate } from '../../i18n'
@@ -104,7 +105,9 @@ export default function Store() {
   const [eyeoleanNotice, setEyeoleanNotice] = useState<string | null>(null)
   const [eyeoleanError, setEyeoleanError] = useState<string | null>(null)
   const [modalError, setModalError] = useState<string | null>(null)
-  const [selectedProductKey, setSelectedProductKey] = useState<StoreProductKey | null>(null)
+  const [selectedProductKey, setSelectedProductKey] = useState<StoreProductKey | null>(() =>
+    new URLSearchParams(location.search).get('product') === 'vip' ? 'vip' : null
+  )
   const [activeShelf, setActiveShelf] = useState<StoreShelfId>(
     isStoreShelfId(requestedShelf) ? requestedShelf : 'all-access'
   )
@@ -176,6 +179,14 @@ export default function Store() {
     trackProductEvent('store_product_selected', { product_key: productKey }, currentProfile?.id)
   }
 
+  function closeProduct() {
+    setSelectedProductKey(null)
+    const params = new URLSearchParams(location.search)
+    if (params.get('product') !== 'vip') return
+    params.delete('product')
+    navigate({ search: params.toString() }, { replace: true, state: location.state })
+  }
+
   async function handlePurchase(productKey: StoreProductKey) {
     if (purchaseLockRef.current || busy || ownsProduct(productKey)) return
     purchaseLockRef.current = true
@@ -199,7 +210,7 @@ export default function Store() {
         }
         setNotice(`${definition.title} is now permanently unlocked and active.`)
         if (productKey === 'vip' && result.payload.isActive) {
-          setSelectedProductKey(null)
+          closeProduct()
           requestCinematicPack()
         }
       } else if (purchaseStoreItem.rejected.match(result)) {
@@ -292,7 +303,7 @@ export default function Store() {
         (key) => result.payload.entitlements[key]
       ).length
       if (result.payload.isActive) {
-        setSelectedProductKey(null)
+        closeProduct()
         requestCinematicPack()
       }
       setNotice(
@@ -545,7 +556,7 @@ export default function Store() {
 
             <button
               type="button"
-              className="vip-store__primary"
+              className="marketplace-vip-button vip-store__primary"
               onClick={() => selectProduct('vip')}
               disabled={busy}
             >
@@ -784,7 +795,7 @@ export default function Store() {
           error={modalError}
           notice={notice}
           onClose={() => {
-            if (storeState.status !== 'purchasing') setSelectedProductKey(null)
+            if (storeState.status !== 'purchasing') closeProduct()
           }}
           onPurchase={() => void handlePurchase(selectedProductKey)}
           onRestore={() => void handleRestore()}

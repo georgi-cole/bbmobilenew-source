@@ -348,7 +348,10 @@ export const VIP_BENEFIT_DETAILS = [
   },
 ]
 
-export const VIP_BENEFITS = VIP_BENEFIT_DETAILS.map((benefit) => benefit.title)
+export const VIP_BENEFITS = [
+  ...VIP_BENEFIT_DETAILS.map((benefit) => benefit.title),
+  'More Live Chat interactions each game day',
+]
 
 export const STORE_PRODUCT_CATALOG: readonly StoreProductDefinition[] = [
   {

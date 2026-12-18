@@ -14,6 +14,7 @@ import { socialAIDriver } from '../src/social/socialAIDriver'
 import {
   advance,
   applyMinigameWinner,
+  configureLiveSeason,
   finalizeGame,
   resetGame,
   setLive,
@@ -23,6 +24,24 @@ import {
 import { mulberry32 } from '../src/store/rng'
 import { store } from '../src/store/store'
 import type { GameState, Player } from '../src/types'
+import { withLiveSeasonLaunch } from '../src/modes/seasonLaunchIntent'
+import { applyLiveConversationReceipt } from '../src/live/season/coordinator'
+import { buildLiveSeasonContext, getLiveSeasonContextKey } from '../src/live/season/context'
+import {
+  executeLiveConversationCommand,
+  getLiveConversationChoices,
+  getLiveConversationMoves,
+} from '../src/live/season/commands'
+import { bindLiveConversationMove } from '../server/live/seasonChatMoves'
+import { parseLiveSeasonChatRequest } from '../server/live/seasonChatContext'
+import { selectRequiredIncomingDecision } from '../src/social/incomingDecisions'
+import { respondToIncomingInteraction } from '../src/social/incomingInteractions'
+import {
+  getIncomingInteractionResponseOptions,
+  getIncomingInteractionTone,
+} from '../src/social/incomingInteractionPresentation'
+import { getInteractionSocialMode } from '../src/social/socialMode'
+import { isIncomingInteractionUrgent } from '../src/social/incomingInteractionDeadline'
 import { seedsForRepeat } from '../e2e/playwright/season-sim/seeds'
 import type {
   SimulationReport,
@@ -31,6 +50,69 @@ import type {
   SimulationSeasonOutcome,
   TimelineEntry,
 } from '../e2e/playwright/season-sim/types'
+
+vi.mock('../src/live/season/runtime', () => ({ isLiveSeasonRuntime: true }))
+
+/** Use the same offered choices as the inbox; never clear a required-decision flag. */
+function resolveRequiredSimulationConversation(live = false): void {
+  for (let remaining = 20; remaining > 0; remaining--) {
+    const state = store.getState()
+    const interaction = selectRequiredIncomingDecision(state)
+    if (!interaction) return
+    const dramaMode = getInteractionSocialMode(interaction, state) === 'drama'
+    const tone = dramaMode
+      ? getIncomingInteractionTone({
+          interaction,
+          relationships: state.social.relationships,
+          socialMemory: state.social.socialMemory,
+          humanId: state.game.players.find((player) => player.isUser)?.id ?? '',
+          isUrgent: isIncomingInteractionUrgent(interaction, {
+            day: state.game.week,
+            phase: state.game.phase,
+          }),
+        })
+      : undefined
+    const choices = getIncomingInteractionResponseOptions(
+      interaction.type,
+      interaction,
+      tone,
+      dramaMode,
+      state.game
+    )
+    const choice = choices.find((option) => option.responseType === 'decline') ?? choices[0]
+    if (!choice) throw new Error(`No legal choice for required Incoming ${interaction.id}`)
+    const liveChoice = live
+      ? getLiveConversationChoices(state, interaction.fromId).find(
+          (entry) =>
+            !entry.disabled &&
+            entry.intent.kind === 'incoming' &&
+            entry.intent.interactionId === interaction.id &&
+            entry.intent.choiceId === choice.id
+        )
+      : undefined
+    if (liveChoice) {
+      store.dispatch(
+        executeLiveConversationCommand({
+          requestId: crypto.randomUUID(),
+          seasonId: state.game.gameId,
+          day: state.game.week,
+          phase: state.game.phase,
+          targetId: interaction.fromId,
+          source: 'guided',
+          userText: liveChoice.label,
+          intent: liveChoice.intent,
+        })
+      )
+    } else {
+      store.dispatch(
+        respondToIncomingInteraction({ interactionId: interaction.id, choiceId: choice.id })
+      )
+    }
+    if (selectRequiredIncomingDecision(store.getState())?.id === interaction.id)
+      throw new Error(`Required Incoming ${interaction.id} rejected its offered choice`)
+  }
+  throw new Error('Required Incoming conversations did not settle')
+}
 
 const HUMAN_COMPETITION_SKILL = {
   competent: 0.72,
@@ -165,11 +247,14 @@ function aiSocialMetrics(
   }
 }
 
-function startSeededSeason(seeds: SimulationSeeds): void {
+function startSeededSeason(seeds: SimulationSeeds, live = false): void {
   window.__E2E__ = true
   window.__bbE2ENewSeason = { rosterSeed: seeds.roster, seasonSeed: seeds.season }
   SocialEngine.init(store)
-  store.dispatch(resetGame([]))
+  if (live) {
+    withLiveSeasonLaunch(() => store.dispatch(resetGame([])))
+    store.dispatch(configureLiveSeason())
+  } else store.dispatch(resetGame([]))
   store.dispatch(setLive(true))
   // Weekends, confessionals, and minigame animations are presentation or
   // optional-play systems. This run measures the season's strategic decisions.
@@ -365,7 +450,8 @@ async function runOneSeason(
   batchId: string,
   batchRuns: number,
   seeds: SimulationSeeds,
-  skill: keyof typeof HUMAN_COMPETITION_SKILL
+  skill: keyof typeof HUMAN_COMPETITION_SKILL,
+  live = false
 ): Promise<SimulationReport> {
   const originalRandom = Math.random
   const originalDateNow = Date.now
@@ -385,9 +471,19 @@ async function runOneSeason(
   })
   Math.random = random
   Date.now = () => clock++
+  let resolvingIncoming = false
+  const unsubscribeIncoming = store.subscribeImmediate(() => {
+    if (resolvingIncoming) return
+    resolvingIncoming = true
+    try {
+      resolveRequiredSimulationConversation(live)
+    } finally {
+      resolvingIncoming = false
+    }
+  })
 
   try {
-    startSeededSeason(seeds)
+    startSeededSeason(seeds, live)
     const initialState = store.getState().game
     if (initialState.phase !== 'week_start') {
       throw new Error(`Could not start the seeded season; found ${initialState.phase}.`)
@@ -396,6 +492,11 @@ async function runOneSeason(
     let resolved = false
     for (let cycle = 0; cycle < 24; cycle += 1) {
       const before = store.getState().game
+      if (live) {
+        expect(before.liveSeason?.enabled).toBe(true)
+        expect(before.weekendsEnabledForSeason).toBe(false)
+        expect(before.weekendInterlude?.active).not.toBe(true)
+      }
       if (before.phase === 'jury') {
         resolveFinale()
         resolved = true
@@ -421,8 +522,92 @@ async function runOneSeason(
           const currentPhase = store.getState().game.phase
           if (currentPhase === 'social_1' || currentPhase === 'social_2') {
             SocialEngine.startPhase(currentPhase)
+            if (live) {
+              const game = store.getState().game
+              const target = game.players.find(
+                (player) =>
+                  !player.isUser && player.status !== 'evicted' && player.status !== 'jury'
+              )
+              const human = game.players.find((player) => player.isUser)
+              if (target && human && human.status !== 'evicted' && human.status !== 'jury') {
+                const userText = 'How are you feeling after the competition?'
+                const context = buildLiveSeasonContext(store.getState(), target.id, userText)
+                expect(context).not.toBeNull()
+                if (!context) throw new Error('An active LIVE social phase needs a context.')
+                // A finite fake response exercises real receipt coordination and
+                // relationships without a network request or provider budget.
+                const receipt = applyLiveConversationReceipt(
+                  store.dispatch,
+                  store.getState,
+                  {
+                    requestId: `headless-live:${game.week}:${game.phase}:${target.id}`,
+                    seasonId: context.seasonId,
+                    day: context.day,
+                    phase: context.phase,
+                    targetId: context.actor.id,
+                    contextKey: getLiveSeasonContextKey(context),
+                    kind: 'chat',
+                    text: 'I appreciate you checking in. Let’s keep talking.',
+                    effect: { warmth: 1, trust: 1, respect: 0, suspicion: 0 },
+                  },
+                  userText
+                )
+                expect(receipt?.status).toBe('completed')
+                const current = store.getState()
+                const guided = getLiveConversationChoices(current, target.id).find(
+                  (choice) =>
+                    !choice.disabled &&
+                    choice.intent.kind === 'social' &&
+                    choice.intent.actionId === 'compliment'
+                )
+                if (guided) {
+                  const intent = bindLiveConversationMove(
+                    { ...context, moves: getLiveConversationMoves(current, context) },
+                    guided.intent
+                  )
+                  expect(intent).toEqual(guided.intent)
+                  if (!intent)
+                    throw new Error('A valid Social action was missing from the LIVE moves.')
+                  const result = store.dispatch(
+                    executeLiveConversationCommand({
+                      requestId: `headless-guided:${current.game.week}:${current.game.phase}:${target.id}`,
+                      seasonId: current.game.gameId,
+                      day: current.game.week,
+                      phase: current.game.phase,
+                      targetId: target.id,
+                      source: 'guided',
+                      userText: guided.label,
+                      intent,
+                    })
+                  )
+                  expect(['completed', 'declined']).toContain(result.status)
+                }
+              }
+            }
           }
           aiSocialActions += socialAIDriver.runCurrentPhaseSynchronously()
+          if (live && (currentPhase === 'social_1' || currentPhase === 'social_2')) {
+            const state = store.getState()
+            for (const actor of state.game.players.filter(
+              (p) => !p.isUser && !['evicted', 'jury'].includes(p.status)
+            )) {
+              const text = 'Who are we going to eliminate today?'
+              const context = buildLiveSeasonContext(state, actor.id, text)
+              if (!context?.humanActive) continue
+              const request = JSON.parse(
+                JSON.stringify({
+                  requestId: 'headless-chat-wire',
+                  kind: 'chat',
+                  text,
+                  context: { ...context, moves: getLiveConversationMoves(state, context) },
+                })
+              )
+              expect(
+                parseLiveSeasonChatRequest(request),
+                `LIVE chat wire contract on day ${state.game.week} ${currentPhase} for ${actor.id}`
+              ).not.toBeNull()
+            }
+          }
         })
       )
       const after = store.getState().game
@@ -485,6 +670,7 @@ async function runOneSeason(
     }
     return report
   } finally {
+    unsubscribeIncoming()
     socialAIDriver.stop()
     uuid.mockRestore()
     Math.random = originalRandom
@@ -581,3 +767,41 @@ test(
   },
   60 * 60_000
 )
+
+test('completes a full LIVE Classic season with real social effects, autonomous play and a finale', async () => {
+  const muted = ['log', 'info', 'debug', 'table', 'groupCollapsed', 'groupEnd'].map((method) =>
+    vi.spyOn(console, method as 'log').mockImplementation(() => undefined)
+  )
+  try {
+    const report = await runOneSeason(
+      1,
+      'live-full-season-regression',
+      1,
+      { roster: 0x4f1bbcdc, season: 0x6d2b79f5, actor: 0x7a11ce42 },
+      'competent',
+      true
+    )
+    const game = store.getState().game
+    expect(game.liveSeason).toMatchObject({ version: 1, enabled: true, weekendsEnabled: false })
+    expect(game.liveSeason?.appliedReplyIds.length).toBeGreaterThan(0)
+    const conversations = game.liveSeason?.conversationEntries ?? []
+    expect(
+      conversations.some((entry) => entry.source === 'ai' && entry.status === 'completed')
+    ).toBe(true)
+    expect(
+      conversations.some((entry) => entry.source === 'guided' && entry.intent?.kind === 'social')
+    ).toBe(true)
+    expect(
+      conversations.some((entry) => entry.source === 'guided' && entry.intent?.kind === 'incoming')
+    ).toBe(true)
+    expect(game.week).toBeGreaterThan(1)
+    expect(report.outcome?.winnerId).toBeTruthy()
+    expect(report.outcome?.resolved).toBe(true)
+    expect(report.outcome?.aiSocialActions).toBeGreaterThan(0)
+    expect(report.outcome?.activePlayerCount).toBe(2)
+    expect(game.players.some((player) => player.status === 'jury')).toBe(true)
+    expect(game.weekendInterlude?.active).not.toBe(true)
+  } finally {
+    muted.forEach((spy) => spy.mockRestore())
+  }
+}, 120_000)

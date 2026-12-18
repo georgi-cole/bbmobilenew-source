@@ -1,16 +1,33 @@
-import type { PulseChronicle, Player } from '../types'
+import type { PulseChronicle } from './pulseChronicleTypes'
+export type { PulseChronicle } from './pulseChronicleTypes'
 import type { SocialActionLogEntry } from './types'
 import type { RealityDomainState, RealitySocialEvent } from './reality/types'
-import { canReadAllianceEvent, visibleRealityEvents } from './reality'
+import { canReadAllianceEvent } from './reality/allianceHistory'
+import { visibleRealityEvents } from './reality/events'
 import { getPulseChronicleOpening, type PulseChronicleTheme } from './pulseChronicleCopy'
+export type PulseActionRead = Pick<
+  SocialActionLogEntry,
+  | 'id'
+  | 'actionId'
+  | 'actorId'
+  | 'targetId'
+  | 'subjectId'
+  | 'outcome'
+  | 'week'
+  | 'phase'
+  | 'timestamp'
+  | 'source'
+> &
+  Partial<SocialActionLogEntry>
+
 export interface ChronicleInput {
   gameId: string
   season: number
   day: number
   humanId: string
-  players: readonly Pick<Player, 'id' | 'name'>[]
+  players: readonly { id: string; name: string }[]
   reality: RealityDomainState
-  actionHistory: readonly SocialActionLogEntry[]
+  actionHistory: readonly PulseActionRead[]
   weather?: string | null
   complete?: boolean
   episode?: PulseChronicleIdentity
@@ -211,7 +228,7 @@ const actionStoryCopy: Record<ActionStoryKind, { success: string; failure: strin
   },
 }
 function describeAction(
-  action: SocialActionLogEntry,
+  action: PulseActionRead,
   name: (id: string | undefined) => string
 ): string | null {
   const kind = actionStoryKinds[action.actionId]
@@ -678,4 +695,68 @@ export function composePulseChronicle(input: ChronicleInput): PulseChronicle {
     sourceEventIds: featured.map((beat) => beat.id),
     complete: input.complete === true,
   }
+}
+
+export function hasArchivedPulseEpisode(
+  episodes: readonly PulseChronicle[] | undefined,
+  season: number,
+  episodeKey: string
+): boolean {
+  return (episodes ?? []).some(
+    (entry) => entry.season === season && (entry.episodeKey ?? `day:${entry.day}`) === episodeKey
+  )
+}
+
+/** Finalize from canonical visible evidence before source history rolls away. */
+export function composeCompletedPulseChronicleFromRead(
+  input: Omit<
+    ChronicleInput,
+    'complete' | 'episode' | 'actionHistoryAfterTimestamp' | 'realityEventsAfterSequence'
+  > & {
+    episodes?: readonly PulseChronicle[]
+    weekend?: PulseChronicleWeekend | null
+  }
+): PulseChronicle | null {
+  const identity = getPulseChronicleIdentity(input.day, input.weekend)
+  if (hasArchivedPulseEpisode(input.episodes, input.season, identity.key)) return null
+  const priorEpisodes = (input.episodes ?? []).filter(
+    (entry) => entry.season === input.season && entry.day === input.day
+  )
+  const actionHistoryAfterTimestamp = priorEpisodes.reduce(
+    (latest, entry) => Math.max(latest, entry.capturedThroughTimestamp ?? 0),
+    0
+  )
+  const realityEventsAfterSequence = priorEpisodes.reduce(
+    (latest, entry) => Math.max(latest, entry.capturedThroughRealitySequence ?? -1),
+    -1
+  )
+  const chronicle = composePulseChronicle({
+    ...input,
+    complete: true,
+    episode: identity,
+    actionHistoryAfterTimestamp,
+    realityEventsAfterSequence,
+  })
+  const capturedThroughTimestamp = input.actionHistory
+    .filter((entry) => entry.week === input.day && entry.timestamp > actionHistoryAfterTimestamp)
+    .reduce((latest, entry) => Math.max(latest, entry.timestamp), actionHistoryAfterTimestamp)
+  return {
+    ...chronicle,
+    capturedThroughTimestamp,
+    capturedThroughRealitySequence: Math.max(-1, input.reality.nextSequence - 1),
+  }
+}
+
+/** Same append-once, season guard, stable ordering and 90-episode retention as the reducer. */
+export function archivePulseChronicleFromRead(
+  episodes: readonly PulseChronicle[] | undefined,
+  season: number,
+  chronicle: PulseChronicle
+): PulseChronicle[] | null {
+  if (!chronicle.complete || chronicle.season !== season) return null
+  const episodeKey = chronicle.episodeKey ?? `day:${chronicle.day}`
+  if (hasArchivedPulseEpisode(episodes, chronicle.season, episodeKey)) return null
+  return [...(episodes ?? []), { ...chronicle, episodeKey }]
+    .sort((a, b) => a.day - b.day || (a.episodeLabel ?? '').localeCompare(b.episodeLabel ?? ''))
+    .slice(-90)
 }

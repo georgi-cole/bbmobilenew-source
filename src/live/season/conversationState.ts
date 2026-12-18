@@ -1,0 +1,34 @@
+import { createAction } from '@reduxjs/toolkit'
+import type { LiveConversationEntry, LiveConversationTask } from './conversationTypes'
+
+export const liveIncomingEntryId = (id: string) => `live-incoming:${id}`
+
+export const markLiveConversationCommandPending = createAction<{
+  seasonId: string
+  requestId: string
+}>('game/markLiveConversationCommandPending')
+
+export const recordLiveConversationEntry = createAction<{
+  seasonId: string
+  entry: LiveConversationEntry
+}>('game/recordLiveConversationEntry')
+
+export const setLiveReplyLike = createAction<{
+  seasonId: string
+  requestId: string
+  liked: boolean
+}>('game/setLiveReplyLike')
+
+export const upsertLiveConversationTask = createAction<{
+  seasonId: string
+  task: LiveConversationTask
+}>('game/upsertLiveConversationTask')
+
+export const adoptLiveConversationNominationTarget = createAction<{
+  seasonId: string
+  day: number
+  lohId: string
+  requesterId: string
+  subjectId: string
+  expectedRevision: number
+}>('game/adoptLiveConversationNominationTarget')

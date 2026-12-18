@@ -35,6 +35,7 @@ import socialReducer, {
   applyEnergyDelta,
   pushIncomingInteraction,
   recordSocialAction,
+  markIncomingInteractionRead,
   resolveIncomingInteraction,
   closeIncomingInbox,
 } from '../../../social/socialSlice'
@@ -51,6 +52,16 @@ import { createSecretMissionState } from '../../../bb/secretMission'
 import { createInitialVoxPopuliState } from '../../../features/twists/voxPopuli'
 import { clearMissionSafety, stageMissionSafety } from '../../../store/missionPowerActions'
 import { createSurvivorRun, terminalizeSurvivorRun } from '../../../modes/survivorRun'
+
+const liveRuntime = vi.hoisted(() => ({ enabled: false }))
+vi.mock('../../../live/season/runtime', () => ({
+  get isLiveSeasonRuntime() {
+    return liveRuntime.enabled
+  },
+}))
+afterEach(() => {
+  liveRuntime.enabled = false
+})
 
 vi.mock('../../../vip/useSurvivalRuns', () => ({
   useSurvivalRuns: () => ({
@@ -1436,6 +1447,57 @@ describe('FloatingActionBar with important Incoming', () => {
     })
     expect(store.getState().social.panelOpen).toBe(true)
     expect(store.getState().game.phase).toBe('social_1')
+  })
+
+  it('clears each LIVE unread gate as its conversation opens and skips the old move tip', () => {
+    liveRuntime.enabled = true
+    const { players } = makeStore().getState().game
+    const [holder, other] = players.filter((player) => !player.isUser)
+    const human = players.find((player) => player.isUser)!
+    const store = makeStore(true, {
+      phase: 'social_1',
+      week: 4,
+      lohId: holder.id,
+      liveSeason: { enabled: true, version: 1, weekendsEnabled: false, appliedReplyIds: [] },
+    })
+    store.dispatch(setEnergyBankEntry({ playerId: human.id, value: 3 }))
+    const offers = [holder, other].map(({ id: fromId }, index) =>
+      createIncomingInteraction({
+        id: `live-offer-${index}`,
+        fromId,
+        type: 'deal_offer',
+        text: 'Can I count on you?',
+        week: 4,
+        phase: 'social_1',
+        mode: 'normal',
+      })
+    )
+    for (const offer of offers) store.dispatch(pushIncomingInteraction(offer))
+    renderFAB(store)
+    const play = screen.getByRole('button', { name: 'Advance to next phase' })
+    for (const index of offers.keys()) {
+      expect(
+        screen.getByRole('button', { name: `Incoming requests (${offers.length - index})` })
+      ).toBeVisible()
+      fireEvent.click(play)
+      expect(store.getState().game.phase).toBe('social_1')
+      expect(store.getState().social.incomingInboxOpen).toBe(true)
+      const { incomingInboxFocusId, incomingInteractions } = store.getState().social
+      expect(incomingInteractions.find(({ id }) => id === incomingInboxFocusId)?.read).toBe(false)
+      expect(
+        store.getState().social.incomingInteractions.filter((entry) => entry.read)
+      ).toHaveLength(index)
+      act(() => {
+        store.dispatch(markIncomingInteractionRead(incomingInboxFocusId!))
+        store.dispatch(closeIncomingInbox())
+      })
+    }
+    expect(screen.getByRole('button', { name: 'Incoming requests' })).toBeVisible()
+    fireEvent.click(play)
+    expect(
+      screen.queryByRole('button', { name: `Talk to ${holder.name} before nominations.` })
+    ).not.toBeInTheDocument()
+    expect(store.getState().game.phase).toBe('nominations')
   })
 
   it('shows the nomination tip once per season, including after loading the game', () => {

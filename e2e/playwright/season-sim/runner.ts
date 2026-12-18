@@ -222,7 +222,8 @@ async function waitForHome(page: Page): Promise<void> {
 async function createFreshProfile(page: Page, name: string): Promise<void> {
   await openProfileCreationForm(page)
   await page.getByLabel('Display Name').fill(name)
-  await page.getByLabel('Age').fill('28')
+  await page.getByRole('spinbutton', { name: 'Character age', exact: true }).fill('28')
+  await page.getByRole('spinbutton', { name: 'Your real age', exact: true }).fill('28')
   await page.getByLabel('Location', { exact: false }).first().fill('QA Test City')
   await page.getByLabel('Sex (Reality storylines)').selectOption('Male')
   await page.getByRole('button', { name: 'Save Profile', exact: true }).click()

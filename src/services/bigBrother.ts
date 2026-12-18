@@ -93,6 +93,8 @@ export interface BigBrotherPayload {
   world?: BigEyeWorldContext
   /** Skip the ordinary generative director when another reply path (for example VIP) owns this turn. */
   skipDirector?: boolean
+  /** Optional LIVE narration for open conversation, using the local reply on failure. */
+  liveReply?: () => Promise<string | null>
 }
 
 export interface BigBrotherResponse {
@@ -375,10 +377,13 @@ export async function generateBigBrotherReply(
     }
   }
   const analysis = analyzeBigEyeTurn(payload)
-  const directed = analysis.wouldRequestDirector
-    ? await requestDirectorReply(payload, analysis.semanticIntent, analysis.frame)
-    : null
-  const directedText = typeof directed?.text === 'string' ? directed.text.trim() : ''
+  const liveText =
+    !analysis.authoredFlow && !analysis.frame.knowledgeQuery ? await payload.liveReply?.() : null
+  const directed =
+    !liveText && analysis.wouldRequestDirector
+      ? await requestDirectorReply(payload, analysis.semanticIntent, analysis.frame)
+      : null
+  const directedText = liveText || (typeof directed?.text === 'string' ? directed.text.trim() : '')
   const spokenText = directedText || analysis.localText
   const directedMemory =
     typeof directed?.memorySummary === 'string' ? directed.memorySummary.trim().slice(0, 900) : ''

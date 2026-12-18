@@ -360,12 +360,14 @@ export function RealitySocialTutorialPrompt({
 export default function RealitySocialTutorialTour({
   variant,
   openingPact,
+  showLiveChat = false,
   onClearTarget,
   onEnsureTarget,
   onComplete,
 }: {
   variant: SocialTutorialVariant
   openingPact?: { name: string; accepted: boolean }
+  showLiveChat?: boolean
   onClearTarget: () => void
   onEnsureTarget: () => void
   onComplete: () => void
@@ -373,27 +375,33 @@ export default function RealitySocialTutorialTour({
   const { language } = useI18n()
   const openingCopy =
     seasonOpeningGuideCopy[language === 'bg-BG' ? 'bg' : language === 'fr-FR' ? 'fr' : 'en']
-  const tutorialSteps = useMemo<readonly TutorialStep[]>(
-    () =>
-      openingPact
+  const tutorialSteps = useMemo<readonly TutorialStep[]>(() => {
+    const steps = tutorialStepsFor(variant).flatMap((step): TutorialStep[] =>
+      showLiveChat && step.selector === '[data-reality-tutorial="relationship-read"]'
         ? [
-            {
-              id: 'opening-pact',
-              title: openingCopy.pactTitle.replace('{name}', openingPact.name),
-              body: (openingPact.accepted
-                ? openingCopy.pactAccepted
-                : openingCopy.pactDeclined
-              ).replace('{name}', openingPact.name),
-              selector: '[data-reality-tutorial="relationship-read"]',
-              padding: 5,
-              shape: 'panel',
-              mode: 'target',
-            },
-            ...tutorialStepsFor(variant),
+            step,
+            { ...step, id: 'live-chat', title: openingCopy.liveTitle, body: openingCopy.liveBody },
           ]
-        : tutorialStepsFor(variant),
-    [openingCopy, openingPact, variant]
-  )
+        : [step]
+    )
+    return openingPact
+      ? [
+          {
+            id: 'opening-pact',
+            title: openingCopy.pactTitle.replace('{name}', openingPact.name),
+            body: (openingPact.accepted
+              ? openingCopy.pactAccepted
+              : openingCopy.pactDeclined
+            ).replace('{name}', openingPact.name),
+            selector: '[data-reality-tutorial="relationship-read"]',
+            padding: 5,
+            shape: 'panel',
+            mode: 'target',
+          },
+          ...steps,
+        ]
+      : steps
+  }, [openingCopy, openingPact, showLiveChat, variant])
   const [stepIndex, setStepIndex] = useState(0)
   const [targetRect, setTargetRect] = useState<TargetRect | null>(null)
   const tooltipRef = useRef<HTMLElement | null>(null)

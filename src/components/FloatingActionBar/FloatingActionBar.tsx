@@ -1,7 +1,14 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { shallowEqual, useStore } from 'react-redux'
-import { selectRequiredIncomingDecision } from '../../social/incomingDecisions'
+import {
+  isCurrentIncomingConversation,
+  selectRequiredIncomingDecision,
+} from '../../social/incomingDecisions'
+import { isLiveSeasonRuntime } from '../../live/season/runtime'
+import { liveIncomingEntryId } from '../../live/season/conversationState'
+import { useLiveSeasonClient } from '../../live/season/client'
+import { selectLiveInitiative } from '../../live/season/incoming'
 import {
   getSocialTipClaim,
   selectSocialOpportunity,
@@ -198,18 +205,33 @@ export default function FloatingActionBar({
   )
   const incomingInboxOpen = useAppSelector(selectIncomingInboxOpen)
   const socialPanelOpen = useAppSelector(selectSocialPanelOpen)
-  const pendingCount = useAppSelector(selectPendingIncomingInteractionCount)
-  const unreadNoticeCount = useAppSelector(selectUnreadIncomingNoticeCount)
+  const liveClient = useLiveSeasonClient()
+  const liveInitiative = useAppSelector(({ game }) => selectLiveInitiative(game, liveClient))
+  const incomingCount = useAppSelector((state) =>
+    isLiveSeasonRuntime && state.game.liveSeason?.enabled
+      ? state.social.incomingInteractions.filter(
+          (interaction) => !interaction.read && isCurrentIncomingConversation(state, interaction)
+        ).length
+      : selectPendingIncomingInteractionCount(state) + selectUnreadIncomingNoticeCount(state)
+  )
   const pendingAllianceDecisionCount = useAppSelector((state) => {
     const humanId = state.game.players.find((player) => player.isUser)?.id
     if (!humanId) return 0
     return Object.values(state.social.reality.allianceManagement?.requests ?? {}).filter(
       (request) =>
         isPendingAllianceRequest(request) &&
-        allianceRequestDecisionActors(request).includes(humanId)
+        allianceRequestDecisionActors(request).includes(humanId) &&
+        !(
+          isLiveSeasonRuntime &&
+          state.game.liveSeason?.enabled &&
+          state.game.liveSeason.conversationEntries?.some(
+            (entry) => entry.requestId === liveIncomingEntryId(request.id)
+          )
+        )
     ).length
   })
-  const incomingBadgeCount = pendingCount + unreadNoticeCount + pendingAllianceDecisionCount
+  const incomingBadgeCount =
+    incomingCount + pendingAllianceDecisionCount + Number(Boolean(liveInitiative))
   const confessionalAlertCount = useAppSelector(selectConfessionalAlertCount)
   const canUseSocialModules = useAppSelector(selectHumanCanUseSocialModules)
   const canUseIncomingSocialModule = useAppSelector(selectHumanCanUseIncomingSocialModule)
@@ -414,13 +436,17 @@ export default function FloatingActionBar({
     const state = reduxStore.getState()
     const interaction = selectRequiredIncomingDecision(state)
     if (!interaction) return false
+    if (isLiveSeasonRuntime && state.game.liveSeason?.enabled) {
+      dispatch(openIncomingInbox(interaction.id))
+      return true
+    }
     setIncomingSpotlight((current) => ({
       interactionId: interaction.id,
       attempt: (current?.attempt ?? 0) + 1,
       flashing: true,
     }))
     return true
-  }, [reduxStore])
+  }, [dispatch, reduxStore])
   const [completedWeekendSocialSpotlightKey, setCompletedWeekendSocialSpotlightKey] = useState<
     string | null
   >(null)
@@ -1305,7 +1331,10 @@ export default function FloatingActionBar({
         }
         socialDisabled={socialModulesUnavailable}
         incomingRequestsDisabled={incomingSocialModuleUnavailable}
-        incomingDecisionRequired={requiredIncoming !== null}
+        incomingDecisionRequired={
+          requiredIncoming !== null ||
+          Boolean(isLiveSeasonRuntime && game.liveSeason?.enabled && incomingBadgeCount)
+        }
         incomingIconRef={incomingIconRef}
         socialCueHost={socialCueHost}
         socialCue={

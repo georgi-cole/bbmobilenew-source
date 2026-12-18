@@ -21,7 +21,7 @@ import { DRAMA_SOCIAL_ACTIONS } from './dramaModeConfig'
  * from the banked resources above.
  */
 
-import type { PlayerStatus } from '../types'
+import type { PlayerStatus } from '../types/playerStatus'
 import type { DramaArcStage, DramaArcType } from './types'
 
 export type ActionCategory = 'friendly' | 'strategic' | 'aggressive' | 'alliance'

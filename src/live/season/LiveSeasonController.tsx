@@ -1,0 +1,240 @@
+import { useEffect, useRef } from 'react'
+import { useStore } from 'react-redux'
+import { canUseAdultServices } from '../../safety/playerSafety'
+import { usePlayerSafety } from '../../safety/usePlayerSafety'
+import { getStatus as getSocialDriverStatus } from '../../social/socialAIDriver'
+import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
+import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntimeConfig'
+import { useAppSelector } from '../../store/hooks'
+import type { AppDispatch, RootState } from '../../store/store'
+import { configureClassicLiveChat } from '../../store/gameSlice'
+import { canEnableClassicLiveChat } from './classicHybrid'
+import { liveSeasonClient, liveSeasonFallbackReason, useLiveSeasonClient } from './client'
+import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
+import { applyLiveConversationReceipt } from './coordinator'
+import { scheduleSettledLiveInitiative } from './initiativeScheduling'
+import { selectUnreadLiveIncoming } from './incoming'
+import { isLiveSeasonRuntime } from './runtime'
+import { fetchLiveSeasonPilot, liveSeasonPilotOrigin } from './pilotTransport'
+import { liveAccessScope, retryLiveAccess, setLiveAccessStatus, useLiveAccess } from './accessState'
+import { subscribeBackendAuth } from '../../services/backend/supabaseTransport'
+import './LiveSeason.css'
+
+/** Adds dialogue to the real season; AI latency never owns the phase transition. */
+export default function LiveSeasonController({ active = true }: { active?: boolean }) {
+  const appStore = useStore<RootState>()
+  const configured = useAppSelector(
+    (state) => isLiveSeasonRuntime && state.game.liveSeason?.enabled === true
+  )
+  const seasonId = useAppSelector((state) => state.game.gameId)
+  const game = useAppSelector((state) => state.game)
+  const canEnableHybrid = isLiveSeasonRuntime && canEnableClassicLiveChat(game)
+  const adultAgeConfirmed = usePlayerSafety()?.ageBand === 'adult'
+  const profileId = useAppSelector((state) =>
+    state.profiles?.isGuest ? null : state.profiles?.activeProfileId
+  )
+  const enabled = configured && (!liveSeasonPilotOrigin || Boolean(profileId && adultAgeConfirmed))
+  const day = useAppSelector((state) => state.game.week)
+  const phase = useAppSelector((state) => state.game.phase)
+  const players = useAppSelector((state) => state.game.players)
+  const complete = useAppSelector((state) => state.finale?.isComplete === true)
+  const client = useLiveSeasonClient()
+  const { retry: accessRetry } = useLiveAccess()
+  const incoming = useAppSelector((state) => selectUnreadLiveIncoming(state, client))
+  const attemptedInitiatives = useRef(new Set<string>())
+  const human = players.find((player) => player.isUser)
+  const canParticipate = Boolean(
+    human &&
+    !['evicted', 'jury'].includes(human.status) &&
+    !complete &&
+    !players.some((player) => player.isWinner === true)
+  )
+
+  useEffect(() => {
+    if (!active || !canParticipate || !canEnableHybrid) return
+    if (!liveSeasonPilotOrigin) {
+      appStore.dispatch(configureClassicLiveChat())
+      return
+    }
+    if (!profileId || !adultAgeConfirmed) return
+
+    const request = new AbortController()
+    const scope = liveAccessScope(seasonId, profileId)
+    setLiveAccessStatus(scope, 'checking')
+    const timeout = window.setTimeout(() => {
+      setLiveAccessStatus(scope, 'unavailable')
+      request.abort()
+    }, 15_000)
+    void fetchLiveSeasonPilot('/live-season/access', { signal: request.signal, cache: 'no-store' })
+      .then(async (response) => {
+        if (request.signal.aborted) return
+        if (!response.ok) {
+          setLiveAccessStatus(scope, response.status === 401 ? 'sign-in-required' : 'unavailable')
+          return
+        }
+        if ((await response.json()).available !== true) {
+          if (!request.signal.aborted) setLiveAccessStatus(scope, 'unavailable')
+          return
+        }
+        if (request.signal.aborted) return
+        const state = appStore.getState()
+        if (
+          state.game.gameId === seasonId &&
+          !state.profiles.isGuest &&
+          state.profiles.activeProfileId === profileId &&
+          canUseAdultServices()
+        )
+          appStore.dispatch(configureClassicLiveChat())
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setLiveAccessStatus(scope, 'unavailable')
+      })
+      .finally(() => window.clearTimeout(timeout))
+    return () => {
+      window.clearTimeout(timeout)
+      request.abort()
+    }
+  }, [
+    active,
+    accessRetry,
+    adultAgeConfirmed,
+    appStore,
+    canEnableHybrid,
+    canParticipate,
+    day,
+    phase,
+    profileId,
+    seasonId,
+  ])
+
+  useEffect(() => {
+    if (!liveSeasonPilotOrigin || !canEnableHybrid) return
+    let previous: string | null | undefined
+    return subscribeBackendAuth('player_account', (id) => {
+      if (previous !== undefined && previous !== id) retryLiveAccess()
+      previous = id
+    })
+  }, [canEnableHybrid])
+
+  useEffect(() => {
+    liveSeasonClient.setScope(enabled ? seasonId : null, day)
+    if (enabled && active) void liveSeasonClient.refresh()
+  }, [enabled, active, seasonId, day, phase])
+
+  useEffect(() => {
+    if (
+      !enabled ||
+      !active ||
+      client.error !== 'server_unavailable' ||
+      client.loading ||
+      client.busy
+    )
+      return
+    const retry = window.setTimeout(() => void liveSeasonClient.refresh(), 2500)
+    return () => window.clearTimeout(retry)
+  }, [enabled, active, client.error, client.loading, client.busy])
+
+  useEffect(
+    () =>
+      liveSeasonClient.onReceipt((receipt, request) => {
+        const state = appStore.getState()
+        if (!isLiveSeasonRuntime || state.game.liveSeason?.enabled !== true) return
+        applyLiveConversationReceipt(
+          appStore.dispatch as AppDispatch,
+          () => appStore.getState(),
+          receipt,
+          request?.text
+        )
+      }),
+    [appStore]
+  )
+
+  useEffect(() => {
+    if (
+      !enabled ||
+      !active ||
+      !canParticipate ||
+      phase !== 'social_1' ||
+      client.loading ||
+      client.busy ||
+      client.pending ||
+      incoming ||
+      client.seasonId !== seasonId ||
+      client.day !== day ||
+      client.session?.seasonId !== seasonId ||
+      !client.session.configured ||
+      !client.session.available ||
+      liveSeasonFallbackReason(client, seasonId, day)
+    )
+      return
+    const requestId = `initiative:${seasonId}:${day}`
+    if (
+      attemptedInitiatives.current.has(requestId) ||
+      client.session.messages.some(
+        (message) => message.kind === 'initiative' && message.day === day
+      )
+    )
+      return
+    return scheduleSettledLiveInitiative({
+      subscribe: appStore.subscribe,
+      driverRunning: () => getSocialDriverStatus().running,
+      read: () => {
+        const state = appStore.getState()
+        const currentClient = liveSeasonClient.getSnapshot()
+        if (
+          !state.game.liveSeason?.enabled ||
+          state.game.gameId !== seasonId ||
+          state.game.week !== day ||
+          state.game.phase !== 'social_1' ||
+          currentClient.loading ||
+          currentClient.busy ||
+          currentClient.pending ||
+          currentClient.seasonId !== seasonId ||
+          currentClient.day !== day ||
+          currentClient.session?.seasonId !== seasonId ||
+          !currentClient.session.configured ||
+          !currentClient.session.available ||
+          liveSeasonFallbackReason(currentClient, seasonId, day) ||
+          attemptedInitiatives.current.has(requestId) ||
+          currentClient.session.messages.some(
+            (message) => message.kind === 'initiative' && message.day === day
+          )
+        )
+          return null
+        // Existing, still-actionable offers already invite the player into this
+        // conversation. Expired offers and legacy createdWeek fields are respected.
+        if (
+          state.social.incomingInteractions?.some(
+            (interaction) =>
+              !interaction.read &&
+              getIncomingInteractionResponsePolicy(interaction) !== 'readOnly' &&
+              isCurrentIncomingConversation(state, interaction)
+          )
+        )
+          return null
+        const available = state.game.players.filter(
+          (player) => !player.isUser && player.status !== 'evicted' && player.status !== 'jury'
+        )
+        const actor = available[(day - 1) % available.length]
+        if (!actor) return null
+        const context = buildLiveSeasonContext(state, actor.id)
+        if (
+          !context?.humanActive ||
+          context.gameOver ||
+          context.socialAvailable === false ||
+          context.phase !== 'social_1'
+        )
+          return null
+        return { key: getLiveSeasonContextKey(context), value: context }
+      },
+      start: (context) => {
+        // Both this lifetime guard and the server's persistent day key prevent
+        // repeated automatic requests on rendering, refresh or restored seasons.
+        attemptedInitiatives.current.add(requestId)
+        void liveSeasonClient.send(context, '', 'initiative', requestId).catch(() => undefined)
+      },
+    })
+  }, [enabled, active, canParticipate, seasonId, day, phase, client, appStore, incoming])
+
+  return null
+}

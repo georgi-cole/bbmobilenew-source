@@ -1,75 +1,43 @@
-import type { GameState, Player } from '../types'
+import type {
+  StrategicActorRead,
+  StrategicAuthority as Authority,
+  StrategicModeContext,
+} from './strategicTypes'
+export type { StrategicModeContext } from './strategicTypes'
+import type { GameMode, GameRunStatus } from '../modes/modeLifecycle'
+import type { Phase, CupidArrowStatus, VoxPopuliStatus } from '../types/gameLifecycle'
+import type { PlayerStatus } from '../types/playerStatus'
 
 /** Public inputs only. Never pass social graphs, ballots or audience profiles here. */
-export type StrategicGameRead = Readonly<
-  Pick<GameState, 'mode' | 'status' | 'phase' | 'week' | 'lohId' | 'posWinnerId'> & {
-    players: readonly Readonly<Pick<Player, 'id' | 'status'>>[]
-    nomineeIds: readonly string[]
-    coLohIds?: readonly string[] | null
-    publicModeEnabled?: boolean
-    voxPopuli?: Readonly<
-      Pick<NonNullable<GameState['voxPopuli']>, 'status' | 'immunityWinnerId' | 'autoNomineeId'>
-    >
-    cupidArrow?: Readonly<Pick<NonNullable<GameState['cupidArrow']>, 'status'>> & {
-      pairs?: readonly { memberIds: readonly string[] }[]
-    }
-    specialVeto?: Readonly<
-      Pick<NonNullable<GameState['specialVeto']>, 'activeType' | 'activatedWeek'>
-    >
-    doubleEviction?: Readonly<Pick<NonNullable<GameState['doubleEviction']>, 'weekActive'>>
-    povProtectedIds?: readonly string[]
-    publicSavedNomineeId?: string | null
-    nominationContext?: Readonly<{ autoNomineeId: string | null }> | null
-    weekendInterlude?: Readonly<{ active: true }> | null
-  }
->
-
-type Authority =
-  | 'loh'
-  | 'house_secret_ballots'
-  | 'house_vote'
-  | 'audience'
-  | 'safety_holder'
-  | 'final_loh'
-  | 'tribunal'
-  | 'none'
-
-/** Format capabilities, not permission to execute an action. The shared execution
- * guard still owns actor/target legality, phase gates, costs and cooldowns. */
-export interface StrategicModeContext {
-  format: 'classic' | 'vox' | 'cupid' | 'survival'
-  expansionStatus: {
-    vox: NonNullable<GameState['voxPopuli']>['status']
-    cupid: NonNullable<GameState['cupidArrow']>['status']
-  }
-  phase: GameState['phase']
+export type StrategicGameRead = Readonly<{
+  mode?: GameMode
+  status?: GameRunStatus
+  phase: Phase
   week: number
-  stage: 'weekly' | 'final_four' | 'final_three' | 'finale' | 'terminal'
-  doubleEviction: boolean
-  authority: {
-    nominations: Authority
-    replacement: Authority
-    eviction: Authority
-    winner: Authority
-  }
-  powers: {
-    lohIds: string[]
+  lohId: string | null
+  posWinnerId: string | null
+  players: readonly Readonly<{ id: string; status: PlayerStatus }>[]
+  nomineeIds: readonly string[]
+  coLohIds?: readonly string[] | null
+  publicModeEnabled?: boolean
+  voxPopuli?: Readonly<{
+    status: VoxPopuliStatus
     immunityWinnerId: string | null
-    safetyHolderId: string | null
-    safetyCoholderIds: string[]
+    autoNomineeId: string | null
+  }>
+  cupidArrow?: Readonly<{ status: CupidArrowStatus }> & {
+    pairs?: readonly { memberIds: readonly string[] }[]
   }
-  nomineeIds: string[]
-  automaticNomineeId: string | null
-  publicMeterVisible: boolean
-  capabilities: {
-    nominationLobbying: boolean
-    lohProtection: boolean
-    replacementLobbying: boolean
-    safetyRequests: boolean
-    houseVoteCoordination: boolean
-    audienceSensitiveChoices: boolean
-  }
-}
+  specialVeto?: Readonly<{
+    activeType: 'vip' | 'diamond' | 'coup' | 'spotlight' | null
+    activatedWeek: number | null
+  }>
+  doubleEviction?: Readonly<{ weekActive: boolean }>
+  povProtectedIds?: readonly string[]
+  publicSavedNomineeId?: string | null
+  nominationContext?: Readonly<{ autoNomineeId: string | null }> | null
+  weekendInterlude?: Readonly<{ active: true }> | null
+}>
 
 /** Pure diagnostic projection: no RNG, time, state writes, middleware or policy tuning. */
 export function resolveStrategicModeContext(game: StrategicGameRead): StrategicModeContext {
@@ -171,7 +139,10 @@ export function resolveStrategicModeContext(game: StrategicGameRead): StrategicM
 /** Deliberately narrow actor read. Unknown audience sentiment stays unknown even
  * with the Public Meter enabled. Later adapters must filter evidence by observer
  * before adding social facts; alliance membership never implies protection. */
-export function resolveActorStrategicRead(game: StrategicGameRead, actorId: string) {
+export function resolveActorStrategicRead(
+  game: StrategicGameRead,
+  actorId: string
+): StrategicActorRead {
   const rules = resolveStrategicModeContext(game)
   const actor = game.players.find((p) => p.id === actorId)
   const inHouse = Boolean(actor && actor.status !== 'evicted' && actor.status !== 'jury')

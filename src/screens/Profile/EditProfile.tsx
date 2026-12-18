@@ -33,6 +33,8 @@ import { coerceAppearanceSelection, type AppearanceSelection } from '../../appea
 import { hasAppearanceLookAccess } from '../../appearance/lookAccess'
 import { selectIsVipActive } from '../../store/vipSlice'
 import { warmSelectedAppearance } from '../../appearance/preloadAppearance'
+import ProfileAgeField from '../../safety/ProfileAgeField'
+import { useProfileAgeConfirmation } from '../../safety/useProfileAgeConfirmation'
 import './EditProfile.css'
 
 const SAFE_PREVIEW_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
@@ -44,6 +46,7 @@ type EditProfileRouteState = {
   appearanceSelection?: AppearanceSelection
   adoptGuestRun?: boolean
   fromPlayerAccount?: boolean
+  returnToLiveGame?: boolean
   playerAccountId?: string
 }
 
@@ -101,6 +104,7 @@ export default function EditProfile() {
   const [saving, setSaving] = useState(false)
   const [draftIdentity] = useState(createProfileDraftIdentity)
   const emailForm = useProfileEmailForm(creatingProfile ? null : (profile?.id ?? null))
+  const ageConfirmation = useProfileAgeConfirmation()
   const mounted = useRef(false)
   const currentProfileId = useRef(profile?.id ?? null)
   const currentProfileCount = useRef(profileCount)
@@ -187,16 +191,7 @@ export default function EditProfile() {
       (!creatingProfile || currentProfileCount.current < MAX_PROFILES)
 
     if (creatingProfile) {
-      if (currentProfileCount.current >= MAX_PROFILES) return
-      const parsedAge = Number(bio.age)
-      const canCreate =
-        Boolean(name.trim()) &&
-        Boolean(bio.location?.trim()) &&
-        Number.isInteger(parsedAge) &&
-        parsedAge >= 0 &&
-        parsedAge <= 120 &&
-        PROFILE_SEX_OPTIONS.includes(bio.sex as (typeof PROFILE_SEX_OPTIONS)[number])
-      if (!canCreate) return
+      if (!canCommit() || !creationFormValid || !ageConfirmation.confirm()) return
 
       setSaving(true)
       try {
@@ -248,7 +243,9 @@ export default function EditProfile() {
           })
         }
         void warmSelectedAppearance(creationSelection)
-        if (routeState?.fromPlayerAccount) navigate('/profile/account', { replace: true })
+        if (routeState?.returnToLiveGame && routeState.adoptGuestRun)
+          navigate('/game', { replace: true })
+        else if (routeState?.fromPlayerAccount) navigate('/profile/account', { replace: true })
         else
           navigate('/profile', {
             replace: true,
@@ -339,6 +336,7 @@ export default function EditProfile() {
 
   const parsedAge = Number(bio.age)
   const creationFormValid =
+    ageConfirmation.valid &&
     Boolean(name.trim()) &&
     Boolean(bio.location?.trim()) &&
     Boolean(bio.age?.trim()) &&
@@ -408,7 +406,8 @@ export default function EditProfile() {
 
       <div className="edit-profile__field">
         <label className="edit-profile__label" htmlFor="ep-age">
-          Age {creatingProfile && <span aria-hidden="true">*</span>}
+          {creatingProfile ? 'Character age' : 'Age'}{' '}
+          {creatingProfile && <span aria-hidden="true">*</span>}
         </label>
         <input
           id="ep-age"
@@ -422,6 +421,17 @@ export default function EditProfile() {
           required={creatingProfile}
         />
       </div>
+      {creatingProfile && ageConfirmation.required && (
+        <div className="edit-profile__field">
+          <ProfileAgeField
+            id="ep-real-age"
+            ageConfirmation={ageConfirmation}
+            labelClassName="edit-profile__label"
+            inputClassName="edit-profile__input"
+            disabled={saving}
+          />
+        </div>
+      )}
       {creatingProfile && (
         <div className="edit-profile__field">
           <label className="edit-profile__label" htmlFor="ep-location">
@@ -503,6 +513,7 @@ export default function EditProfile() {
                   initialLookId: creationSelection.lookId,
                   adoptGuestRun: routeState?.adoptGuestRun === true,
                   ...(routeState?.fromPlayerAccount && { fromPlayerAccount: true }),
+                  ...(routeState?.returnToLiveGame && { returnToLiveGame: true }),
                   ...(routeState?.playerAccountId && {
                     playerAccountId: routeState.playerAccountId,
                   }),

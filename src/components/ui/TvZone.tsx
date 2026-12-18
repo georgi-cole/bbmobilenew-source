@@ -66,6 +66,7 @@ const tvZoneGameEquality = createGameFieldEquality([
   'weekendInterlude',
 ])
 import GameTopChip from '../GameTopChip/GameTopChip'
+import TvZoneViewport from './TvZoneViewport'
 import TVLog from '../TVLog/TVLog'
 import TvAnnouncementOverlay, {
   type Announcement,
@@ -2179,262 +2180,244 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
       </div>
 
       {/* ── Bezel + Viewport ────────────────────────────────────────────────── */}
-      <div className="tv-zone__bezel">
-        <div className="tv-zone__bezel-frame">
-          {showOccupancyChip && (
-            <span className="tv-zone__occupancy-chip" aria-label={occupancyChip.ariaLabel}>
-              {occupancyChip.label}
-            </span>
-          )}
-
+      <TvZoneViewport
+        occupancyChip={showOccupancyChip ? occupancyChip : null}
+        className={[
+          visualDailyTransitionPhase || depressionShockRainyTv || depressionShockSunnyTv
+            ? 'tv-zone__viewport--daily-transition'
+            : '',
+          visualDailyTransitionPhase && presentedDailyAtmosphere
+            ? `tv-zone__viewport--${visualDailyTransitionPhase === 'week_start' ? 'day-start' : 'day-end'}-${presentedDailyAtmosphere}`
+            : '',
+          depressionShockRainyTv ? 'tv-zone__viewport--day-start-rainy' : '',
+          depressionShockSunnyTv ? 'tv-zone__viewport--day-start-sunny' : '',
+          voteResultsRevealActive ? 'tv-zone__viewport--vote-results' : '',
+          gameState.weekendInterlude?.active ? 'tv-zone__viewport--weekend' : '',
+          gameState.weekendInterlude?.episode === 'party' ? 'tv-zone__viewport--weekend-party' : '',
+          weekendDayTransitionActive ? 'tv-zone__viewport--weekend-day-transition' : '',
+          props.voteResultsReveal?.resultMode === 'public'
+            ? 'tv-zone__viewport--public-results'
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        {gameState.weekendInterlude?.active && <WeekendInterludeOverlay />}
+        {gameState.weekendInterlude?.active && weekendVisualTheme === 'fireside' && (
+          <WeekendArtworkCover artwork="fireside-tv" surface="tv" />
+        )}
+        {gameState.weekendInterlude?.active && weekendVisualTheme === 'reunion' && (
+          <WeekendArtworkCover artwork="reunion-tv" surface="tv" />
+        )}
+        {gameState.weekendInterlude?.active && weekendVisualTheme === 'fireside' && (
+          <div className="tv-zone__firelight" aria-hidden="true" />
+        )}
+        {((visualDailyTransitionPhase && presentedDailyAtmosphere) ||
+          depressionShockRainyTv ||
+          depressionShockSunnyTv) && (
           <div
-            className={[
-              'tv-zone__viewport',
-              visualDailyTransitionPhase || depressionShockRainyTv || depressionShockSunnyTv
-                ? 'tv-zone__viewport--daily-transition'
-                : '',
-              visualDailyTransitionPhase && presentedDailyAtmosphere
-                ? `tv-zone__viewport--${visualDailyTransitionPhase === 'week_start' ? 'day-start' : 'day-end'}-${presentedDailyAtmosphere}`
-                : '',
-              depressionShockRainyTv ? 'tv-zone__viewport--day-start-rainy' : '',
-              depressionShockSunnyTv ? 'tv-zone__viewport--day-start-sunny' : '',
-              voteResultsRevealActive ? 'tv-zone__viewport--vote-results' : '',
-              gameState.weekendInterlude?.active ? 'tv-zone__viewport--weekend' : '',
-              gameState.weekendInterlude?.episode === 'party'
-                ? 'tv-zone__viewport--weekend-party'
-                : '',
-              weekendDayTransitionActive ? 'tv-zone__viewport--weekend-day-transition' : '',
-              props.voteResultsReveal?.resultMode === 'public'
-                ? 'tv-zone__viewport--public-results'
-                : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            role="region"
-            aria-label="Live game events display"
-            aria-live="polite"
-            aria-atomic="true"
+            className={`tv-zone__daily-atmosphere tv-zone__daily-atmosphere--${depressionShockRainyTv ? 'rainy' : depressionShockSunnyTv ? 'sunny' : presentedDailyAtmosphere}`}
+            data-moon-phase={
+              !depressionShockRainyTv &&
+              !depressionShockSunnyTv &&
+              presentedDailyAtmosphere === 'starry'
+                ? dailyMoonPhase
+                : undefined
+            }
+            aria-hidden="true"
           >
-            {gameState.weekendInterlude?.active && <WeekendInterludeOverlay />}
-            {gameState.weekendInterlude?.active && weekendVisualTheme === 'fireside' && (
-              <WeekendArtworkCover artwork="fireside-tv" surface="tv" />
-            )}
-            {gameState.weekendInterlude?.active && weekendVisualTheme === 'reunion' && (
-              <WeekendArtworkCover artwork="reunion-tv" surface="tv" />
-            )}
-            {gameState.weekendInterlude?.active && weekendVisualTheme === 'fireside' && (
-              <div className="tv-zone__firelight" aria-hidden="true" />
-            )}
-            {((visualDailyTransitionPhase && presentedDailyAtmosphere) ||
-              depressionShockRainyTv ||
-              depressionShockSunnyTv) && (
-              <div
-                className={`tv-zone__daily-atmosphere tv-zone__daily-atmosphere--${depressionShockRainyTv ? 'rainy' : depressionShockSunnyTv ? 'sunny' : presentedDailyAtmosphere}`}
-                data-moon-phase={
-                  !depressionShockRainyTv &&
-                  !depressionShockSunnyTv &&
-                  presentedDailyAtmosphere === 'starry'
-                    ? dailyMoonPhase
-                    : undefined
-                }
-                aria-hidden="true"
-              >
-                <span className="tv-zone__daily-fog" />
-                <span className="tv-zone__daily-orb" />
-                <span className="tv-zone__daily-cloud tv-zone__daily-cloud--one" />
-                <span className="tv-zone__daily-cloud tv-zone__daily-cloud--two" />
-                <span className="tv-zone__daily-cloud tv-zone__daily-cloud--three" />
-                <span className="tv-zone__daily-rain" />
+            <span className="tv-zone__daily-fog" />
+            <span className="tv-zone__daily-orb" />
+            <span className="tv-zone__daily-cloud tv-zone__daily-cloud--one" />
+            <span className="tv-zone__daily-cloud tv-zone__daily-cloud--two" />
+            <span className="tv-zone__daily-cloud tv-zone__daily-cloud--three" />
+            <span className="tv-zone__daily-rain" />
+          </div>
+        )}
+        <div
+          className={[
+            'tv-zone__message-stage',
+            depressionShockRainyTv
+              ? 'tv-zone__daily-card tv-zone__daily-card--rainy'
+              : depressionShockSunnyTv
+                ? 'tv-zone__daily-card tv-zone__daily-card--sunny'
+                : visualDailyTransitionPhase && presentedDailyAtmosphere
+                  ? `tv-zone__daily-card tv-zone__daily-card--${presentedDailyAtmosphere}`
+                  : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
+          {guestSaveReminderQueued ? (
+            <section
+              key={viewportMessageKey}
+              className={`tv-zone__guest-save${hideViewportMessage ? ' tv-zone__guest-save--hidden' : ''}`}
+              aria-label="Guest mode save reminder"
+              role="status"
+            >
+              <div className="tv-zone__guest-save-kicker">
+                <span aria-hidden="true" /> THE BIG EYE <i aria-hidden="true">/</i> HUB UPDATE
               </div>
-            )}
-            <div
+              <h2 className="tv-zone__guest-save-title">Keep your season</h2>
+              <p className="tv-zone__guest-save-copy">
+                You’re playing as a guest, so your progress won’t be saved.
+              </p>
+              <p className="tv-zone__guest-save-route">
+                Create a profile from <strong>More</strong> to save your season.
+              </p>
+            </section>
+          ) : (
+            <p
+              key={viewportMessageKey}
+              aria-hidden={hideViewportMessage}
               className={[
-                'tv-zone__message-stage',
-                depressionShockRainyTv
-                  ? 'tv-zone__daily-card tv-zone__daily-card--rainy'
-                  : depressionShockSunnyTv
-                    ? 'tv-zone__daily-card tv-zone__daily-card--sunny'
-                    : visualDailyTransitionPhase && presentedDailyAtmosphere
-                      ? `tv-zone__daily-card tv-zone__daily-card--${presentedDailyAtmosphere}`
-                      : '',
+                'tv-zone__now',
+                cupidFollowUpVisible ? 'tv-zone__now--cupid-follow-up' : '',
+                depressionShockRainyTv ? 'tv-zone__now--depression-shock' : '',
+                !detoxMessageActive && displayedEvent ? 'tv-zone__now--quick-transition' : '',
+                detoxMessageActive ? 'tv-zone__now--detox-stream' : '',
+                hideViewportMessage ? 'tv-zone__now--hidden' : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
+              style={hideViewportMessage ? { opacity: 0 } : undefined}
             >
-              {guestSaveReminderQueued ? (
-                <section
-                  key={viewportMessageKey}
-                  className={`tv-zone__guest-save${hideViewportMessage ? ' tv-zone__guest-save--hidden' : ''}`}
-                  aria-label="Guest mode save reminder"
-                  role="status"
-                >
-                  <div className="tv-zone__guest-save-kicker">
-                    <span aria-hidden="true" /> THE BIG EYE <i aria-hidden="true">/</i> HUB UPDATE
-                  </div>
-                  <h2 className="tv-zone__guest-save-title">Keep your season</h2>
-                  <p className="tv-zone__guest-save-copy">
-                    You’re playing as a guest, so your progress won’t be saved.
-                  </p>
-                  <p className="tv-zone__guest-save-route">
-                    Create a profile from <strong>More</strong> to save your season.
-                  </p>
-                </section>
-              ) : (
-                <p
-                  key={viewportMessageKey}
-                  aria-hidden={hideViewportMessage}
-                  className={[
-                    'tv-zone__now',
-                    cupidFollowUpVisible ? 'tv-zone__now--cupid-follow-up' : '',
-                    depressionShockRainyTv ? 'tv-zone__now--depression-shock' : '',
-                    !detoxMessageActive && displayedEvent ? 'tv-zone__now--quick-transition' : '',
-                    detoxMessageActive ? 'tv-zone__now--detox-stream' : '',
-                    hideViewportMessage ? 'tv-zone__now--hidden' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  style={hideViewportMessage ? { opacity: 0 } : undefined}
-                >
-                  {viewportDisplayText}
-                </p>
-              )}
-              {onSocialCueHostChange &&
-                !hideViewportMessage &&
-                !viewportMessageOverride &&
-                !broadcastPresentationCovered &&
-                !guestSaveReminderQueued &&
-                !cupidFollowUpVisible &&
-                !detoxMessageActive && (
-                  <div
-                    key={`social-cue:${gameState.gameId}:${gameState.week}:${gameState.phase}:${viewportMessageKey}`}
-                    className="tv-zone__social-cue-slot"
-                    ref={onSocialCueHostChange}
-                  />
-                )}
-            </div>
-
-            {/* Twist badge — broadcast-style corner ribbon anchored to the viewport */}
-            {props.audiencePreviewReveal && (
-              <VoxAudiencePulseReveal
-                players={props.audiencePreviewReveal.players}
-                percentages={props.audiencePreviewReveal.percentages}
-                onComplete={props.audiencePreviewReveal.onComplete}
+              {viewportDisplayText}
+            </p>
+          )}
+          {onSocialCueHostChange &&
+            !hideViewportMessage &&
+            !viewportMessageOverride &&
+            !broadcastPresentationCovered &&
+            !guestSaveReminderQueued &&
+            !cupidFollowUpVisible &&
+            !detoxMessageActive && (
+              <div
+                key={`social-cue:${gameState.gameId}:${gameState.week}:${gameState.phase}:${viewportMessageKey}`}
+                className="tv-zone__social-cue-slot"
+                ref={onSocialCueHostChange}
               />
             )}
-
-            {(gameState.twistActive || depressionShockRainyTv) &&
-              !gameState.weekendInterlude?.active && (
-                <div className="tv-zone__twist-badge" aria-hidden="true">
-                  <span>🌀</span>
-                  SHOCK
-                </div>
-              )}
-
-            {winnerBroadcast && (
-              <TvAnnouncementOverlay
-                announcement={{
-                  key: 'season_winner',
-                  // i18n-ignore: Canonical in-world winner announcement title
-                  title: `${winnerBroadcast.name} Won Season ${gameState.season} of The Big Eye`,
-                  subtitle:
-                    gameState.voxPopuli?.winnerId === winnerBroadcast.id
-                      ? AUDIENCE_WINNER_SUBTITLE
-                      : TRIBUNAL_WINNER_SUBTITLE,
-                  isLive: true,
-                  autoDismissMs: null,
-                }}
-                showInfoButton={false}
-              />
-            )}
-
-            {/* Cupid hands back to the standard faux-TV message stage after OK.
-                Other announcements keep their established title-card overlay. */}
-            {showInlineAnnouncement && activeAnnouncement && !cupidFollowUpVisible && (
-              <TvAnnouncementOverlay
-                key={`${gameState.gameId}-${activeAnnouncementSequenceId || `${activeAnnouncement.key}-${activeAnnouncement.title}`}`}
-                announcement={
-                  cupidFollowUpVisible ? cupidFollowUpAnnouncement : displayedAnnouncement!
-                }
-                onInfo={handleInfo}
-                onDismiss={handleDismiss}
-                onTribunalChoice={props.onTribunalInvitationChoice}
-                paused={modalOpen}
-                infoButtonRef={announcementInfoButtonRef}
-                hideTitle={cupidFollowUpVisible}
-                showInfoButton={
-                  activeAnnouncement.key !== 'tribunal_invitation' &&
-                  (cupidFollowUpVisible || activeAnnouncement.key !== 'cupid_arrow')
-                }
-                // The pair reveal belongs to the avatar storm. Keeping the
-                // follow-up copy short prevents the TV body from colliding
-                // with the roster below it.
-                cupidPairs={cupidFollowUpVisible ? [] : (gameState.cupidArrow?.pairs ?? [])}
-                cupidPlayers={gameState.players}
-                // ShockIntroOverlay already owns the only full-screen
-                // presentation for this sequence. The inline card is the
-                // deliberate faux-TV handoff, so it must never replay the
-                // legacy full-screen prelude after OK.
-                playShockPrelude={false}
-              />
-            )}
-
-            {cupidFollowUpVisible && (
-              <button
-                type="button"
-                className="tv-zone__cupid-info-btn"
-                onClick={handleInfo}
-                aria-label="More info about Cupid's Arrow"
-                ref={announcementInfoButtonRef}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M2.75 12s3.2-5.35 9.25-5.35S21.25 12 21.25 12 18.05 17.35 12 17.35 2.75 12 2.75 12Z" />
-                  <circle cx="12" cy="12" r="2.25" />
-                  <path d="M12 3.3v1.15M12 19.55v1.15" />
-                </svg>
-              </button>
-            )}
-
-            {props.publicSaveReveal && (
-              <PublicSaveReveal
-                nominees={props.publicSaveReveal.nominees}
-                approvals={props.publicSaveReveal.approvals}
-                savedId={props.publicSaveReveal.savedId}
-                tieBreakUsed={props.publicSaveReveal.tieBreakUsed}
-                pairs={props.publicSaveReveal.pairs}
-                onDone={props.onPublicSaveDone ?? NOOP}
-              />
-            )}
-
-            {props.democraciaResultsReveal && (
-              <DemocraciaResultsReveal
-                mode={props.democraciaResultsReveal.mode}
-                title={props.democraciaResultsReveal.title}
-                subtitle={props.democraciaResultsReveal.subtitle}
-                participants={props.democraciaResultsReveal.participants}
-              />
-            )}
-            {props.voteResultsReveal && (
-              <AnimatedVoteResultsModal
-                key={props.voteResultsReveal.nominees
-                  .map(({ nominee, voteCount }) => `${nominee.id}:${voteCount}`)
-                  .join('|')}
-                nominees={props.voteResultsReveal.nominees}
-                resultMode={props.voteResultsReveal.resultMode}
-                evictee={props.voteResultsReveal.evictee}
-                evicteeIds={props.voteResultsReveal.evicteeIds}
-                onTiebreakerRequired={props.voteResultsReveal.onTiebreakerRequired}
-                publicTiebreak={props.voteResultsReveal.publicTiebreak}
-                onPublicTiebreakResolved={props.voteResultsReveal.onPublicTiebreakResolved}
-                onDone={props.voteResultsReveal.onDone}
-                revealIntervalMs={syncedVoteRevealIntervalMs}
-                postRevealDelayMs={VOTE_RESULTS_POST_REVEAL_MS}
-                countdownMs={VOTE_RESULTS_OUTCOME_MS}
-                variant="tv"
-              />
-            )}
-          </div>
         </div>
-      </div>
+
+        {/* Twist badge — broadcast-style corner ribbon anchored to the viewport */}
+        {props.audiencePreviewReveal && (
+          <VoxAudiencePulseReveal
+            players={props.audiencePreviewReveal.players}
+            percentages={props.audiencePreviewReveal.percentages}
+            onComplete={props.audiencePreviewReveal.onComplete}
+          />
+        )}
+
+        {(gameState.twistActive || depressionShockRainyTv) &&
+          !gameState.weekendInterlude?.active && (
+            <div className="tv-zone__twist-badge" aria-hidden="true">
+              <span>🌀</span>
+              SHOCK
+            </div>
+          )}
+
+        {winnerBroadcast && (
+          <TvAnnouncementOverlay
+            announcement={{
+              key: 'season_winner',
+              // i18n-ignore: Canonical in-world winner announcement title
+              title: `${winnerBroadcast.name} Won Season ${gameState.season} of The Big Eye`,
+              subtitle:
+                gameState.voxPopuli?.winnerId === winnerBroadcast.id
+                  ? AUDIENCE_WINNER_SUBTITLE
+                  : TRIBUNAL_WINNER_SUBTITLE,
+              isLive: true,
+              autoDismissMs: null,
+            }}
+            showInfoButton={false}
+          />
+        )}
+
+        {/* Cupid hands back to the standard faux-TV message stage after OK.
+                Other announcements keep their established title-card overlay. */}
+        {showInlineAnnouncement && activeAnnouncement && !cupidFollowUpVisible && (
+          <TvAnnouncementOverlay
+            key={`${gameState.gameId}-${activeAnnouncementSequenceId || `${activeAnnouncement.key}-${activeAnnouncement.title}`}`}
+            announcement={cupidFollowUpVisible ? cupidFollowUpAnnouncement : displayedAnnouncement!}
+            onInfo={handleInfo}
+            onDismiss={handleDismiss}
+            onTribunalChoice={props.onTribunalInvitationChoice}
+            paused={modalOpen}
+            infoButtonRef={announcementInfoButtonRef}
+            hideTitle={cupidFollowUpVisible}
+            showInfoButton={
+              activeAnnouncement.key !== 'tribunal_invitation' &&
+              (cupidFollowUpVisible || activeAnnouncement.key !== 'cupid_arrow')
+            }
+            // The pair reveal belongs to the avatar storm. Keeping the
+            // follow-up copy short prevents the TV body from colliding
+            // with the roster below it.
+            cupidPairs={cupidFollowUpVisible ? [] : (gameState.cupidArrow?.pairs ?? [])}
+            cupidPlayers={gameState.players}
+            // ShockIntroOverlay already owns the only full-screen
+            // presentation for this sequence. The inline card is the
+            // deliberate faux-TV handoff, so it must never replay the
+            // legacy full-screen prelude after OK.
+            playShockPrelude={false}
+          />
+        )}
+
+        {cupidFollowUpVisible && (
+          <button
+            type="button"
+            className="tv-zone__cupid-info-btn"
+            onClick={handleInfo}
+            aria-label="More info about Cupid's Arrow"
+            ref={announcementInfoButtonRef}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2.75 12s3.2-5.35 9.25-5.35S21.25 12 21.25 12 18.05 17.35 12 17.35 2.75 12 2.75 12Z" />
+              <circle cx="12" cy="12" r="2.25" />
+              <path d="M12 3.3v1.15M12 19.55v1.15" />
+            </svg>
+          </button>
+        )}
+
+        {props.publicSaveReveal && (
+          <PublicSaveReveal
+            nominees={props.publicSaveReveal.nominees}
+            approvals={props.publicSaveReveal.approvals}
+            savedId={props.publicSaveReveal.savedId}
+            tieBreakUsed={props.publicSaveReveal.tieBreakUsed}
+            pairs={props.publicSaveReveal.pairs}
+            onDone={props.onPublicSaveDone ?? NOOP}
+          />
+        )}
+
+        {props.democraciaResultsReveal && (
+          <DemocraciaResultsReveal
+            mode={props.democraciaResultsReveal.mode}
+            title={props.democraciaResultsReveal.title}
+            subtitle={props.democraciaResultsReveal.subtitle}
+            participants={props.democraciaResultsReveal.participants}
+          />
+        )}
+        {props.voteResultsReveal && (
+          <AnimatedVoteResultsModal
+            key={props.voteResultsReveal.nominees
+              .map(({ nominee, voteCount }) => `${nominee.id}:${voteCount}`)
+              .join('|')}
+            nominees={props.voteResultsReveal.nominees}
+            resultMode={props.voteResultsReveal.resultMode}
+            evictee={props.voteResultsReveal.evictee}
+            evicteeIds={props.voteResultsReveal.evicteeIds}
+            onTiebreakerRequired={props.voteResultsReveal.onTiebreakerRequired}
+            publicTiebreak={props.voteResultsReveal.publicTiebreak}
+            onPublicTiebreakResolved={props.voteResultsReveal.onPublicTiebreakResolved}
+            onDone={props.voteResultsReveal.onDone}
+            revealIntervalMs={syncedVoteRevealIntervalMs}
+            postRevealDelayMs={VOTE_RESULTS_POST_REVEAL_MS}
+            countdownMs={VOTE_RESULTS_OUTCOME_MS}
+            variant="tv"
+          />
+        )}
+      </TvZoneViewport>
 
       {/* ── Event log (TVLog with duplicate suppression, compact two-line mobile feed) ──── */}
       <TVLog

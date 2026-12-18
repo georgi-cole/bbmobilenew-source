@@ -433,7 +433,7 @@ export interface SocialPanelFocus {
 
 export interface SocialState {
   /** Bounded, reversible social-presence observations; omitted on legacy saves. */
-  participation?: import('./socialParticipation').SocialParticipationState
+  participation?: import('./socialParticipationState').SocialParticipationState
   missionResourceReceipts?: string[]
   missionResourcePayouts?: Record<string, { energy: number; influence: number; info: number }>
   energyBank: SocialEnergyBank
@@ -507,7 +507,7 @@ export interface SocialState {
 
 /** Context passed to SocialPolicy functions. */
 export interface PolicyContext {
-  strategicContext?: import('./strategicPlanningContext').StrategicPlanningRead
+  strategicContext?: import('./strategicTypes').StrategicPlanningRead
   /** Explicit opt-in; diagnostic callers and legacy contexts retain their weights. */
   strategicWeightsEnabled?: boolean
   relationships: RelationshipsMap

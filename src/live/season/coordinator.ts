@@ -1,0 +1,211 @@
+import type { AppDispatch, RootState } from '../../store/store'
+import { markLiveSeasonReplyApplied } from '../../store/gameSlice'
+import { recordSocialAction } from '../../social/socialSlice'
+import { isUnrequestedSocialIntent } from './personalDisclosure'
+import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
+import {
+  executeLiveConversationCommand,
+  readPrivateGameVotePromise,
+  voteCommitmentAvailability,
+} from './commands'
+import { recordLiveConversationEntry } from './conversationState'
+import { applyLiveSeasonReplyEffect } from './effects'
+import { canApplyLiveSeasonReply } from './receiptScope'
+import type { LiveSeasonReplyEffect, LiveSeasonReplyReceipt } from './protocol'
+import { normalizeLivePrivateIntent, type LiveConversationEntry } from './conversationTypes'
+import { conversationWithoutVotePromise, votePromiseQuestion } from './votePromiseIntent'
+
+/** Ordinary conversation cannot farm unlimited positive relationship points. */
+function boundedConversationEffect(
+  state: RootState,
+  receipt: LiveSeasonReplyReceipt
+): LiveSeasonReplyEffect {
+  const humanId = state.game.players.find(({ isUser }) => isUser)?.id
+  const exchanges = humanId
+    ? state.social.reality.events.filter((event) => {
+        if (event.type !== 'LIVE_CONVERSATION' || event.day !== receipt.day) return false
+        const change = event.relationshipDeltas?.[receipt.targetId]?.[humanId]
+        return (
+          change &&
+          (change.warmth ?? 0) +
+            (change.trust ?? 0) +
+            (change.respect ?? 0) -
+            (change.suspicion ?? 0) >
+            0
+        )
+      }).length
+    : 0
+  const positiveLimit = exchanges < 2 ? 2 : exchanges < 4 ? 1 : 0
+  const clamp = (value: number) => Math.max(-2, Math.min(2, Math.round(value)))
+  return {
+    warmth: Math.min(positiveLimit, clamp(receipt.effect.warmth)),
+    trust: Math.min(positiveLimit, clamp(receipt.effect.trust)),
+    respect: Math.min(positiveLimit, clamp(receipt.effect.respect)),
+    suspicion: Math.max(-positiveLimit, clamp(receipt.effect.suspicion)),
+  }
+}
+
+/**
+ * Receipts are proposals until applied to the same current game snapshot. Save
+ * their authoritative result before the transport publishes the provider text.
+ */
+export function applyLiveConversationReceipt(
+  dispatch: AppDispatch,
+  getState: () => RootState,
+  receipt: LiveSeasonReplyReceipt,
+  userText?: string
+): LiveConversationEntry | null {
+  const state = getState()
+  const live = state.game.liveSeason
+  if (!live?.enabled || state.game.gameId !== receipt.seasonId) return null
+  const existing = live.conversationEntries?.find((entry) => entry.requestId === receipt.requestId)
+  if (existing) return existing
+  if (live.appliedReplyIds.includes(receipt.requestId)) return null
+  const context = buildLiveSeasonContext(state, receipt.targetId, '', receipt.allianceId)
+  const entry: LiveConversationEntry = {
+    id: `live:${receipt.seasonId}:${receipt.requestId}`,
+    requestId: receipt.requestId,
+    targetId: receipt.targetId,
+    ...(receipt.allianceId
+      ? { allianceId: receipt.allianceId, audienceIds: receipt.audienceIds }
+      : {}),
+    day: receipt.day,
+    phase: receipt.phase,
+    createdAt: Date.now(),
+    source: 'ai',
+    ...(userText ? { userText } : {}),
+    reply: receipt.text,
+    status: 'completed',
+  }
+  if (
+    !context ||
+    context.gameOver ||
+    (context.alliance &&
+      JSON.stringify([...(receipt.audienceIds ?? [])].sort()) !==
+        JSON.stringify([...context.alliance.memberIds].sort())) ||
+    !canApplyLiveSeasonReply(state.game, receipt) ||
+    getLiveSeasonContextKey(context) !== receipt.contextKey
+  ) {
+    const stale: LiveConversationEntry = {
+      ...entry,
+      status: 'stale',
+      reply:
+        context?.language === 'bg'
+          ? 'Играта продължи, преди да пристигне отговорът. Можеш да попиташ отново за текущата ситуация.'
+          : 'The game moved on before the reply arrived. You can ask again about the current situation.',
+    }
+    dispatch(recordLiveConversationEntry({ seasonId: receipt.seasonId, entry: stale }))
+    return stale
+  }
+  if (context.alliance) entry.audienceIds = [...context.alliance.memberIds]
+
+  const proposedIntent = receipt.intent
+    ? normalizeLivePrivateIntent(
+        receipt.intent,
+        context.humanId,
+        context.alliance ? undefined : receipt.targetId,
+        userText ?? ''
+      )
+    : undefined
+  const vote =
+    receipt.kind === 'chat' && !context.alliance
+      ? readPrivateGameVotePromise(state.game, receipt.targetId, userText ?? '')
+      : null
+  const voteIntent = vote
+    ? { kind: 'vote_commitment' as const, subjectId: vote.subject.id }
+    : undefined
+  const clarifyingVote = vote?.kind === 'clarify'
+  const intent =
+    vote?.kind === 'commit'
+      ? voteIntent
+      : proposedIntent?.kind === 'vote_commitment' || clarifyingVote
+        ? undefined
+        : proposedIntent
+  if (
+    clarifyingVote &&
+    voteIntent &&
+    !voteCommitmentAvailability(state, receipt.targetId, voteIntent)
+  )
+    entry.reply = votePromiseQuestion(vote.subject.name, context.language)
+  else if (proposedIntent?.kind === 'vote_commitment' && !intent)
+    entry.reply = conversationWithoutVotePromise(receipt.text, context.language)
+
+  if (
+    receipt.kind === 'chat' &&
+    intent &&
+    !isUnrequestedSocialIntent(
+      intent,
+      userText ?? '',
+      context.humanId,
+      context.alliance ? undefined : receipt.targetId
+    )
+  ) {
+    dispatch(markLiveSeasonReplyApplied(receipt))
+    if (!getState().game.liveSeason?.appliedReplyIds.includes(receipt.requestId)) return null
+    return dispatch(
+      executeLiveConversationCommand({
+        requestId: receipt.requestId,
+        seasonId: receipt.seasonId,
+        targetId: receipt.targetId,
+        day: receipt.day,
+        phase: receipt.phase,
+        source: 'ai',
+        userText,
+        intent,
+        ...(context.alliance
+          ? { allianceId: context.alliance.id, audienceIds: context.alliance.memberIds }
+          : {}),
+      })
+    )
+  }
+
+  const effect =
+    receipt.kind === 'initiative' || receipt.intent || clarifyingVote
+      ? { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
+      : boundedConversationEffect(state, receipt)
+  if (!applyLiveSeasonReplyEffect(dispatch, getState, { ...receipt, effect })) return null
+  const human = state.game.players.find((player) => player.isUser)!
+  // Greetings/empty responses and unsolicited NPC openers do not replace a
+  // player's meaningful participation. Private chats never grant public credit.
+  if (receipt.kind === 'chat' && (userText?.match(/\p{L}/gu)?.length ?? 0) >= 8) {
+    dispatch(
+      recordSocialAction({
+        entry: {
+          id: `live-participation:${receipt.seasonId}:${receipt.requestId}`,
+          actionId: 'live_conversation',
+          actorId: human.id,
+          targetId: receipt.targetId,
+          week: receipt.day,
+          phase: receipt.phase,
+          cost: 0,
+          costs: { energy: 0, influence: 0, info: 0 },
+          delta: 0,
+          outcome: 'success',
+          newEnergy: state.social.energyBank[human.id] ?? 0,
+          timestamp: Date.now(),
+          source: 'manual',
+          visibility: context.alliance ? 'GROUP_VISIBLE' : 'PAIR_ONLY',
+          narrative: entry.reply,
+        },
+      })
+    )
+  }
+  // Use the acknowledged emotional response rather than asking a model again.
+  const { warmth, trust, respect, suspicion } = effect
+  if (
+    receipt.kind === 'chat' &&
+    (userText?.match(/\p{L}[\p{L}\p{M}]*/gu)?.length ?? 0) >= 4 &&
+    Math.min(warmth, trust, respect) >= 0 &&
+    warmth + trust + respect >= 2 &&
+    suspicion <= 0 &&
+    !live.conversationEntries?.some(
+      (previous) =>
+        previous.day === receipt.day &&
+        previous.targetId === receipt.targetId &&
+        previous.likedByHousemate
+    )
+  )
+    entry.likedByHousemate = true
+  dispatch(recordLiveConversationEntry({ seasonId: receipt.seasonId, entry }))
+  return entry
+}

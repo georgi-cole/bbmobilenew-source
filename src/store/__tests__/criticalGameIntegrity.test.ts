@@ -12,6 +12,7 @@ import gameReducer, {
 import { withLohNominationPlanning } from '../lohNominationPlanning'
 import { withImmediateVoxPublicMode } from '../voxPublicModeReducer'
 import { createInitialVoxPopuliState } from '../../features/twists/voxPopuli'
+import { planClassicNominationEntry } from '../classicNominationEntry'
 
 const criticalGameReducer = withImmediateVoxPublicMode(
   withLohNominationPlanning(gameReducer, getNominationTargetScore)
@@ -118,6 +119,115 @@ function assertNominationContract(state: GameState): void {
     expect(nominationEvent?.text).toContain(nominee!.name)
   }
 }
+
+function makeSharedNominationEntryState(seed: number): GameState {
+  const state = makeAiNominationState(seed, false)
+  state.week = 1
+  state.phase = 'social_1'
+  state.mode = 'classic'
+  state.expansionMode = null
+  state.weekendsEnabledForSeason = false
+  state.weekendInterlude = null
+  state.pendingMinigame = null
+  state.pendingForcedShock = null
+  state.missionPowers = {}
+  state.pregnancyStory = { attempts: [], activePregnancies: {} }
+  if (state.cupidArrow) state.cupidArrow.status = 'inactive'
+  if (state.voxPopuli) state.voxPopuli.status = 'inactive'
+  if (state.bellaWill) {
+    state.bellaWill.active = false
+    state.bellaWill.inherited = false
+  }
+  state.tvFeed = []
+  state.broadcastQueue = []
+  state.activeBroadcastEventId = null
+  state.broadcastOverrides = {}
+  state.customBroadcasts = []
+  return state
+}
+
+describe('shared ordinary nomination entry parity', () => {
+  it('matches the real Classic phase, seed, broadcast and prepared AI plan without locking nominees', () => {
+    for (const seed of [0, 17, 42, 0xffffffff]) {
+      const state = makeSharedNominationEntryState(seed)
+      const plan = planClassicNominationEntry({ ...state, pendingNarration: false })
+      expect(plan.status).toBe('ready')
+      if (plan.status !== 'ready') throw new Error('Expected supported nomination entry')
+      const advanced = criticalGameReducer(state, advance())
+      expect(advanced.phase).toBe(plan.phase)
+      expect(advanced.seed).toBe(plan.seed)
+      expect(advanced.nomineeIds).toEqual([])
+      expect(advanced.awaitingNominations).toBe(false)
+      expect(advanced.lohNominationPlan).toMatchObject({
+        week: 1,
+        lohId: state.lohId,
+        status: 'planned',
+      })
+      expect(
+        advanced.tvFeed.filter(
+          (event) => event.meta?.broadcastTemplateId === plan.broadcast.templateId
+        )
+      ).toEqual([
+        expect.objectContaining({
+          text: plan.broadcast.text,
+          type: plan.broadcast.type,
+          meta: expect.objectContaining({
+            gameId: state.gameId,
+            week: state.week,
+            phase: plan.phase,
+            broadcastManaged: true,
+          }),
+        }),
+      ])
+      expect(state.phase).toBe('social_1')
+      expect(state.seed).toBe(seed)
+    }
+  })
+
+  it('preserves required-decision and narration stops before consuming the game seed', () => {
+    const blocked = makeSharedNominationEntryState(42)
+    blocked.awaitingHumanVote = true
+    expect(gameReducer(blocked, advance())).toEqual(blocked)
+    const narration = makeSharedNominationEntryState(42)
+    narration.tvFeed.push({
+      id: 'pending-detox',
+      text: 'Complete the required narration.',
+      type: 'game',
+      timestamp: 0,
+      channels: ['tv'],
+      meta: {
+        gameId: narration.gameId,
+        week: narration.week,
+        phase: narration.phase,
+        sequence: 'detox_safety',
+      },
+    })
+    expect(gameReducer(narration, advance())).toEqual(narration)
+    expect(planClassicNominationEntry({ ...narration, pendingNarration: true })).toEqual({
+      status: 'rejected',
+      reason: 'pending_narration',
+    })
+  })
+
+  it('retains existing broadcast overrides and unsupported Public Mode progression', () => {
+    const disabled = makeSharedNominationEntryState(42)
+    disabled.broadcastOverrides = { 'nominations.preparing': { disabled: true } }
+    const suppressed = gameReducer(disabled, advance())
+    expect(suppressed.phase).toBe('nominations')
+    expect(suppressed.tvFeed).toEqual([])
+
+    const publicMode = makeSharedNominationEntryState(42)
+    publicMode.publicModeEnabled = true
+    expect(planClassicNominationEntry({ ...publicMode, pendingNarration: false })).toEqual({
+      status: 'rejected',
+      reason: 'unsupported_profile',
+    })
+    const advanced = gameReducer(publicMode, advance())
+    expect(advanced.phase).toBe('nominations')
+    expect(advanced.seed).toBe(suppressed.seed)
+    expect(advanced.tvFeed[0]?.meta?.broadcastTemplateId).toBe('nominations.preparing')
+  })
+})
 
 describe('critical nomination and eviction engine integrity', () => {
   it('keeps Classic AI nominations atomic across many seeds when Public Mode is off', () => {

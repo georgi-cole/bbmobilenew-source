@@ -2,6 +2,7 @@ import type { RootState } from '../store/store'
 import { canCastClassicEvictionVote } from '../store/criticalGameRules'
 import type { Player } from '../types'
 import { hasPresentationEventClaim } from '../broadcasting/fauxTvPresentation'
+import { isLiveSeasonRuntime } from '../live/season/runtime'
 import { isCurrentIncomingConversation } from './incomingDecisions'
 import { isIncomingIntelLead } from './incomingIntelLead'
 import { getRuntimeSocialActionById } from './socialActionManager'
@@ -122,6 +123,7 @@ export function selectSocialOpportunity(
   visibleTipKind?: SocialOpportunity['kind']
 ): SocialOpportunity | null {
   const { game, social } = state
+  if (isLiveSeasonRuntime && game.liveSeason?.enabled) return null
   if (
     game.seasonFinale ||
     (game.voteResults && !game.awaitingTieBreak) ||

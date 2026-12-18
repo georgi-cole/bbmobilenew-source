@@ -1,4 +1,4 @@
-import type { Houseguest } from '../types/houseguest'
+import type { Houseguest } from '../types/houseguestProfile'
 
 /** Static profile data for story-cast guests that are intentionally outside the default roster. */
 type CompleteBellaProfile = Houseguest &

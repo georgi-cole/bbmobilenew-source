@@ -1,0 +1,121 @@
+import {
+  isLiveConversationSystemReply,
+  liveConversationReply,
+  type LiveConversationEntry,
+} from './conversationTypes'
+import type { LiveSeasonMessage } from './protocol'
+import { wasMisreadPersonalDisclosure } from './personalDisclosure'
+
+export interface LiveConversationLine {
+  id: string
+  requestId: string
+  role: 'user' | 'assistant' | 'system'
+  text: string
+  day: number
+  source: LiveConversationEntry['source']
+  targetId: string
+  allianceId?: string
+  audienceIds?: string[]
+  initiative?: boolean
+  likedByHousemate?: true
+  status?: LiveConversationEntry['status']
+}
+
+/** Local receipts replace provider prose for the same action, never duplicate it. */
+export function conversationTimeline(
+  messages: readonly LiveSeasonMessage[],
+  entries: readonly LiveConversationEntry[],
+  targetId: string | undefined,
+  allianceId?: string,
+  viewerId?: string,
+  settledRequestIds: readonly string[] = []
+): LiveConversationLine[] {
+  const settled = new Set(settledRequestIds)
+  const inThread = (message: { targetId: string; allianceId?: string; audienceIds?: string[] }) =>
+    allianceId
+      ? message.allianceId === allianceId &&
+        Boolean(viewerId && message.audienceIds?.includes(viewerId))
+      : !message.allianceId && message.targetId === targetId
+  const turns = new Map<
+    string,
+    {
+      order: number
+      day: number
+      time: number
+      messages: LiveSeasonMessage[]
+      entry?: LiveConversationEntry
+    }
+  >()
+  for (const message of messages) {
+    if (!inThread(message)) continue
+    const turn = turns.get(message.requestId) ?? {
+      order: turns.size,
+      day: message.day,
+      time: message.createdAt ?? 0,
+      messages: [],
+    }
+    turn.messages.push(message)
+    turns.set(message.requestId, turn)
+  }
+  for (const entry of entries) {
+    if (!inThread(entry)) continue
+    const turn = turns.get(entry.requestId) ?? {
+      order: turns.size,
+      day: entry.day,
+      time: entry.createdAt,
+      messages: [],
+    }
+    turn.entry = entry
+    turn.time = entry.createdAt
+    turns.set(entry.requestId, turn)
+  }
+  return [...turns.entries()]
+    .sort(([, a], [, b]) => a.day - b.day || a.time - b.time || a.order - b.order)
+    .flatMap(([requestId, turn]) => {
+      const { entry } = turn
+      if (!entry && settled.has(requestId)) return []
+      if (!entry)
+        return turn.messages.map((message) => ({
+          ...message,
+          source: 'ai' as const,
+          initiative: message.kind === 'initiative',
+        }))
+      const user = turn.messages.find((message) => message.role === 'user')?.text ?? entry.userText
+      // Older misclassified turns still have the original housemate reply in the local gateway.
+      const recoveredReply = wasMisreadPersonalDisclosure(entry, user, viewerId)
+        ? turn.messages.find((message) => message.role === 'assistant')?.text
+        : undefined
+      const lines: LiveConversationLine[] = []
+      if (user)
+        lines.push({
+          id: `${requestId}:user`,
+          requestId,
+          role: 'user',
+          text: user,
+          day: entry.day,
+          source: entry.source,
+          targetId: entry.targetId,
+          ...(entry.likedByHousemate ? { likedByHousemate: true as const } : {}),
+          ...(entry.allianceId
+            ? { allianceId: entry.allianceId, audienceIds: entry.audienceIds }
+            : {}),
+        })
+      lines.push({
+        id: `${requestId}:assistant`,
+        requestId,
+        role: !recoveredReply && isLiveConversationSystemReply(entry) ? 'system' : 'assistant',
+        text: recoveredReply ?? liveConversationReply(entry),
+        day: entry.day,
+        source: entry.source,
+        targetId: entry.targetId,
+        ...(entry.allianceId
+          ? { allianceId: entry.allianceId, audienceIds: entry.audienceIds }
+          : {}),
+        status: recoveredReply ? 'completed' : entry.status,
+        initiative:
+          (entry.source === 'incoming' && entry.replySpeaker !== 'system') ||
+          turn.messages.some((message) => message.kind === 'initiative'),
+      })
+      return lines
+    })
+}

@@ -31,6 +31,7 @@ Own the complete premium collection in one purchase, including every permanent S
 - No automatic ads
 - Every changing-room look
 - Cinematic ceremonies
+- More Live Chat interactions each game day
 
 A permanent, non-consumable purchase. Existing eligible standalone purchases receive 75% credit toward the nearest supported VIP upgrade tier, with a minimum upgrade price.
 

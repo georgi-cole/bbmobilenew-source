@@ -1,8 +1,10 @@
-import type { GameState } from '../types'
+import type { LohNominationPlan } from '../ai/lohNominationPlan'
 
-type LohEliminationGame = Partial<
-  Pick<GameState, 'week' | 'lohId' | 'lohNominationPlan' | 'doubleEviction'>
-> & {
+type LohEliminationGame = {
+  week?: number
+  lohId?: string | null
+  lohNominationPlan?: LohNominationPlan | null
+  doubleEviction?: { weekActive?: boolean } | null
   lohSocialPlan?: {
     week?: number
     lohId?: string

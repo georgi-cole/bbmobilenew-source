@@ -1422,8 +1422,16 @@ export function respondToIncomingInteraction(submission: IncomingReplySubmission
       return
     }
 
-    const option = getSubmittedIncomingChoice(interaction, submission, state)
-    if ((choiceId !== undefined || getSafetyConsultationScenario(interaction)) && !option) return
+    const walksAway = choiceId === undefined && submission.responseType === 'ignore'
+    const option = walksAway
+      ? undefined
+      : getSubmittedIncomingChoice(interaction, submission, state)
+    if (
+      !walksAway &&
+      (choiceId !== undefined || getSafetyConsultationScenario(interaction)) &&
+      !option
+    )
+      return
     const safetyChoice = option?.safetyChoice
     if (safetyChoice?.kind === 'save' && !safetyChoice.targetId) return
 

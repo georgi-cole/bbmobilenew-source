@@ -104,6 +104,7 @@ import { gameplayAnalyticsMiddleware } from '../services/backend/gameplayAnalyti
 import { initializeCloudBackend } from '../services/backend/backendService'
 import { profileAppearanceMiddleware } from './profileAppearanceMiddleware'
 import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
+import { liveConversationMiddleware } from '../live/season/liveConversationMiddleware'
 
 const strategicGameReducer = withImmediateVoxPublicMode(
   withLohNominationPlanning(gameReducer, getNominationTargetScore)
@@ -171,6 +172,7 @@ export const store = configureStore({
     })
       .prepend(gamePerformanceMiddleware)
       .concat(
+        liveConversationMiddleware,
         replacementPresentationMiddleware,
         profileAppearanceMiddleware,
         weekendSettingsMiddleware,

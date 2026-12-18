@@ -2,7 +2,7 @@
 // Canonical houseguest dataset ported from bbmobile/js/data/houseguests.js
 // Single source of truth for static houseguest profile fields.
 
-import type { Houseguest } from '../types/houseguest'
+import type { Houseguest } from '../types/houseguestProfile'
 import type { CompetitionSkillProfile } from '../ai/competition/types'
 import { BELLA_PROFILE } from './specialHouseguestProfiles'
 import { RESERVE_HOUSEGUESTS } from './reserveHouseguests'

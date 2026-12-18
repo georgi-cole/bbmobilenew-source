@@ -1,0 +1,531 @@
+.live-season-chat,
+.live-season-settings {
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid rgba(212, 185, 140, 0.25);
+  border-radius: 1rem;
+  background: linear-gradient(145deg, rgba(42, 27, 55, 0.95), rgba(20, 13, 30, 0.98));
+  color: #f0e7f7;
+}
+
+.live-season-chat {
+  margin: 0.4rem 0;
+  padding: 0.55rem 0.65rem;
+  border-color: rgba(209, 147, 222, 0.34);
+  border-radius: 0.85rem;
+  background:
+    radial-gradient(ellipse at 86% 0%, rgba(198, 59, 140, 0.2), transparent 63%),
+    linear-gradient(140deg, #332040, #251631 56%, #1b1126);
+}
+
+.live-season-chat__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.live-season-chat button.live-season-chat__fold {
+  margin-inline-start: auto;
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  min-height: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #efdbac;
+}
+
+.live-season-chat button.live-season-chat__fold:hover {
+  background: rgba(239, 219, 172, 0.1);
+}
+
+.live-season-chat button.live-season-chat__fold:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.live-season-chat .live-season-chat__power-meters + button.live-season-chat__fold {
+  margin-inline-start: 0;
+}
+
+.live-season-chat__fold span {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  transform: translateY(0.1rem) rotate(225deg);
+}
+
+.live-season-chat__fold[aria-expanded='false'] span {
+  transform: translateY(-0.1rem) rotate(45deg);
+}
+
+.live-season-chat__heading h3,
+.live-season-settings h2 {
+  margin: 0;
+  color: #efdbac;
+  font-size: 0.95rem;
+}
+
+.live-season-chat__mode {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.12rem;
+  color: #dac695;
+  font-size: 0.65rem;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+}
+
+.live-season-chat__mode::before {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #d3b778;
+  content: '';
+}
+
+.live-season-chat__power-meters {
+  display: grid;
+  gap: 0.2rem;
+  margin-inline-start: auto;
+}
+
+.live-season-chat__power {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.26rem;
+  color: #dacbe6;
+  font-size: 0.65rem;
+  line-height: 1.2;
+  font-weight: 650;
+}
+
+.live-season-chat__power-track {
+  position: relative;
+  flex: none;
+  width: 2.85rem;
+  aspect-ratio: 52 / 16;
+  background: url('./power-battery.svg') center / contain no-repeat;
+}
+
+.live-season-chat__power-track > span {
+  position: absolute;
+  inset: 36% 17% 27% 8%;
+  border-radius: 0.12rem;
+  background: linear-gradient(90deg, #bd8cfc, #f3d9ba);
+  transform-origin: left center;
+  transition: transform 240ms ease-out;
+}
+
+.live-season-chat__power[data-low] .live-season-chat__power-track > span {
+  background: #e5a89a;
+}
+
+.live-season-chat__log {
+  max-height: min(22rem, 42dvh);
+  margin: 0 0 0.45rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #786087 transparent;
+}
+
+.live-season-chat__message {
+  width: fit-content;
+  max-width: 93%;
+  margin-bottom: 0.4rem;
+  padding: 0.42rem 0.58rem;
+  border: 1px solid rgba(208, 180, 140, 0.17);
+  border-radius: 0.8rem 0.8rem 0.8rem 0.2rem;
+  background: rgba(15, 10, 23, 0.65);
+}
+
+.live-season-chat__message--user {
+  margin-left: auto;
+  border-color: rgba(182, 146, 218, 0.26);
+  border-radius: 0.8rem 0.8rem 0.2rem 0.8rem;
+  background: rgba(91, 56, 121, 0.37);
+}
+
+.live-season-chat__message--system {
+  width: auto;
+  max-width: 100%;
+  border-color: rgba(215, 187, 131, 0.3);
+  border-radius: 0.55rem;
+  background: rgba(138, 109, 57, 0.12);
+}
+
+.live-season-chat__message header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.55rem;
+  color: #e3cda0;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.live-season-chat__message header small {
+  color: #b6a4c7;
+  font-size: 0.62rem;
+  font-weight: 400;
+}
+
+.live-season-chat__message p {
+  margin: 0.25rem 0 0;
+  color: #f0e6f7;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.live-season-chat__message .live-season-chat__audience {
+  color: #b6a4c7;
+  font-size: 0.65rem;
+}
+
+.live-season-chat__notice,
+.live-season-settings p {
+  margin: 0.5rem 0;
+  color: #c8b9d5;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.live-season-chat__fallback {
+  padding: 0.6rem 0.7rem;
+  border-left: 2px solid #d5bd85;
+  border-radius: 0.35rem;
+  background: rgba(157, 125, 64, 0.1);
+}
+
+.live-season-chat__error {
+  color: #ffb7c0;
+}
+
+.live-season-chat__form,
+.live-season-settings form {
+  display: grid;
+  min-width: 0;
+  gap: 0.45rem;
+}
+
+.live-season-settings label {
+  color: #e0d1ed;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.live-season-chat textarea,
+.live-season-chat select,
+.live-season-settings input[type='password'],
+.live-season-settings select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid rgba(193, 159, 222, 0.35);
+  border-radius: 0.65rem;
+  background: #160f21;
+  color: #f3ebfa;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.live-season-chat__form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 0.55rem;
+  padding: 0.28rem;
+  border: 1px solid rgba(193, 159, 222, 0.35);
+  border-radius: 0.64rem;
+  background: #160f21;
+}
+
+.live-season-chat__form textarea {
+  min-height: 30px;
+  max-height: 7rem;
+  padding: 0.33rem 0.43rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  field-sizing: content;
+  line-height: 1.2;
+  resize: none;
+}
+
+.live-season-chat textarea:disabled {
+  opacity: 0.6;
+}
+
+.live-season-chat__count {
+  grid-column: 1 / -1;
+  padding-inline: 0.4rem;
+  color: #c4b4d2;
+  font-size: 0.7rem;
+  text-align: end;
+}
+
+.live-season-chat button,
+.live-season-settings button {
+  min-height: 2.75rem;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid rgba(215, 187, 131, 0.4);
+  border-radius: 0.7rem;
+  background: linear-gradient(145deg, #432c59, #261832);
+  color: #f0e2f9;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.live-season-chat button:disabled,
+.live-season-settings button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.live-season-chat button.live-season-chat__check-reply {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.4rem;
+  border: 0;
+  border-radius: 0.3rem;
+  background: transparent;
+  color: #ead4a6;
+  font-size: 0.75rem;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.live-season-chat button.live-season-chat__check-reply:hover:not(:disabled) {
+  background: rgba(215, 187, 131, 0.12);
+}
+
+.live-season-chat__send:disabled {
+  border-color: rgba(202, 163, 232, 0.29);
+  background: rgba(117, 84, 150, 0.22);
+}
+
+.live-season-chat :is(button, textarea, input, select, summary):focus-visible,
+.live-season-settings :is(button, input, select):focus-visible,
+.live-season-chat__log:focus-visible {
+  outline: 2px solid #e1c98e;
+  outline-offset: 2px;
+}
+
+.live-season-chat__form textarea:focus-visible {
+  outline-offset: -2px;
+}
+
+.live-season-chat__scope,
+.live-season-chat__group-context {
+  display: grid;
+  min-width: 0;
+  gap: 0.5rem;
+}
+
+.live-season-chat__scope {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  margin-bottom: 0.45rem;
+}
+
+.live-season-chat__scope label,
+.live-season-chat__group-context label {
+  color: #dacbe6;
+  font-size: 0.76rem;
+}
+
+.live-season-chat__commitments li {
+  margin: 0.3rem 0;
+  color: #e6d9ee;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.live-season-chat__commitments summary,
+.live-season-chat__history > summary {
+  min-height: 2.75rem;
+  align-content: center;
+  color: #e2c99a;
+  font-size: 0.78rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.live-season-chat__commitments ul {
+  margin: 0 0 0.4rem;
+  padding-left: 1.2rem;
+}
+
+.live-season-settings a {
+  color: #e4c9f8;
+  text-underline-offset: 0.2rem;
+}
+
+.live-season-settings__budget {
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(218, 190, 140, 0.18);
+}
+
+.settings-content > .live-season-settings {
+  margin: 0.5rem 0;
+}
+
+.live-season-settings .live-season-settings__remember {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.live-season-chat__thinking {
+  display: flex;
+  width: fit-content;
+  gap: 0.32rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.75rem;
+  background: #261b32;
+  color: #d7bdeb;
+}
+
+.live-season-chat__thinking span {
+  width: 0.32rem;
+  height: 0.32rem;
+  border-radius: 50%;
+  background: currentColor;
+  animation: live-season-thinking 1s ease-in-out infinite alternate;
+}
+
+.live-season-chat__thinking span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.live-season-chat__thinking span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes live-season-thinking {
+  from {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-0.2rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-season-chat__power-track > span {
+    transition: none;
+  }
+
+  .live-season-chat__thinking span {
+    animation: none;
+  }
+}
+
+.live-season-settings__remember input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: #dac695;
+}
+
+.live-season-chat__message--reactable {
+  touch-action: manipulation;
+}
+
+.live-season-chat .live-season-chat__like {
+  flex: none;
+  min-height: 1.65rem;
+  min-width: 1.75rem;
+  margin-inline-start: auto;
+  padding: 0 0.18rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: #c9aed9;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.live-season-chat .live-season-chat__like:hover,
+.live-season-chat .live-season-chat__like[aria-pressed='true'] {
+  background: rgba(209, 147, 222, 0.12);
+  color: #ff9aba;
+}
+
+.live-season-chat__liked-by {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  margin-top: 0.3rem;
+  color: #ffb6cf;
+  font-size: 0.65rem;
+}
+
+.live-season-activation__gate {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.live-season-activation__action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  color: #e0d1ed;
+  font-size: 0.85rem;
+}
+
+.live-season-activation__label {
+  color: #efdbac;
+  font-size: 0.83rem;
+  font-weight: 650;
+}
+
+.live-season-activation__gate small {
+  color: #c4b4d2;
+  font-size: 0.68rem;
+}
+
+.live-season-activation__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.33rem 0.43rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.live-season-activation .live-season-activation__placeholder {
+  min-width: 0;
+  padding: 0.33rem 0.43rem;
+  border: 0;
+  background: transparent;
+  color: #b6a8c3;
+  font-size: 1rem;
+  font-weight: 400;
+  text-align: start;
+}
