@@ -262,6 +262,18 @@ const negatedReplacement =
 const briefPreferenceFollowUp =
   /^(?:who|which (?:one|of them)|what names|кого|кой|кое име)[?.!\s]*$/u
 
+function asksForEvictionOpinion(question: string): boolean {
+  if (explicitReplacement.test(question)) return false
+  if (
+    !evictionPreferenceTopic.test(question) &&
+    !/\b(?:nominat\w*|put (?:up|on the block))\b|номин/u.test(question)
+  )
+    return false
+  return /^(?:(?:who|whom|which (?:nominee|housemate|contestant|player)) (?:(?:do|would) (?:you|u) (?:want|prefer|rather|think|hope)\b|would (?:you|u) (?:vote|evict|nominate|put)\b)|(?:кого|кой|коя) (?:искаш|предпочиташ|би (?:номинирал[а]?|изгонил[а]?))(?=\s|[?.!]|$))[^?.!\n]*[?.!]*$/u.test(
+    question
+  )
+}
+
 function asksForCurrentEvictionPreference(
   context: LiveSeasonContext,
   question: string,
@@ -489,6 +501,7 @@ export function buildLiveSeasonChatInput(
         ]
       : [
           'Address the latest message in character. Check-ins, feelings, observations and opinions use null intent. Only select a move the player clearly asks for. Leave routine talk or disagreement at zero. Use magnitude 1 for a small meaningful change and 2 for a clear turning point, such as a sincere defense, repairing a rift, coercion or a personal attack. Assess warmth, trust, respect and suspicion from this contestant’s point of view. A typed move uses zero effects and is resolved by the game. Clarify unclear requests instead of guessing.',
+          'Answer direct questions first. Resolve pronouns and short follow-ups from the recent exchange, including your own last reply. If firsthand information is missing, say what you actually know or ask one specific question. Never invent a private conversation.',
           ...(c.alliance
             ? [
                 'Everyone listed can hear. Use only this group’s history and facts. Keep DMs, other alliances and private listener details out.',
@@ -496,7 +509,7 @@ export function buildLiveSeasonChatInput(
               ]
             : [
                 'Keep group transcripts separate. A clear private pact proposal or assent uses alliance/pact, other fields null. Feelings, questions about pacts and hypotheticals use null intent. Reassure means the player reassures you.',
-                'Use social ask_loh_target for your opening nomination or explicit replacement plans and ask_safety_plan for your own Safety use. Discuss voting preferences about the current nominees without an intent. Give no subject ID for plan questions. Only the holder has a Safety plan; wishes about another person’s Safety are opinions. Veto means Safety. Honor listenerDisclosure, including decoys. Invent no targets or guarantees.',
+                'Use social ask_loh_target for your opening nomination or explicit replacement plans and ask_safety_plan for your own Safety use. Questions like "Who do you want up for eviction?" or "Who would you vote out?" ask for your opinion. Answer with null intent, and if nominations have been revealed, keep voting preferences to those nominees. Give no subject ID for plan questions. Only the holder has a Safety plan; wishes about another person’s Safety are opinions. Veto means Safety. Honor listenerDisclosure, including decoys. Invent no targets or guarantees.',
                 'Use incoming with the exact interactionId and choiceId for a pending offer. Never reopen a closed offer or invent a duplicate deal.',
                 'The game reads vote promises from the player’s own words. Reply naturally and never claim one was recorded or carry a promise into a different conversation. Asking you to vote uses social rally_votes_against. Speculation has null intent. Reciprocal or conditional deals, future votes and custom pact durations need clarification. Protect means the player protects you.',
                 'Use investigate with the current leader or Safety holder as subjectId when asked to contact them; check_report is for an existing report. A scheduled report is still pending. Never promise an unrecorded task.',
@@ -878,11 +891,12 @@ function resolveLiveAllianceInvitation(
 /** Ground explicit invitations and plan questions without a second paid request. */
 function groundLiveSeasonReply(
   request: LiveSeasonChatRequest,
-  reply: NonNullable<ReturnType<typeof parseLiveSeasonReply>>,
+  modelReply: NonNullable<ReturnType<typeof parseLiveSeasonReply>>,
   messages: readonly LiveSeasonMessage[] = []
 ): NonNullable<ReturnType<typeof parseLiveSeasonReply>> {
   const c = request.context
   const question = questionWithoutGreeting(request.text)
+  const asksForOpinion = request.kind === 'chat' && !c.alliance && asksForEvictionOpinion(question)
   const directQuestion =
     /^(?:who|what|which|whom|tell me|can you tell me|could you tell me|кого|кой|кои|какъв|какви|кажи|можеш ли)(?:\s|[?:,])/u.test(
       question
@@ -901,6 +915,16 @@ function groundLiveSeasonReply(
       question
     )
   const zero = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
+  const reply =
+    modelReply.intent?.kind === 'vote_commitment'
+      ? {
+          text: asksForOpinion
+            ? modelReply.text
+            : conversationWithoutVotePromise(modelReply.text, c.language),
+          effect: zero,
+          intent: undefined,
+        }
+      : modelReply
   const planInquiry = (intent: LiveConversationIntent) => ({
     text:
       c.language === 'bg'
@@ -992,6 +1016,7 @@ function groundLiveSeasonReply(
   if (
     request.kind === 'chat' &&
     !c.alliance &&
+    !asksForOpinion &&
     c.actor.id === c.lohId &&
     ((directQuestion && !hypotheticalOrPast && nominationTopic) ||
       nominationClarification.test(question) ||
@@ -1011,6 +1036,7 @@ function groundLiveSeasonReply(
         effect: zero,
       }
     : reply
+  if (asksForOpinion) return { text: groundedReply.text, effect: zero }
   const invitation = resolveLiveAllianceInvitation(request, messages)
   if (invitation) return { ...reply, effect: zero, intent: invitation }
   if (
@@ -1147,11 +1173,7 @@ export function prepareLiveSeasonReply(
         : { text: votePromiseQuestion(vote.subject.name, c.language), effect: zero }
     }
   }
-  const safeReply =
-    reply.intent?.kind === 'vote_commitment'
-      ? { text: conversationWithoutVotePromise(reply.text, c.language), effect: zero }
-      : reply
-  const grounded = groundLiveSeasonReply(request, safeReply, messages)
+  const grounded = groundLiveSeasonReply(request, reply, messages)
   if (!grounded.intent || !request.context.moves) return grounded
   const intent = bindLiveConversationMove(request.context, grounded.intent)
   if (intent?.kind === 'alliance' && intent.actionId === 'found') {

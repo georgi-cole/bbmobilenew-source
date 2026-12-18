@@ -630,6 +630,22 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(screen.queryByText('I agree we should compare the options.')).not.toBeInTheDocument()
   })
 
+  it('keeps the last reply visible and offers one primary VIP link when free chat closes', () => {
+    mocked.language = 'en-US'
+    mocked.client.session!.available = false
+    mocked.client.session!.reason = 'vip_required'
+    render(<LiveSeasonConversation target={lia} />)
+
+    const history = screen.getByRole('log', { name: 'Conversation history' })
+    expect(within(history).getByRole('article')).toBeVisible()
+    const gate = screen.getByRole('region', { name: 'Live Chat pauses here' })
+    const offer = within(gate).getByRole('link', { name: 'Explore VIP' })
+    expect(offer).toHaveAttribute('href', '#/store?product=vip')
+    expect(history.compareDocumentPosition(gate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(gate).getByRole('button', { name: 'Already VIP?' })).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: 'Your message' })).not.toBeInTheDocument()
+  })
+
   it('offers only the exact pending request for recovery', async () => {
     mocked.client.pending = {
       requestId: 'pending-id',
@@ -640,9 +656,11 @@ describe('LIVE conversation within the normal Social panel', () => {
     render(<LiveSeasonConversation target={lia} />)
     expect(screen.queryByRole('button', { name: 'Изпрати' })).not.toBeInTheDocument()
     expect(screen.getByText('Можеш да продължиш с действията в Social.')).toBeInTheDocument()
-    await act(async () =>
-      fireEvent.click(screen.getByRole('button', { name: 'Провери за отговор' }))
+    const check = screen.getByRole('button', { name: 'Провери за отговор' })
+    expect(check.closest('.live-season-chat__fallback')).toContainElement(
+      screen.getByText('Още няма потвърден отговор.')
     )
+    await act(async () => fireEvent.click(check))
     expect(mocked.retry).toHaveBeenCalledTimes(1)
     expect(mocked.send).not.toHaveBeenCalled()
   })

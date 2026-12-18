@@ -597,6 +597,56 @@ describe('hosted Supabase LIVE pilot', () => {
     expect(fetchProvider).toHaveBeenCalledTimes(3)
   })
 
+  it('delivers private eviction opinions even when the model attaches a gameplay move', async () => {
+    const fetchProvider = vi.fn<typeof fetch>()
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const moves = {
+      social: {},
+      alliances: {},
+      pact: false,
+      found: false,
+      voteTargets: [],
+      investigationContacts: ['finn'],
+      reportContacts: [],
+    }
+    const opinions = [
+      {
+        text: 'Who do you want up for eviction',
+        reply: 'Rae worries me. She can pull votes without anyone noticing.',
+        intent: { kind: 'social', actionId: 'rally_votes_against', subjectId: 'rae' },
+        language: 'en',
+      },
+      {
+        text: 'Who would you vote out?',
+        reply: 'If Rae and Finn were up, I’d vote Rae out.',
+        intent: { kind: 'vote_commitment', subjectId: 'rae' },
+        language: 'en',
+      },
+      {
+        text: 'Кого искаш да номинираме?',
+        reply: 'Рей познава всички. Трудно ще я надгласуваме по-късно.',
+        intent: { kind: 'social', actionId: 'ask_loh_target' },
+        language: 'bg',
+      },
+    ] as const
+    for (const [index, { text, reply, intent, language }] of opinions.entries()) {
+      fetchProvider.mockResolvedValueOnce(
+        providerResponse(JSON.stringify({ reply, effect: ZERO, intent }))
+      )
+      const request = command(`opinion-${index}`, { language, moves, lohId: 'finn' }, text)
+      const result = await (await handle(post('chat', request))).json()
+      expect(result).toMatchObject({ status: 'ok', receipt: { text: reply, effect: ZERO } })
+      expect(result.receipt.intent).toBeUndefined()
+      expect(result.chat.messages.at(-1)).toMatchObject({ role: 'assistant', text: reply })
+    }
+    expect(fetchProvider).toHaveBeenCalledTimes(opinions.length)
+  })
+
   it('switches quota-limited Gemini models and settles one receipt', async () => {
     const reply = 'What did you notice before they changed the subject?'
     const fetchProvider = vi.fn<typeof fetch>(async (url, init) => {
@@ -2610,6 +2660,26 @@ describe('unified LIVE conversation contract', () => {
     expect(
       prepareLiveSeasonReply(request, { text: 'Nova is my target.', effect: ZERO }).text
     ).not.toContain('Nova')
+  })
+
+  it('gives the model the last exchange and explicit grounding for a short follow-up', () => {
+    const request = command('clarify', { language: 'en' }, 'What exactly?')
+    const history = exchange(
+      'earlier',
+      1,
+      'Did you speak to Kian?',
+      'Kian and I discussed how vulnerable we both feel.'
+    )
+    const prompt = buildLiveSeasonChatInput(request, history)
+    expect(prompt.instructions).toContain('Answer direct questions first.')
+    expect(prompt.instructions).toContain('Never invent a private conversation.')
+    expect(JSON.parse(prompt.input)).toMatchObject({
+      latestMessage: 'What exactly?',
+      recentConversation: [
+        { role: 'user', text: 'Did you speak to Kian?' },
+        { role: 'assistant', text: 'Kian and I discussed how vulnerable we both feel.' },
+      ],
+    })
   })
 
   it('uses committed canonical outcomes instead of stored prospective provider dialogue', () => {

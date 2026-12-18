@@ -118,7 +118,9 @@ export default function LiveSeasonConversation({
     : null
   const session = client.session?.seasonId === game.gameId ? client.session : null
   const fallbackReason = liveSeasonFallbackReason(client, game.gameId, game.week)
-  const Thread = fallbackReason ? 'details' : 'div'
+  const liveVipRequired = fallbackReason === 'vip_required'
+  const collapseHistory = Boolean(fallbackReason && !liveVipRequired)
+  const Thread = collapseHistory ? 'details' : 'div'
   const hostName = bg ? 'Голямото око' : 'The Big Eye'
   const settledRequestIds = [
     ...(game.liveSeason?.appliedReplyIds ?? []),
@@ -189,6 +191,7 @@ export default function LiveSeasonConversation({
     ? messages.filter((message) => message.requestId !== thinking.requestId)
     : messages
   const draft = drafts[key] ?? ''
+  const showReplyCheck = Boolean((pending && !client.busy) || checkingReply)
   const charactersLeft = LIVE_SEASON_TEST_POLICY.maxTextCharacters - draft.length
   const showCharacterLimit = charactersLeft <= LIVE_SEASON_TEST_POLICY.maxTextCharacters / 10
   const waiting = Boolean(presentingTurn) || client.busy || client.loading
@@ -446,39 +449,51 @@ export default function LiveSeasonConversation({
         </button>
       </header>
       <div id={id + '-body'} hidden={folded}>
-        {fallbackReason && (
-          <div className="live-season-chat__fallback" role="status">
-            <strong>{hostName}</strong>
-            <p className="live-season-chat__notice">{liveSeasonPlayerNotice(fallbackReason, bg)}</p>
-            <p className="live-season-chat__notice">
-              {bg
-                ? 'Можеш да продължиш с действията в Social.'
-                : 'You can keep playing with the Social actions below.'}
-            </p>
+        {((fallbackReason && !liveVipRequired) || showReplyCheck) && (
+          <div className="live-season-chat__fallback">
+            <div role="status">
+              <strong>{hostName}</strong>
+              <p className="live-season-chat__notice">
+                {showReplyCheck
+                  ? bg
+                    ? 'Още няма потвърден отговор.'
+                    : 'Reply not confirmed yet.'
+                  : fallbackReason && liveSeasonPlayerNotice(fallbackReason, bg)}
+              </p>
+              <p className="live-season-chat__notice">
+                {bg
+                  ? 'Можеш да продължиш с действията в Social.'
+                  : 'You can keep playing with the Social actions below.'}
+              </p>
+            </div>
+            {showReplyCheck && (
+              <button
+                type="button"
+                className="live-season-chat__check-reply"
+                disabled={checkingReply || client.loading}
+                onClick={() => void retryPending()}
+              >
+                {checkingReply
+                  ? bg
+                    ? 'Проверявам за отговор…'
+                    : 'Checking for a reply…'
+                  : bg
+                    ? 'Провери за отговор'
+                    : 'Check for a reply'}
+              </button>
+            )}
           </div>
-        )}
-        {fallbackReason === 'vip_required' && (
-          <LiveVipGate
-            locale={bg ? 'bg' : 'en'}
-            href="#/store"
-            sync={(proof, signal) =>
-              fetchLiveSeasonPilot('/live-season/vip', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(proof),
-                signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-              })
-            }
-            onVerified={() => void liveSeasonClient.refresh()}
-          />
         )}
         <Thread
           className="live-season-chat__history"
           hidden={Boolean(
-            fallbackReason && !visibleMessages.length && !activeGroups.length && !commitments.length
+            collapseHistory &&
+            !visibleMessages.length &&
+            !activeGroups.length &&
+            !commitments.length
           )}
         >
-          {fallbackReason && (
+          {collapseHistory && (
             <summary>{bg ? 'История на разговорите' : 'Conversation history'}</summary>
           )}
           {activeGroups.length > 0 && (
@@ -744,6 +759,21 @@ export default function LiveSeasonConversation({
             </details>
           )}
         </Thread>
+        {liveVipRequired && (
+          <LiveVipGate
+            locale={bg ? 'bg' : 'en'}
+            href="#/store?product=vip"
+            sync={(proof, signal) =>
+              fetchLiveSeasonPilot('/live-season/vip', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(proof),
+                signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+              })
+            }
+            onVerified={() => void liveSeasonClient.refresh()}
+          />
+        )}
         {!fallbackReason && !phaseOpen && (
           <p className="live-season-chat__notice" role="status">
             <strong>{hostName}</strong> {liveSeasonReason('closed_window', bg)}
@@ -758,21 +788,6 @@ export default function LiveSeasonConversation({
           <p className="live-season-chat__notice" role="status">
             {liveSeasonReason(client.notice, bg)}
           </p>
-        )}
-        {((client.pending && !client.busy) || checkingReply) && (
-          <button
-            type="button"
-            disabled={checkingReply || client.loading}
-            onClick={() => void retryPending()}
-          >
-            {checkingReply
-              ? bg
-                ? 'Проверявам за отговор…'
-                : 'Checking for a reply…'
-              : bg
-                ? 'Провери за отговор'
-                : 'Check for a reply'}
-          </button>
         )}
         {!fallbackReason && (
           <form

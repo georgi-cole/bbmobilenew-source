@@ -112,7 +112,7 @@ function snapshotFrom(state: VipState) {
   }
 }
 
-function renderStore(initialVip = makeVipState()) {
+function renderStore(initialVip = makeVipState(), initialPath = '/store') {
   const store = configureStore({
     reducer: { vip: vipReducer, profiles: profilesReducer, game: gameReducer },
     preloadedState: { vip: initialVip, game: createInitialGameState({ seed: 1905 }) },
@@ -120,7 +120,7 @@ function renderStore(initialVip = makeVipState()) {
 
   render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={['/store']}>
+      <MemoryRouter initialEntries={[initialPath]}>
         <Routes>
           <Route path="/store" element={<Store />} />
           <Route path="/settings" element={<h1>Settings destination</h1>} />
@@ -150,6 +150,13 @@ describe('Store product presentation', () => {
     for (const product of STORE_PRODUCT_CATALOG) {
       expect(hasStoreProductIcon(product.icon)).toBe(true)
     }
+  })
+
+  it('opens the VIP details directly from Live Chat without starting a purchase', () => {
+    renderStore(makeVipState(), '/store?product=vip')
+    const dialog = screen.getByRole('dialog', { name: 'The Big Eye VIP' })
+    expect(within(dialog).getByRole('button', { name: 'Unlock for $19.99' })).toBeVisible()
+    expect(purchaseStoreProductMock).not.toHaveBeenCalled()
   })
 
   it('presents Cupid and Vox as dedicated season expansions', () => {

@@ -27,28 +27,38 @@
   margin-bottom: 0.4rem;
 }
 
-.live-season-chat__fold {
+.live-season-chat button.live-season-chat__fold {
   margin-inline-start: auto;
   display: grid;
   place-items: center;
-  flex: 0 0 2.75rem;
-  min-height: 2.75rem;
+  flex: 0 0 30px;
+  min-height: 30px;
+  height: 30px;
   padding: 0;
-  border: 1px solid rgba(212, 185, 140, 0.3);
-  border-radius: 0.65rem;
-  background: rgba(25, 16, 36, 0.65);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
   color: #efdbac;
 }
 
-.live-season-chat__power-meters + .live-season-chat__fold {
+.live-season-chat button.live-season-chat__fold:hover {
+  background: rgba(239, 219, 172, 0.1);
+}
+
+.live-season-chat button.live-season-chat__fold:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.live-season-chat .live-season-chat__power-meters + button.live-season-chat__fold {
   margin-inline-start: 0;
 }
 
 .live-season-chat__fold span {
   width: 0.55rem;
   height: 0.55rem;
-  border-inline-end: 2px solid currentColor;
-  border-block-end: 2px solid currentColor;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
   transform: translateY(0.1rem) rotate(225deg);
 }
 
@@ -286,6 +296,22 @@
 .live-season-settings button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.live-season-chat button.live-season-chat__check-reply {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.4rem;
+  border: 0;
+  border-radius: 0.3rem;
+  background: transparent;
+  color: #ead4a6;
+  font-size: 0.75rem;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.live-season-chat button.live-season-chat__check-reply:hover:not(:disabled) {
+  background: rgba(215, 187, 131, 0.12);
 }
 
 .live-season-chat__send:disabled {
