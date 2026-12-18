@@ -224,10 +224,10 @@ describe('full-season LIVE launch and reply effects', () => {
     }
     expect(applyLiveSeasonReplyEffect(store.dispatch, store.getState, accepted)).toBe(true)
     const after = store.getState().social.reality.relationships[targetId]![humanId]!
-    expect(after.warmth - before.warmth).toBe(2)
-    expect(after.trust - before.trust).toBe(-2)
-    expect(after.respect - before.respect).toBe(-2)
-    expect(after.suspicion - before.suspicion).toBe(2)
+    expect(after.warmth - before.warmth).toBe(5)
+    expect(after.trust - before.trust).toBe(-4)
+    expect(after.respect - before.respect).toBe(-4)
+    expect(after.suspicion - before.suspicion).toBe(7)
     expect(store.getState().game.nomineeIds).toEqual(nominees)
     expect(store.getState().game.votes).toEqual(votes)
     const domain = store.getState().social.reality

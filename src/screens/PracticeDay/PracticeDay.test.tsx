@@ -14,6 +14,11 @@ describe('Day 1 tutorial', () => {
     expect(conversation.getByText('How are you feeling about the first day?')).toBeVisible()
     expect(conversation.getByText('Nova')).toBeVisible()
     expect(conversation.getByText(/good to have someone check in/)).toBeVisible()
+    const chat = screen.getByRole('region', { name: 'Practice Live Chat' })
+    expect(chat).toHaveAttribute('data-practice-live-reading')
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Social moves' }))
+    expect(chat).not.toHaveAttribute('data-practice-live-reading')
+    expect(conversation.getByText('Nova')).toBeVisible()
   })
 
   it('uses a separate game document and accepts exit only from that game', () => {

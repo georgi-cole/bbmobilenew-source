@@ -4,17 +4,21 @@ import '../../live/season/LiveSeason.css'
 const sampleMessage = 'How are you feeling about the first day?'
 
 export default function PracticeLiveChat({ name }: { name: string }) {
-  const [sent, setSent] = useState(false)
+  const [stage, setStage] = useState<'compose' | 'reading' | 'complete'>('compose')
 
   return (
-    <section className="live-season-chat" aria-label="Practice Live Chat">
+    <section
+      className="live-season-chat"
+      aria-label="Practice Live Chat"
+      data-practice-live-reading={stage === 'reading' ? '' : undefined}
+    >
       <header className="live-season-chat__heading">
         <div>
           <span className="live-season-chat__mode">Live · Practice</span>
           <h3>Talk to {name}</h3>
         </div>
       </header>
-      {sent ? (
+      {stage !== 'compose' ? (
         <div className="live-season-chat__log" role="log" aria-label="Practice conversation">
           <article className="live-season-chat__message live-season-chat__message--user">
             <header>You</header>
@@ -34,12 +38,21 @@ export default function PracticeLiveChat({ name }: { name: string }) {
               type="button"
               className="live-season-chat__send"
               data-practice-live-send
-              onClick={() => setSent(true)}
+              onClick={() => setStage('reading')}
             >
               Send
             </button>
           </div>
         </>
+      )}
+      {stage === 'reading' && (
+        <button
+          type="button"
+          className="season-tutorial__secondary"
+          onClick={() => setStage('complete')}
+        >
+          Continue to Social moves
+        </button>
       )}
     </section>
   )

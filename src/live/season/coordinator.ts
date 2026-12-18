@@ -20,15 +20,21 @@ function boundedConversationEffect(
   state: RootState,
   receipt: LiveSeasonReplyReceipt
 ): LiveSeasonReplyEffect {
-  const exchanges = (state.game.liveSeason?.conversationEntries ?? []).filter(
-    (entry) =>
-      entry.day === receipt.day &&
-      entry.targetId === receipt.targetId &&
-      entry.source === 'ai' &&
-      entry.userText &&
-      !entry.intent &&
-      entry.status === 'completed'
-  ).length
+  const humanId = state.game.players.find(({ isUser }) => isUser)?.id
+  const exchanges = humanId
+    ? state.social.reality.events.filter((event) => {
+        if (event.type !== 'LIVE_CONVERSATION' || event.day !== receipt.day) return false
+        const change = event.relationshipDeltas?.[receipt.targetId]?.[humanId]
+        return (
+          change &&
+          (change.warmth ?? 0) +
+            (change.trust ?? 0) +
+            (change.respect ?? 0) -
+            (change.suspicion ?? 0) >
+            0
+        )
+      }).length
+    : 0
   const positiveLimit = exchanges < 2 ? 2 : exchanges < 4 ? 1 : 0
   const clamp = (value: number) => Math.max(-2, Math.min(2, Math.round(value)))
   return {

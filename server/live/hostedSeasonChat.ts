@@ -83,6 +83,10 @@ export interface HostedLiveState {
 }
 
 export interface HostedLiveStore {
+  moderate?(
+    owner: string,
+    turn?: { seasonId: string; requestId: string; text: string; conversation?: string }
+  ): Promise<number>
   read(owner: string, seasonId: string): Promise<HostedLiveState | null>
   commit(
     owner: string,
@@ -475,14 +479,22 @@ export function createHostedSeasonChat({
   async function send(owner: string, turn: Turn, checkOnly: boolean) {
     const { seasonId, day } = turn.context
     const digest = fingerprint(turn)
+    const chatStatus = (state: HostedLiveState, revoked = false): LiveSeasonStatus => ({
+      ...currentStatus(state, seasonId, day),
+      ...(revoked ? { available: false, reason: 'live_chat_revoked' } : {}),
+    })
     const render = (state: HostedLiveState, outcome: Outcome) =>
-      json({ ...outcome, chat: currentStatus(state, seasonId, day) })
+      json({ ...outcome, chat: chatStatus(state) })
     const reject = (state: HostedLiveState, reason: string, code = 409) =>
-      json({ status: 'rejected', reason, chat: currentStatus(state, seasonId, day) }, code)
+      json(
+        { status: 'rejected', reason, chat: chatStatus(state, reason === 'live_chat_revoked') },
+        code
+      )
 
     for (let attempt = 0; attempt < 8; attempt++) {
       const state = await snapshot(owner, seasonId)
       const { season, global } = state
+      if ((await store.moderate?.(owner)) === 3) return reject(state, 'live_chat_revoked', 403)
       const previous = season?.requests.find(({ id }) => id === turn.requestId)
       if (previous) {
         if (previous.fingerprint !== digest) return reject(state, 'idempotency_conflict')
@@ -508,6 +520,18 @@ export function createHostedSeasonChat({
         history = context.alliance
           ? season.messages
           : season.messages.filter(({ targetId }) => targetId === context.actor.id)
+      }
+      if (turn.kind === 'chat') {
+        const safety = await store.moderate?.(owner, {
+          seasonId,
+          requestId: turn.requestId,
+          text: turn.text,
+          conversation: turn.context.alliance?.id ?? turn.context.actor.id,
+        })
+        if (safety === 1) return reject(state, 'live_chat_warning', 422)
+        if (safety === 2) return reject(state, 'live_chat_final_warning', 422)
+        if (safety === 3) return reject(state, 'live_chat_revoked', 403)
+        if (safety === 4) return reject(state, 'idempotency_conflict')
       }
       const schema =
         turn.kind === 'confessional' ? LIVE_CONFESSIONAL_REPLY_SCHEMA : LIVE_SEASON_REPLY_SCHEMA
@@ -660,7 +684,12 @@ export function createHostedSeasonChat({
           !isLiveSeasonDay(day)
         )
           return json({ status: 'rejected', reason: 'invalid_command' }, 422)
-        return json(currentStatus(await snapshot(tester, seasonId), seasonId, day))
+        const state = currentStatus(await snapshot(tester, seasonId), seasonId, day)
+        return json(
+          (await store.moderate?.(tester)) === 3
+            ? { ...state, available: false, reason: 'live_chat_revoked' }
+            : state
+        )
       }
       if (url.search) return json({ status: 'rejected', reason: 'not_found' }, 404)
       if (

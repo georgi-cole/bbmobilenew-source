@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLiveSeasonChat, createLiveTesterAuth } from '../../server/live/seasonChat'
 import { createLivePlayerAuth } from '../../server/live/testerAuth'
+import { liveChatSafetyParams } from '../../server/live/liveChatSafety'
 import {
   createHostedSeasonChat,
   type HostedLiveState,
@@ -242,6 +243,57 @@ describe('hosted Supabase LIVE pilot', () => {
       headers: { ...headers, origin: 'capacitor://localhost', 'content-type': 'application/json' },
       body: JSON.stringify(body),
     })
+
+  it('blocks moderated messages and suspends the account across seasons before provider calls', async () => {
+    let decision = 0
+    let strikes = 0
+    const fetchProvider = vi.fn<typeof fetch>(async () =>
+      providerResponse(JSON.stringify({ reply: 'I heard you.', effect: ZERO, intent: null }))
+    )
+    const handle = createHostedSeasonChat({
+      store: {
+        ...hostedStore(),
+        async moderate(_owner, turn) {
+          if (!turn) return strikes === 3 ? 3 : 0
+          const params = await liveChatSafetyParams(_owner, turn)
+          if (!params.p_violation) return 0
+          strikes = decision
+          return strikes
+        },
+      },
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    for (const [index, reason] of [
+      'live_chat_warning',
+      'live_chat_final_warning',
+      'live_chat_revoked',
+    ].entries()) {
+      decision = index + 1
+      const request = command(`strike-${decision}`, context(), 'Send me nudes.')
+      const reply = (await (await handle(post('chat', request))).json()) as LiveSeasonChatResponse
+      expect(reply).toMatchObject({
+        status: 'rejected',
+        reason,
+        chat: { available: decision < 3, messages: [] },
+      })
+    }
+
+    const other = context({ seasonId: 'separate-live-season' })
+    const status = await handle(
+      new Request(`${hostedOrigin}session?seasonId=${other.seasonId}&day=${other.day}`, {
+        headers: auth,
+      })
+    )
+    expect(await status.json()).toMatchObject({ available: false, reason: 'live_chat_revoked' })
+    expect(fetchProvider).not.toHaveBeenCalled()
+
+    strikes = 0
+    const restored = await handle(post('chat', command('back', other, 'I support your vote.')))
+    expect(await restored.json()).toMatchObject({ status: 'ok' })
+    expect(fetchProvider).toHaveBeenCalledOnce()
+  })
 
   it('only accepts yes in the private chat that asked for a vote promise', async () => {
     const fetchProvider = vi.fn<typeof fetch>(async () =>

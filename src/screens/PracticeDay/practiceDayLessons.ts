@@ -183,14 +183,14 @@ export const socialPanelLessons: PracticeLesson[] = [
   },
   {
     title: 'Try a social move',
-    copy: 'Compliment is a simple way to build goodwill. Check the cost on a move, select it, then use Execute.',
+    copy: 'Use a Social move when you want to take a specific action. Compliment builds goodwill. Check its cost, select it, then tap Execute.',
     tip: 'Some advanced moves require a Marketplace unlock. Look for the lock or VIP Eye next to the move.',
     target:
       '.sp2-backdrop:has(.pc[aria-pressed="true"]) [data-action-id="compliment"][aria-disabled="false"]',
   },
   {
     title: 'Choose a Hubmate',
-    copy: 'Tap a portrait to see your relationship and the moves available with that person.',
+    copy: 'Tap a portrait to see your relationship. Live Chat lets you talk in your own words. Social moves let you act with a clear goal, such as giving a compliment or sharing a lead.',
     target: '.sp2-hubmates:has(.pc[aria-disabled="false"])',
     choices: true,
   },

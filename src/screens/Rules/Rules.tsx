@@ -122,11 +122,15 @@ const CHAPTERS = {
       },
       {
         title: 'Talk strategy',
-        copy: 'Ask a question, build rapport or discuss the upcoming vote. If your voting intent is unclear, the chat can ask you to confirm a promise. You cast your ballot yourself when voting opens.',
+        copy: 'Ask a question, build rapport or discuss the upcoming vote. Live Chat and Social moves can both change how a hubmate feels about you. If your voting intent is unclear, the chat can ask you to confirm a promise. You cast your ballot yourself when voting opens.',
       },
       {
         title: 'Check your Power',
         copy: 'The Power meter shows how much Live Chat you have left for the day. Your regular Social moves and Incoming choices are available as you play.',
+      },
+      {
+        title: 'House rules',
+        copy: 'Keep Live Chat respectful. The Big Eye gives a warning, then a final warning. A third breach suspends Live Chat. You can continue playing with Social moves.',
       },
     ],
   },

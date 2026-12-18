@@ -1,4 +1,5 @@
 import type { HostedLiveState, HostedLiveStore } from './hostedSeasonChat'
+import { liveChatSafetyParams } from './liveChatSafety'
 
 /** Use service-only RPCs so a client token has no access to the chat ledger. */
 export function createHostedSeasonStore(projectUrl: string, key: string): HostedLiveStore {
@@ -28,6 +29,15 @@ export function createHostedSeasonStore(projectUrl: string, key: string): Hosted
   }
 
   return {
+    async moderate(owner, turn) {
+      const result = await rpc<number>(
+        'live_chat_moderate',
+        await liveChatSafetyParams(owner, turn)
+      )
+      if (!Number.isInteger(result) || result < 0 || result > 4)
+        throw new Error('Invalid Live moderation decision')
+      return result
+    },
     read: (owner, seasonId) =>
       rpc<HostedLiveState | null>('live_chat_read', { p_owner: owner, p_season: seasonId }),
     commit: (owner, seasonId, revision, global, season) =>

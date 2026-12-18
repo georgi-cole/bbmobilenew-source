@@ -374,7 +374,7 @@ describe('canonical LIVE reply coordination', () => {
       'How are you feeling after the competition?'
     )
     expect(entry?.status).toBe('completed')
-    expect(state().social.reality.relationships.finn.human.trust).toBe(prior + 1)
+    expect(state().social.reality.relationships.finn.human.trust).toBe(prior + 2)
     expect(participationForDay(state(), 'human', 2)).toMatchObject({
       credits: 2,
       visible: false,
@@ -672,7 +672,7 @@ describe('canonical LIVE reply coordination', () => {
         'I really appreciate your support today.'
       )
     }
-    expect(fixture.state().social.reality.relationships.finn.human.trust).toBe(initial + 6)
+    expect(fixture.state().social.reality.relationships.finn.human.trust).toBe(initial + 12)
     applyLiveConversationReceipt(
       fixture.dispatch,
       fixture.state,
@@ -682,7 +682,7 @@ describe('canonical LIVE reply coordination', () => {
       }),
       'I will break the promise I gave you.'
     )
-    expect(fixture.state().social.reality.relationships.finn.human.trust).toBe(initial + 4)
+    expect(fixture.state().social.reality.relationships.finn.human.trust).toBe(initial + 8)
   })
 
   it('allows dialogue during results and voting where ordinary Social remains open', () => {

@@ -24,10 +24,12 @@ export function applyLiveSeasonReplyEffect(
   const dimensions = ['warmth', 'trust', 'respect', 'suspicion'] as const
   if (dimensions.some((dimension) => !Number.isFinite(receipt.effect[dimension]))) return false
   const deltas = Object.fromEntries(
-    dimensions.map((dimension) => [
-      dimension,
-      Math.max(-2, Math.min(2, Math.round(receipt.effect[dimension]))),
-    ])
+    dimensions.map((dimension) => {
+      const intensity = Math.max(-2, Math.min(2, Math.round(receipt.effect[dimension])))
+      // Meaningful exchanges use the same relationship scale as a scripted bond or setback.
+      const scale = dimension === 'warmth' ? 2.5 : dimension === 'suspicion' ? 3.5 : 2
+      return [dimension, Math.sign(intensity) * Math.round(Math.abs(intensity) * scale)]
+    })
   ) as LiveSeasonReplyReceipt['effect']
   const human = game.players.find((player) => player.isUser)!
   const { requestId, seasonId, day, phase, targetId } = receipt

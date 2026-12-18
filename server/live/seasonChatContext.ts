@@ -488,7 +488,7 @@ export function buildLiveSeasonChatInput(
           'Open with one relevant remark about the game or relationship. Do not speak for the player. Return zero effects and null intent.',
         ]
       : [
-          'Address the latest message in character. Check-ins, feelings, observations and opinions use null intent. Only select a move the player clearly asks for. Effects default to zero and range from -2 to 2; let trust, loyalty, tension and boundaries guide them. A typed move uses zero effects and is resolved by the game. Clarify unclear requests instead of guessing.',
+          'Address the latest message in character. Check-ins, feelings, observations and opinions use null intent. Only select a move the player clearly asks for. Leave routine talk or disagreement at zero. Use magnitude 1 for a small meaningful change and 2 for a clear turning point, such as a sincere defense, repairing a rift, coercion or a personal attack. Assess warmth, trust, respect and suspicion from this contestant’s point of view. A typed move uses zero effects and is resolved by the game. Clarify unclear requests instead of guessing.',
           ...(c.alliance
             ? [
                 'Everyone listed can hear. Use only this group’s history and facts. Keep DMs, other alliances and private listener details out.',

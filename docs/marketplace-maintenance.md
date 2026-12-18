@@ -44,6 +44,11 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-18 reviewed the Live Chat conduct rules and relationship effects.
+  Players can use scripted Social moves after a Live Chat suspension. The
+  conduct rules apply at the account level. Store prices and product benefits
+  continue to follow the current catalog.
+
 - 2026-12-18 reviewed the Live conversation and scripted Social integration.
   Both share the existing alliance, voting and relationship rules. The
   Confessional allocation uses the existing Live budget. The catalog still

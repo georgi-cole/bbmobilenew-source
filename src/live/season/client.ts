@@ -610,6 +610,18 @@ export function liveSeasonFallbackReason(
 }
 
 export function liveSeasonPlayerNotice(reason: string, bg: boolean): string {
+  if (reason === 'live_chat_warning')
+    return bg
+      ? 'Пази добрия тон. Обиди, неуместни съобщения и спам не са позволени. Промени съобщението си.'
+      : 'Keep it respectful. Swearing, offensive messages and spam are against the house rules. Edit your message to continue.'
+  if (reason === 'live_chat_final_warning')
+    return bg
+      ? 'Последно предупреждение. При следващо нарушение ще загубиш достъп до чата на живо.'
+      : 'Final warning. The next breach of the house rules will remove your access to Live Chat.'
+  if (reason === 'live_chat_revoked')
+    return bg
+      ? 'Достъпът ти до чата на живо е спрян. Ако смяташ, че има грешка, изпрати снимка на чата на support@kolequant.xyz.'
+      : 'Your Live Chat access has been suspended. If you think this was a mistake, send a screenshot of the chat to support@kolequant.xyz.'
   if (reason === 'daily_limit')
     return bg ? 'Силата се възстановява на следващия ден.' : 'Power returns on the next game day.'
   if (reason === 'season_limit')

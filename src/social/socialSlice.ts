@@ -463,10 +463,13 @@ const socialSlice = createSlice({
       )
         return
       const deltas = Object.fromEntries(
-        dimensions.map((dimension) => [
-          dimension,
-          Math.max(-2, Math.min(2, Math.round(action.payload.deltas[dimension]))),
-        ])
+        dimensions.map((dimension) => {
+          const cap = dimension === 'warmth' ? 5 : dimension === 'suspicion' ? 7 : 4
+          return [
+            dimension,
+            Math.max(-cap, Math.min(cap, Math.round(action.payload.deltas[dimension]))),
+          ]
+        })
       ) as typeof action.payload.deltas
       // Initiatives and neutral replies acknowledge delivery without inventing a
       // meaningful emotional reaction or increasing familiarity.
@@ -507,7 +510,7 @@ const socialSlice = createSlice({
       })
       projectRealityPairsIntoLegacy(domain, state.relationships, [{ sourceId, targetId }])
       const intensity =
-        dimensions.reduce((sum, dimension) => sum + Math.abs(deltas[dimension]), 0) / 8
+        dimensions.reduce((sum, dimension) => sum + Math.abs(deltas[dimension]), 0) / 20
       remember(domain, {
         id: memoryId,
         ownerId: sourceId,
