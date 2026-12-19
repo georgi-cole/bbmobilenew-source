@@ -18,6 +18,10 @@ export interface StoreEntitlements {
 
 export interface PersistedVipEntitlement {
   isActive: boolean
+  /** Permanent purchase ownership; false for the expiring Play tester grant. */
+  isPermanentVipOwned?: boolean
+  /** ISO expiry of the separate 90-day Google Play tester product. */
+  vipTrialExpiresAt?: string | null
   entitlements: StoreEntitlements
   lastVerifiedAt: string | null
 }
@@ -56,21 +60,36 @@ export function loadCachedVipEntitlement(): PersistedVipEntitlement {
     if (!raw) {
       return {
         isActive: false,
+        isPermanentVipOwned: false,
+        vipTrialExpiresAt: null,
         entitlements: createEmptyStoreEntitlements(),
         lastVerifiedAt: null,
       }
     }
     const parsed = JSON.parse(raw) as Partial<PersistedVipEntitlement>
+    // Older cache entries only knew about permanent purchases, so retain their
+    // access. New entries carry explicit ownership markers and time out grants.
+    const hasTrialMetadata =
+      typeof parsed.isPermanentVipOwned === 'boolean' || 'vipTrialExpiresAt' in parsed
+    const isPermanentVipOwned = hasTrialMetadata
+      ? parsed.isPermanentVipOwned === true
+      : parsed.isActive === true
+    const vipTrialExpiresAt =
+      typeof parsed.vipTrialExpiresAt === 'string' ? parsed.vipTrialExpiresAt : null
+    const trialExpiry = vipTrialExpiresAt ? Date.parse(vipTrialExpiresAt) : Number.NaN
+    const hasActiveTrial = Number.isFinite(trialExpiry) && trialExpiry > Date.now()
     return {
-      // Every store item is a permanent non-consumable. Ownership remains
-      // available offline and is reconciled on the next successful store refresh.
-      isActive: parsed.isActive === true,
+      isActive: isPermanentVipOwned || hasActiveTrial,
+      isPermanentVipOwned,
+      vipTrialExpiresAt,
       entitlements: normalizeEntitlements(parsed.entitlements),
       lastVerifiedAt: typeof parsed.lastVerifiedAt === 'string' ? parsed.lastVerifiedAt : null,
     }
   } catch {
     return {
       isActive: false,
+      isPermanentVipOwned: false,
+      vipTrialExpiresAt: null,
       entitlements: createEmptyStoreEntitlements(),
       lastVerifiedAt: null,
     }

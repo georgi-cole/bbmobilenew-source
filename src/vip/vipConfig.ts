@@ -60,6 +60,9 @@ export interface StoreProductDefinition {
 export const VIP_PRODUCT_ID =
   import.meta.env.VITE_VIP_PRODUCT_ID?.trim() || 'com.georgicole.thebigeye.vip'
 
+/** Google Play promo-only in-app product. Keep this out of the public store catalog. */
+export const VIP_90_DAY_TESTER_PRODUCT_ID = 'com.georgicole.thebigeye.vip.trial90d'
+
 export const SURVIVAL_MODE_PRODUCT_ID =
   import.meta.env.VITE_SURVIVAL_MODE_PRODUCT_ID?.trim() || 'com.georgicole.thebigeye.survival'
 
