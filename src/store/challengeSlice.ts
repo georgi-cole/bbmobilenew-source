@@ -24,6 +24,7 @@ import {
 import { selectNextCompetitionGame } from '../ai/competition/scheduling'
 import {
   CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS,
+  CLASSIC_CAMPAIGN_GAME_MIN_DAY,
   getClassicCampaignPoolForContext,
   getFinalThreeCompetitionGameKey,
 } from '../ai/competition/bracketTemplate'
@@ -514,6 +515,8 @@ export const startChallenge =
     }
     const pickFromCompetitionMap = (category?: GameCategory, excludeKeys?: string[]) => {
       const excluded = new Set(excludeKeys ?? [])
+      // Preserve the emergency roster fallback for the rest of the competition map.
+      if (state.game.week < (CLASSIC_CAMPAIGN_GAME_MIN_DAY.holdWall ?? 1)) excluded.add('holdWall')
       const pool = CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS.map((key) => getGame(key)).filter(
         (game): game is GameRegistryEntry =>
           game !== undefined && !game.retired && !excluded.has(game.key) && eligibleForRoster(game)

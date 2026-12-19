@@ -76,6 +76,23 @@ describe('Competition Director V1', () => {
     expect(totals.percentagePanic).toBeLessThan(1100)
   })
 
+  it('introduces Hold the Wall on Day 5 and favors Timing Bar for an early LOH', () => {
+    for (const day of [1, 2, 3, 4]) {
+      for (const prize of ['LOH', 'POS'] as const) {
+        expect(keys(context(14, prize, day))).not.toContain('holdWall')
+      }
+    }
+
+    for (const size of [14, 15]) {
+      expect(getCompetitionDirectorCandidates(context(size, 'LOH', 2))).toContainEqual(
+        expect.objectContaining({ game: expect.objectContaining({ key: 'timingBar' }), weight: 2 })
+      )
+    }
+    for (const prize of ['LOH', 'POS'] as const) {
+      expect(keys(context(11, prize, 5))).toContain('holdWall')
+    }
+  })
+
   it('reuses Fit Me In’s director priority slots for Bigg Gates', () => {
     for (const size of [5, 6, 8, 9, 10]) {
       expect(COMPETITION_DIRECTOR_PREFERENCES[size]?.POS).toContain('gatesOfTheEye')

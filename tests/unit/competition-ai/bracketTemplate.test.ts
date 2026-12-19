@@ -125,7 +125,7 @@ describe('classic campaign map registry integrity', () => {
 
 describe('getBracketPoolForContext compatibility resolver', () => {
   it.each([
-    [16, 'LOH', 'holdWall'],
+    [16, 'LOH', 'timingBar'],
     [13, 'POS', 'quickTap'],
     [10, 'LOH', 'snake'],
     [9, 'POS', 'riskWheel'],
@@ -161,7 +161,14 @@ describe('getClassicCampaignPoolForContext', () => {
     expect(getClassicCampaignPoolForContext({ day: 1, playerCount: 16, compType: 'POS' })).toEqual([
       'quickTap',
     ])
-    expect(day2).toContain('holdWall')
+    expect(day2).toContain('timingBar')
+    expect(day2).not.toContain('holdWall')
+    expect(
+      getClassicCampaignPoolForContext({ day: 4, playerCount: 8, compType: 'LOH' })
+    ).not.toContain('holdWall')
+    expect(
+      getClassicCampaignPoolForContext({ day: 5, playerCount: 12, compType: 'LOH' })
+    ).toContain('holdWall')
     expect(day2).toContain('riskWheelAbyss')
     expect(
       getClassicCampaignPoolForContext({ day: 2, playerCount: 16, compType: 'POS' })

@@ -119,6 +119,7 @@ export const CLASSIC_CAMPAIGN_CALIBRATION_GAME_KEYS = MINIGAME_COMPETITION_MAP_S
 export const CLASSIC_CAMPAIGN_GAME_MIN_DAY: Partial<
   Record<(typeof CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS)[number], number>
 > = {
+  holdWall: 5,
   glass_bridge_brutal: 7,
   crystal_path_shattered: 8,
   wildcardWestern: 8,
@@ -193,7 +194,7 @@ const BASE_BRACKET_TEMPLATE: BracketTemplate = [
     minDay: 2,
     maxDay: 2,
     loh: [
-      'holdWall',
+      'timingBar',
       'blackjackTournament',
       'majorityRules',
       'batteryLow',
@@ -226,7 +227,15 @@ const BASE_BRACKET_TEMPLATE: BracketTemplate = [
     maxPlayers: 13,
     minDay: 5,
     maxDay: 5,
-    loh: ['snake', 'blackjackTournament', 'chainOfGreed', 'batteryLow', 'trapAuction', 'boxedOut'],
+    loh: [
+      'holdWall',
+      'snake',
+      'blackjackTournament',
+      'chainOfGreed',
+      'batteryLow',
+      'trapAuction',
+      'boxedOut',
+    ],
     pos: ['quickTap', 'colorMatch', 'cardClash', 'riskWheel'],
   },
   {
