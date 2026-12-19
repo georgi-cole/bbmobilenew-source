@@ -341,49 +341,56 @@ describe('hosted Supabase LIVE pilot', () => {
     expect(nico?.intent).toBeUndefined()
   })
 
-  it('accepts Android preflight and delivers a hosted reply for a signed-in Android player', async () => {
-    const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
-    const handle = createHostedSeasonChat({
-      store: hostedStore(),
-      authenticateTester,
-      geminiKey: TEST_KEY,
-      fetchProvider,
-    })
-    const origin = 'https://localhost'
-    const preflight = await handle(
-      new Request(hostedOrigin + 'chat', {
-        method: 'OPTIONS',
-        headers: {
-          origin,
-          'access-control-request-method': 'POST',
-          'access-control-request-headers': 'authorization, apikey, content-type',
-        },
+  it.each(['https://localhost', 'https://georgi-cole.github.io'])(
+    'accepts preflight and delivers a hosted reply for a signed-in player from %s',
+    async (origin) => {
+      const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+      const handle = createHostedSeasonChat({
+        store: hostedStore(),
+        authenticateTester,
+        geminiKey: TEST_KEY,
+        fetchProvider,
       })
-    )
-    expect(preflight.status).toBe(204)
-    expect(preflight.headers.get('access-control-allow-origin')).toBe(origin)
-    expect(preflight.headers.get('access-control-allow-headers')).toContain('authorization')
-    expect(
-      (await handle(new Request(hostedOrigin + 'access', { headers: { origin } }))).status
-    ).toBe(401)
+      const preflight = await handle(
+        new Request(hostedOrigin + 'chat', {
+          method: 'OPTIONS',
+          headers: {
+            origin,
+            'access-control-request-method': 'POST',
+            'access-control-request-headers': 'authorization, apikey, content-type',
+          },
+        })
+      )
+      expect(preflight.status).toBe(204)
+      expect(preflight.headers.get('access-control-allow-origin')).toBe(origin)
+      expect(preflight.headers.get('access-control-allow-headers')).toContain('authorization')
+      expect(
+        (await handle(new Request(hostedOrigin + 'access', { headers: { origin } }))).status
+      ).toBe(401)
 
-    const response = await handle(
-      new Request(hostedOrigin + 'chat', {
-        method: 'POST',
-        headers: { ...auth, origin, 'content-type': 'application/json' },
-        body: JSON.stringify(command()),
+      const response = await handle(
+        new Request(hostedOrigin + 'chat', {
+          method: 'POST',
+          headers: { ...auth, origin, 'content-type': 'application/json' },
+          body: JSON.stringify(command()),
+        })
+      )
+      expect(response.headers.get('access-control-allow-origin')).toBe(origin)
+      expect(await response.json()).toMatchObject({
+        status: 'ok',
+        chat: { managedConnection: true },
       })
-    )
-    expect(response.headers.get('access-control-allow-origin')).toBe(origin)
-    expect(await response.json()).toMatchObject({ status: 'ok', chat: { managedConnection: true } })
-    expect(fetchProvider).toHaveBeenCalledTimes(1)
+      expect(fetchProvider).toHaveBeenCalledTimes(1)
 
-    const unrelated = await handle(
-      new Request(hostedOrigin + 'access', { headers: { ...auth, origin: 'https://example.com' } })
-    )
-    expect(unrelated.status).toBe(403)
-    expect(unrelated.headers.has('access-control-allow-origin')).toBe(false)
-  })
+      const unrelated = await handle(
+        new Request(hostedOrigin + 'access', {
+          headers: { ...auth, origin: 'https://example.com' },
+        })
+      )
+      expect(unrelated.status).toBe(403)
+      expect(unrelated.headers.has('access-control-allow-origin')).toBe(false)
+    }
+  )
 
   it('shares five free Live Chat turns across guests and checks ownership before admitting more', async () => {
     let owned = false

@@ -1,16 +1,21 @@
 import { Capacitor } from '@capacitor/core'
+import { LIVE_SEASON_WEB_ORIGIN, LIVE_SEASON_WEB_PATH } from './hostedOrigins'
 import { getBackendConfig, isPlayerSignInConfigured } from '../../services/backend/config'
 import { withBackendAuthLock } from '../../services/backend/supabaseTransport'
 import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 
 const origin = import.meta.env.VITE_LIVE_SEASON_PILOT_ORIGIN
 const platform = Capacitor.getPlatform()
+const isNativeApp = (platform === 'ios' || platform === 'android') && Capacitor.isNativePlatform()
+const isPublishedWebApp =
+  typeof location !== 'undefined' &&
+  location.origin === LIVE_SEASON_WEB_ORIGIN &&
+  location.pathname.startsWith(LIVE_SEASON_WEB_PATH)
 export const liveSeasonPilotOrigin =
   !isPracticeDayRuntime &&
   typeof origin === 'string' &&
   /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/functions\/v1)?$/i.test(origin) &&
-  (platform === 'ios' || platform === 'android') &&
-  Capacitor.isNativePlatform() &&
+  (isNativeApp || isPublishedWebApp) &&
   isPlayerSignInConfigured()
     ? origin
     : null
