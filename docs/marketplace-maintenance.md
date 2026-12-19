@@ -902,3 +902,8 @@ store listings or change configured prices.
   interactions per game day are included for everyone. The existing permanent
   VIP purchase provides the higher allowance. The Marketplace uses the same
   checkout and purchase restoration flows.
+
+- 2026-12-19: Reviewed the campaign competition order for Classic, Cupid and Vox.
+  Timing Bar joins the early LOH pool, and Hold the Wall enters the daily rotation
+  from Day 5. Both games use their existing access rules, so the marketplace
+  listings and Premium Challenges and VIP benefits still apply.

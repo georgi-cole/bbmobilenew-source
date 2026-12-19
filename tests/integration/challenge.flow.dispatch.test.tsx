@@ -28,6 +28,7 @@ import publicOpinionReducer from '../../src/publicOpinion/publicOpinionSlice'
 import GameScreen from '../../src/screens/GameScreen/GameScreen'
 import { I18nProvider } from '../../src/i18n'
 import {
+  CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS,
   getApprovedCompetitionGameKeys,
   getBracketPoolForContext,
   getClassicCampaignPoolForContext,
@@ -697,6 +698,34 @@ describe('startChallenge – compSelection modes', () => {
       }
     }
   )
+
+  it('respects the Hold the Wall premiere day even with a two-player POS fallback', () => {
+    const players = gameReducer(undefined, { type: '@@INIT' }).players.slice(0, 2)
+    const store = makeStoreWithGame({ week: 2, phase: 'pos_comp', players })
+    const playerIds = players.map((player) => player.id)
+    for (const key of CLASSIC_CAMPAIGN_ELIGIBLE_GAME_KEYS) {
+      if (key === 'holdWall') continue
+      store.dispatch(
+        recordRun({
+          id: `prior-${key}`,
+          gameKey: key,
+          seed: 1,
+          participants: playerIds,
+          rawScores: {},
+          canonicalScores: {},
+          winnerId: playerIds[0],
+          timestamp: 1,
+          authoritative: false,
+        })
+      )
+    }
+
+    dispatchThunk(store, startChallenge(42, playerIds, { prizeType: 'POS' }))
+
+    const chosenKey = store.getState().challenge.pending?.game.key
+    expect(chosenKey).toBeDefined()
+    expect(chosenKey).not.toBe('holdWall')
+  })
 
   it('Surveyeval keeps the broad roster-safe rotation, independently of Classic', () => {
     const store = makeSurvivorStore()
