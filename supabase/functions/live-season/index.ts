@@ -25,7 +25,7 @@ function createHandler(): (request: Request) => Response | Promise<Response> {
       verifyVip: createLiveVipVerifier({
         bundleId: 'com.georgicole.thebigeye',
         productIds: liveVipProductIds(Deno.env.get('LIVE_VIP_PRODUCT_ID')),
-        verifyApple: createAppleVipVerifier('com.georgicole.thebigeye', 6828006735),
+        verifyApple: createAppleVipVerifier('com.georgicole.thebigeye'),
         googleKey: Deno.env.get('LIVE_VIP_GOOGLE_PLAY_KEY'),
       }),
       authenticateTester: createLivePlayerAuth({
