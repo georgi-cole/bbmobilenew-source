@@ -60,6 +60,7 @@ jobs:
         env:
           VITE_APP_ENVIRONMENT: production
           VITE_BUILD_ID: ${{ github.sha }}
+          VITE_LIVE_SEASON_PILOT_ORIGIN: ${{ format('{0}/functions/v1', vars.VITE_SUPABASE_URL) }}
           VITE_VIP_DEV_ENTITLEMENT: 'false'
           VITE_BASE_PATH: '/bbmobilenew/'
           VITE_SUPABASE_ENABLED: ${{ vars.VITE_SUPABASE_ENABLED }}

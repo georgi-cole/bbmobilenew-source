@@ -1,3 +1,4 @@
+import { LIVE_SEASON_WEB_ORIGIN } from '../../src/live/season/hostedOrigins'
 import { Buffer } from 'node:buffer'
 import {
   createLiveBudget,
@@ -101,7 +102,7 @@ export interface HostedLiveStore {
 
 const unknownReply: Outcome = { status: 'fallback', reason: 'provider_result_unknown' }
 const reservationLeaseMs = 45_000
-const appOrigins = new Set(['capacitor://localhost', 'https://localhost'])
+const appOrigins = new Set(['capacitor://localhost', 'https://localhost', LIVE_SEASON_WEB_ORIGIN])
 const outputTokenLimit: Record<Turn['kind'], number> = {
   chat: 288,
   initiative: 160,

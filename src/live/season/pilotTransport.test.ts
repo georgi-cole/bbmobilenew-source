@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const session = vi.hoisted(() => ({ get: vi.fn() }))
+const browser = vi.hoisted(() => ({ platform: 'ios' }))
 vi.mock('@capacitor/core', () => ({
-  Capacitor: { getPlatform: () => 'ios', isNativePlatform: () => true },
+  Capacitor: {
+    getPlatform: () => browser.platform,
+    isNativePlatform: () => browser.platform === 'ios',
+  },
 }))
 vi.mock('../../services/backend/config', () => ({
   isPlayerSignInConfigured: () => true,
@@ -18,6 +22,7 @@ vi.mock('../../services/backend/supabaseTransport', () => ({
 let fetchLiveSeasonPilot: typeof import('./pilotTransport').fetchLiveSeasonPilot
 beforeEach(async () => {
   vi.resetModules()
+  browser.platform = 'ios'
   session.get.mockReset()
   vi.stubEnv('VITE_LIVE_SEASON_PILOT_ORIGIN', 'https://project.supabase.co/functions/v1')
   vi.stubGlobal(
@@ -68,5 +73,19 @@ describe('hosted activation authentication', () => {
     expect(new Headers(options.headers).get('authorization')).toBe('Bearer account-token')
     expect(new Headers(options.headers).get('apikey')).toBe('sb_publishable_test')
     expect(options.body).toBeUndefined()
+  })
+})
+
+describe('public web Live Chat', () => {
+  it.each([
+    ['https://georgi-cole.github.io/bbmobilenew/#/game', true],
+    ['https://georgi-cole.github.io/another-game/', false],
+    ['https://elsewhere.example/bbmobilenew/', false],
+  ])('scopes hosted access to the published game at %s', async (url, enabled) => {
+    vi.resetModules()
+    browser.platform = 'web'
+    vi.stubGlobal('location', new URL(url))
+    const { liveSeasonPilotOrigin } = await import('./pilotTransport')
+    expect(liveSeasonPilotOrigin).toBe(enabled ? 'https://project.supabase.co/functions/v1' : null)
   })
 })
