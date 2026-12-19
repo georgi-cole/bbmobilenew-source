@@ -1,0 +1,98 @@
+name: Submit The Big Eye 2.0.0 to Google Play production
+
+on:
+  push:
+    branches: ['release/google-play-live-v2-20261219']
+    paths: ['.github/workflows/android-live-v2-submit.yml']
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: big-eye-google-play-production-submission
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Submit the verified 2.0.0 bundle to production
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      BUILD_RUN: '50477460901'
+      SOURCE_SHA: '57f35b125f105b5f62d3af7f01db10c0d99d3bbf'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Wait for the selected signed build to pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run watch "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --exit-status --interval 20
+          test "$(gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = 57f35b125f105b5f62d3af7f01db10c0d99d3bbf
+      - uses: actions/download-artifact@v4
+        with:
+          name: google-play-live-v2-production-50477460901-1
+          run-id: 50477460901
+          github-token: ${{ github.token }}
+          path: release-bundle
+      - name: Verify the release artifact
+        run: |
+          mapfile -t bundles < <(find release-bundle -type f -name app-release.aab)
+          mapfile -t manifests < <(find release-bundle -type f -name build-info.txt)
+          test "${#bundles[@]}" -eq 1
+          test "${#manifests[@]}" -eq 1
+          grep -Fx 'Package: com.georgicole.thebigeye' "${manifests[0]}"
+          grep -Fx "Source commit: $SOURCE_SHA" "${manifests[0]}"
+          grep -Fx 'Android version name: 2.0.0' "${manifests[0]}"
+          grep -Fx 'Distribution: production' "${manifests[0]}"
+          version_code="$(sed -n 's/^Android version code: //p' "${manifests[0]}")"
+          hash="$(sed -n 's/^Bundle SHA-256: //p' "${manifests[0]}")"
+          [[ "$version_code" =~ ^[0-9]+$ ]]
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$hash" "${bundles[0]}" | sha256sum --check
+          printf 'ANDROID_VERSION_CODE=%s\nRELEASE_BUNDLE_PATH=%s\n' "$version_code" "${bundles[0]}" >> "$GITHUB_ENV"
+      - name: Check the established Google Play connection
+        id: play_connection
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: node scripts/publish-google-play-internal.mjs --check-connection
+      - name: Authenticate to Google Play
+        id: google_play_auth
+        if: steps.play_connection.outputs.configured == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          credentials_json: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          service_account: ${{ steps.play_connection.outputs.service_account }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Submit and confirm the production release
+        env:
+          GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.google_play_auth.outputs.access_token }}
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFile } from 'node:fs/promises'
+          import { publishPlayProduction } from './scripts/publish-google-play-internal.mjs'
+
+          const token = process.env.GOOGLE_PLAY_ACCESS_TOKEN
+          try {
+            const result = await publishPlayProduction({
+              token,
+              versionCode: process.env.ANDROID_VERSION_CODE,
+              bundlePath: process.env.RELEASE_BUNDLE_PATH,
+              sourceSha: process.env.SOURCE_SHA,
+            })
+            const summary = 'Google Play production track verified for The Big Eye 2.0.0, version code ' + result.versionCode
+            console.log(summary)
+            await appendFile(process.env.GITHUB_STEP_SUMMARY, summary + '\n')
+          } catch (error) {
+            console.error(token ? error.message.split(token).join('[redacted]') : error.message)
+            process.exitCode = 1
+          }
+          JS
