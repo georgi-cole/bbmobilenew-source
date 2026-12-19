@@ -119,6 +119,7 @@ jobs:
 
       - name: Configure Android distribution services
         env:
+          FIREBASE_ANDROID_CONFIG: ${{ secrets.BIG_EYE_FIREBASE_ANDROID_CONFIG }}
           VITE_LIVE_SEASON_PILOT_ORIGIN: ${{ format('{0}/functions/v1', vars.VITE_SUPABASE_URL) }}
           ANDROID_APP_ENVIRONMENT: production
           ANDROID_ADMOB_MODE: 'live'
@@ -133,6 +134,13 @@ jobs:
           VITE_PLAYER_SIGN_IN_ENABLED: ${{ vars.VITE_PLAYER_SIGN_IN_ENABLED }}
         run: |
           cp .env.android.example .env.android
+          if [ -z "$FIREBASE_ANDROID_CONFIG" ]; then
+            echo "::error::Missing BIG_EYE_FIREBASE_ANDROID_CONFIG for the production Android bundle."
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_ANDROID_CONFIG" > android/app/google-services.json
+          node -e 'const config = require("./android/app/google-services.json"); if (config.project_info.project_id !== "kolequant-game-analytics" || !config.client.some(({client_info}) => client_info.android_client_info?.package_name === "com.georgicole.thebigeye")) throw Error("Firebase config must match the original Big Eye app");'
+          echo 'VITE_ANDROID_CAMPAIGN_MEASUREMENT=true' >> .env.android
           cat >> .env.android <<EOF
 
           VITE_APP_ENVIRONMENT=$ANDROID_APP_ENVIRONMENT

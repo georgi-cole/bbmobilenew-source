@@ -2,7 +2,12 @@
 export const PLAYER_SAFETY_KEY = 'bbmobilenew:player-safety:v1'
 export const PLAYER_SAFETY_POLICY_VERSION = 1
 export type PlayerAgeBand = 'under13' | '13to15' | '16to17' | 'adult'
-export type OptionalPlayerFeature = 'location' | 'analytics' | 'onlineServices' | 'ads'
+export type OptionalPlayerFeature =
+  | 'location'
+  | 'analytics'
+  | 'onlineServices'
+  | 'ads'
+  | 'campaignMeasurement'
 export const ADULT_STORE_PURCHASE_REQUIRED_MESSAGE =
   'Survival run purchases are restricted to adult players. Check Settings → Advertising privacy; Survival runs are unavailable if the player is under 18.'
 
@@ -14,7 +19,13 @@ export interface PlayerSafetyRecord {
 }
 
 const AGE_BANDS: PlayerAgeBand[] = ['under13', '13to15', '16to17', 'adult']
-const EMPTY_FEATURES = { location: false, analytics: false, onlineServices: false, ads: false }
+const EMPTY_FEATURES = {
+  location: false,
+  analytics: false,
+  onlineServices: false,
+  ads: false,
+  campaignMeasurement: false,
+}
 
 /** Build-time product policy. Only lower this after reviewing content ratings and territories. */
 export function getMinimumPlayAge(): 13 | 16 | 18 {

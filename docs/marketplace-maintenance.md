@@ -902,3 +902,7 @@ store listings or change configured prices.
   interactions per game day are included for everyone. The existing permanent
   VIP purchase provides the higher allowance. The Marketplace uses the same
   checkout and purchase restoration flows.
+
+- 2026-12-19. Reviewed the optional Android campaign measurement setting. It
+  records gameplay milestones for consenting adults. Existing ad placement,
+  rewards, products, prices, and VIP benefits continue to apply.
