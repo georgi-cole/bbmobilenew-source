@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GameDisplayPlugin.class);
         registerPlugin(CinematicPackPlugin.class);
         registerPlugin(InstallAttributionPlugin.class);
+        registerPlugin(FirebaseGameplayPlugin.class);
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     }

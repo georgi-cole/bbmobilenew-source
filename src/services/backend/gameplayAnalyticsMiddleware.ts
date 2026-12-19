@@ -5,6 +5,7 @@ import { getSeasonLaunchIntent } from '../../modes/seasonLaunchIntent'
 import type { RootState } from '../../store/store'
 import { getAnalyticsGameMode, getAnalyticsGameModeForRuleset } from './analyticsGameMode'
 import { trackProductEvent } from '../liveOps/productTelemetry'
+import { recordGameplayMilestone, startGameplayConversionConsent } from './gameplayConversions'
 
 type AnalyticsContext = {
   game_mode: string
@@ -67,6 +68,7 @@ const USER_ACTION_IDS: Record<string, string> = {
 
 /** Record coarse gameplay actions; no chat text, player names, or free-form content is sent. */
 export const gameplayAnalyticsMiddleware: Middleware = (api) => {
+  startGameplayConversionConsent()
   let socialSession: {
     profileId: string | null
     id: string
@@ -293,6 +295,12 @@ export const gameplayAnalyticsMiddleware: Middleware = (api) => {
       const run = after.challenge.history[0]
       const human = after.game.players.find((player) => player.isUser)
       if (human && run.participants.includes(human.id)) {
+        if (
+          !run.partial &&
+          previousChallenge?.id === run.id &&
+          Number.isFinite(run.rawScores[human.id])
+        )
+          recordGameplayMilestone('first_challenge_completed', profileId)
         const ranking = run.ranking ?? []
         const placementIndex = ranking.indexOf(human.id)
         const minigameKey = `challenge:${run.id}`
@@ -349,6 +357,12 @@ export const gameplayAnalyticsMiddleware: Middleware = (api) => {
       previousNative.participants.includes(human.id)
     ) {
       const resolution = after.game.lastCompetitionResolution
+      if (
+        !currentNative &&
+        resolution !== before.game.lastCompetitionResolution &&
+        Number.isFinite(resolution?.humanScore)
+      )
+        recordGameplayMilestone('first_challenge_completed', profileId)
       const placements = resolution?.placements ?? []
       const placementIndex = placements.indexOf(human.id)
       endMinigame(nativeKey(previousNative), 'completed', {
@@ -439,6 +453,19 @@ export const gameplayAnalyticsMiddleware: Middleware = (api) => {
       trackProductEvent('season_day_reached', context, profileId)
 
     const beforeHuman = before.game.players.find((player) => player.isUser)
+    if (
+      action.type === 'game/setEvictionOverlay' &&
+      before.game.gameId === after.game.gameId &&
+      after.game.phase === 'eviction_results' &&
+      before.game.week === 1 &&
+      beforeHuman &&
+      !isOut(beforeHuman) &&
+      !before.game.evictionOverlayPlayerId &&
+      after.game.evictionOverlayPlayerId === after.game.pendingEviction?.evicteeId &&
+      after.game.evictionOverlayPlayerId &&
+      after.game.pendingEviction?.exitMethod !== 'self_eviction'
+    )
+      recordGameplayMilestone('first_eviction_reached', profileId)
     const afterHuman = after.game.players.find((player) => player.isUser)
     const eliminationContext: AnalyticsContext = {
       ...getAnalyticsGameMode(before.game.mode, before.game.expansionMode),

@@ -907,3 +907,7 @@ store listings or change configured prices.
   Timing Bar joins the early LOH pool, and Hold the Wall enters the daily rotation
   from Day 5. Both games use their existing access rules, so the marketplace
   listings and Premium Challenges and VIP benefits still apply.
+
+- 2026-12-19. Reviewed the optional Android campaign measurement setting. It
+  records gameplay milestones for consenting adults. Existing ad placement,
+  rewards, products, prices, and VIP benefits continue to apply.

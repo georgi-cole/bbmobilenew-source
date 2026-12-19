@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gameplayAnalyticsMiddleware, shouldTrackSeasonReset } from './gameplayAnalyticsMiddleware'
 import type { RootState } from '../../store/store'
 import { trackProductEvent } from '../liveOps/productTelemetry'
+import { recordGameplayMilestone } from './gameplayConversions'
+
+vi.mock('./gameplayConversions', () => ({
+  recordGameplayMilestone: vi.fn(),
+  startGameplayConversionConsent: vi.fn(),
+}))
 
 vi.mock('../liveOps/productTelemetry', () => ({ trackProductEvent: vi.fn() }))
 vi.mock('../../modes/seasonLaunchIntent', () => ({ getSeasonLaunchIntent: () => 'classic' }))
@@ -219,5 +225,52 @@ describe('guest and Tribunal analytics', () => {
       expect.objectContaining({ action_id: 'finale_vote_cast' }),
       null
     )
+  })
+})
+
+describe('campaign gameplay milestones', () => {
+  it('counts genuine challenge results and excludes partial runs', () => {
+    const before = guestState()
+    before.challenge.pending = {
+      id: 'real-run',
+      participants: ['human'],
+      game: { key: 'majorityRules' },
+    } as NonNullable<RootState['challenge']['pending']>
+    const run: RootState['challenge']['history'][number] = {
+      id: 'real-run',
+      gameKey: 'majorityRules',
+      seed: 1,
+      participants: ['human'],
+      rawScores: { human: 0 },
+      canonicalScores: { human: 0 },
+      ranking: ['human'],
+      winnerId: 'human',
+      timestamp: 0,
+      authoritative: false,
+      partial: true,
+    }
+    const after = { ...before, challenge: { ...before.challenge, pending: null, history: [run] } }
+    dispatchTransition(before, after, 'challenge/recordRun')
+    expect(recordGameplayMilestone).not.toHaveBeenCalled()
+    dispatchTransition(
+      before,
+      { ...after, challenge: { ...after.challenge, history: [{ ...run, partial: false }] } },
+      'challenge/recordRun'
+    )
+    expect(recordGameplayMilestone).toHaveBeenCalledWith('first_challenge_completed', null)
+  })
+
+  it('counts the first eviction reveal opening and excludes a restored ceremony', () => {
+    const before = guestState()
+    before.game.phase = 'eviction_results'
+    before.game.pendingEviction = { evicteeId: 'other', evictionMessage: 'Voted out' }
+    const after = {
+      ...before,
+      game: { ...before.game, evictionOverlayPlayerId: 'other' },
+    }
+    dispatchTransition(before, after, 'game/hydrate')
+    expect(recordGameplayMilestone).not.toHaveBeenCalled()
+    dispatchTransition(before, after, 'game/setEvictionOverlay')
+    expect(recordGameplayMilestone).toHaveBeenCalledWith('first_eviction_reached', null)
   })
 })

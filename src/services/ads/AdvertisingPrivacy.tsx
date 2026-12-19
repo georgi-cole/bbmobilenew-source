@@ -7,6 +7,7 @@ import {
 } from '../../safety/playerSafety'
 import { usePlayerSafety } from '../../safety/usePlayerSafety'
 import { getBackendConfig } from '../backend/config'
+import { isAndroidCampaignMeasurementAvailable } from '../backend/gameplayConversions'
 import { usesContextualAdTreatment } from './adAudience'
 import {
   checkAdMobAvailability,
@@ -121,6 +122,25 @@ export default function AdvertisingPrivacy() {
         )}
         {record?.ageBand === 'adult' && usesContextualAdTreatment() && (
           <p>Restart the app to use adult ad choices and rewards.</p>
+        )}
+        {record?.ageBand === 'adult' && isAndroidCampaignMeasurementAvailable && (
+          <label className="player-safety__check">
+            <input
+              type="checkbox"
+              checked={record.optionalFeatures.campaignMeasurement}
+              onChange={(event) =>
+                setOptionalPlayerFeature('campaignMeasurement', event.target.checked)
+              }
+              aria-describedby="campaign-measurement-description"
+            />
+            <span>
+              <strong>Optional Google campaign measurement</strong>
+              <span id="campaign-measurement-description">
+                Let Google measure app usage and gameplay milestones after an ad. You can turn this
+                off anytime.
+              </span>
+            </span>
+          </label>
         )}
         {record?.ageBand === 'adult' && getBackendConfig() && (
           <label className="player-safety__check">
