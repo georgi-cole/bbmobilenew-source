@@ -24,6 +24,8 @@ export type VipStatus = 'idle' | 'loading' | 'ready' | 'purchasing' | 'restoring
 export interface VipState {
   status: VipStatus
   isActive: boolean
+  isPermanentVipOwned?: boolean
+  vipTrialExpiresAt?: string | null
   /** QA-only in-memory override; persistence writes only verified purchase fields. */
   debugUnlocked: boolean
   realityModePreviewActive?: boolean
@@ -40,6 +42,8 @@ export function loadVipState(): VipState {
   return {
     status: 'idle',
     isActive: cached.isActive,
+    isPermanentVipOwned: cached.isPermanentVipOwned,
+    vipTrialExpiresAt: cached.vipTrialExpiresAt,
     debugUnlocked: false,
     entitlements: cached.entitlements,
     billingAvailable: false,
@@ -99,11 +103,19 @@ const vipSlice = createSlice({
     setRealityModePreviewActive(state, action: { payload: boolean }) {
       state.realityModePreviewActive = action.payload
     },
+    expireVipTrial(state) {
+      const expiry = state.vipTrialExpiresAt ? Date.parse(state.vipTrialExpiresAt) : Number.NaN
+      if (Number.isFinite(expiry) && expiry <= Date.now()) {
+        state.isActive = state.isPermanentVipOwned === true
+      }
+    },
   },
   extraReducers: (builder) => {
     const applySnapshot = (state: VipState, action: { payload: VipStoreSnapshot }) => {
       state.status = 'ready'
       state.isActive = action.payload.isActive
+      state.isPermanentVipOwned = action.payload.isPermanentVipOwned ?? action.payload.isActive
+      state.vipTrialExpiresAt = action.payload.vipTrialExpiresAt ?? null
       state.entitlements = action.payload.entitlements
       state.billingAvailable = action.payload.billingAvailable
       state.products = action.payload.products
@@ -170,6 +182,6 @@ export const selectHasNoAdsAccess = (state: RootState) => selectHasEntitlement(s
 
 export const EMPTY_STORE_ENTITLEMENTS = createEmptyStoreEntitlements()
 
-export const { setDebugVipUnlocked, setRealityModePreviewActive } = vipSlice.actions
+export const { setDebugVipUnlocked, setRealityModePreviewActive, expireVipTrial } = vipSlice.actions
 
 export default vipSlice.reducer

@@ -34,6 +34,7 @@ vi.mock('../config/buildTarget', () => ({
 
 const noAdsProductId = 'com.georgicole.thebigeye.noads'
 const survivalRunProductId = 'com.georgicole.thebigeye.survivalrun'
+const vipTrialProductId = 'com.georgicole.thebigeye.vip.trial90d'
 
 function transaction(productIdentifier: string, overrides: Partial<Transaction> = {}): Transaction {
   return {
@@ -174,6 +175,79 @@ describe('permanent purchases with manual native finishing', () => {
     expect(result.entitlements.noAds).toBe(true)
     expect(native.finishTransaction).not.toHaveBeenCalled()
     expect(native.consumePurchase).not.toHaveBeenCalled()
+  })
+
+  it('grants the Play tester SKU for 90 days from purchase and acknowledges it', async () => {
+    native.platform = 'android'
+    const purchasedAt = new Date(Date.now() - 12 * 24 * 60 * 60 * 1000).toISOString()
+    const expectedExpiry = new Date(
+      Date.parse(purchasedAt) + 90 * 24 * 60 * 60 * 1000
+    ).toISOString()
+    const purchase = transaction(vipTrialProductId, {
+      transactionId: 'GPA.1234-5678-9012-34568',
+      purchaseToken: 'android-vip-trial-token',
+      purchaseState: 'PURCHASED',
+      isAcknowledged: false,
+      purchaseDate: purchasedAt,
+    })
+    native.getPurchases.mockImplementation(async (options) =>
+      options.onlyCurrentEntitlements
+        ? { purchases: [{ ...purchase, isAcknowledged: true }] }
+        : { purchases: [purchase] }
+    )
+
+    const { loadVipStoreSnapshot } = await import('./vipPurchaseService')
+    const result = await loadVipStoreSnapshot()
+
+    expect(native.acknowledgePurchase).toHaveBeenCalledWith({
+      purchaseToken: 'android-vip-trial-token',
+    })
+    expect(result).toMatchObject({
+      isActive: true,
+      isPermanentVipOwned: false,
+      vipTrialExpiresAt: expectedExpiry,
+    })
+  })
+
+  it('returns live VIP proof for an active Play tester grant', async () => {
+    native.platform = 'android'
+    const purchase = transaction(vipTrialProductId, {
+      purchaseToken: 'active-live-vip-trial-token',
+      purchaseState: 'PURCHASED',
+      isAcknowledged: true,
+      purchaseDate: new Date().toISOString(),
+    })
+    native.getPurchases.mockResolvedValue({ purchases: [purchase] })
+
+    const { getLiveVipPurchaseProof } = await import('./vipPurchaseService')
+
+    await expect(getLiveVipPurchaseProof()).resolves.toEqual({
+      platform: 'android',
+      productId: vipTrialProductId,
+      proof: 'active-live-vip-trial-token',
+    })
+  })
+
+  it('does not renew an expired Play tester grant', async () => {
+    native.platform = 'android'
+    const purchasedAt = new Date(Date.now() - 91 * 24 * 60 * 60 * 1000).toISOString()
+    const purchase = transaction(vipTrialProductId, {
+      transactionId: 'GPA.1234-5678-9012-34569',
+      purchaseToken: 'expired-android-vip-trial-token',
+      purchaseState: 'PURCHASED',
+      isAcknowledged: true,
+      purchaseDate: purchasedAt,
+    })
+    native.getPurchases.mockResolvedValue({ purchases: [purchase] })
+
+    const { loadVipStoreSnapshot } = await import('./vipPurchaseService')
+    const result = await loadVipStoreSnapshot()
+
+    expect(result.isActive).toBe(false)
+    expect(result.isPermanentVipOwned).toBe(false)
+    expect(result.vipTrialExpiresAt).toBe(
+      new Date(Date.parse(purchasedAt) + 90 * 24 * 60 * 60 * 1000).toISOString()
+    )
   })
 
   it('finishes a verified iOS purchase before refreshing its current entitlement', async () => {
