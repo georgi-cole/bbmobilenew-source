@@ -5,6 +5,7 @@ on:
     branches:
       - release/testflight-live-polish-20261218
       - release/testflight-live-vip-20261218
+      - release/testflight-big-eye-v2-20261219
 
 permissions:
   contents: read
@@ -15,6 +16,41 @@ concurrency:
   queue: max
 
 jobs:
+  store-status:
+    name: Check existing iOS versions and reviews
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read current App Store review state
+        env:
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+        run: |
+          node --input-type=module <<'JS'
+          import { createAppleClient } from './scripts/lib/testflight-readiness.mjs'
+
+          const read = createAppleClient({
+            issuerId: process.env.ASC_API_ISSUER_ID,
+            keyId: process.env.ASC_API_KEY_ID,
+            privateKeyBase64: process.env.ASC_API_KEY_P8_BASE64,
+          })
+          const path = '/v1/apps/6828006735'
+          const [versions, reviews] = await Promise.all([
+            read('GET', path + '/appStoreVersions?filter[platform]=IOS&limit=10'),
+            read('GET', path + '/reviewSubmissions?filter[platform]=IOS&limit=10'),
+          ])
+          for (const { id, attributes } of versions.data) {
+            console.log('STORE_VERSION', id, attributes.versionString, attributes.appVersionState ?? attributes.appStoreState, attributes.releaseType)
+          }
+          for (const { id, attributes } of reviews.data) {
+            console.log('REVIEW_STATE', id, attributes.state)
+          }
+          JS
+
   quality:
     name: Validate the selected store source
     runs-on: ubuntu-latest
