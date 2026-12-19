@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 3a00e354b2adddde7d8e9a038c1c46dd15b98bc8
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -52,6 +52,7 @@ jobs:
         run: >-
           npx vitest run src/live/season/LiveSeasonActivation.test.tsx
           src/live/season/LiveSeasonController.test.tsx src/live/season/pilotTransport.test.ts
+          src/live/season/LiveSeasonConversation.test.tsx
       - name: Verify the approved opening and guided pact flow
         run: >-
           npx vitest run src/onboarding houseWelcomePact FirstHouseWelcome classicWelcomeSeason
@@ -78,7 +79,7 @@ jobs:
       - name: Check out the selected Android source
         uses: actions/checkout@v4
         with:
-          ref: 3a00e354b2adddde7d8e9a038c1c46dd15b98bc8
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -137,7 +138,7 @@ jobs:
           VITE_APP_ENVIRONMENT=$ANDROID_APP_ENVIRONMENT
           VITE_LIVE_SEASON_PILOT_ORIGIN=$VITE_LIVE_SEASON_PILOT_ORIGIN
           VITE_BUILD_TARGET=release
-          VITE_BUILD_ID=3a00e354b2adddde7d8e9a038c1c46dd15b98bc8
+          VITE_BUILD_ID=$GITHUB_SHA
           VITE_VIP_DEV_ENTITLEMENT=false
           VITE_ADMOB_MODE=$ANDROID_ADMOB_MODE
           VITE_ADMOB_APP_ID=$ANDROID_ADMOB_APP_ID
@@ -154,8 +155,7 @@ jobs:
 
       - name: Build and synchronize the Android bundle
         run: |
-          grep -Fx '        versionName "1.0.2"' android/app/build.gradle
-          sed -i 's/versionName "1\.0\.2"/versionName "2.0.0"/' android/app/build.gradle
+          grep -Fx '        versionName "2.0.0"' android/app/build.gradle
           npm run sync:android
 
       - name: Sign the release bundle with the existing upload key
@@ -201,7 +201,7 @@ jobs:
           echo "sha256=$ANDROID_BUNDLE_SHA256" >> "$GITHUB_OUTPUT"
           {
             printf 'Package: %s\n' 'com.georgicole.thebigeye'
-            printf 'Source commit: %s\n' '3a00e354b2adddde7d8e9a038c1c46dd15b98bc8'
+            printf 'Source commit: %s\n' "$GITHUB_SHA"
             printf 'Android version name: %s\n' '2.0.0'
             printf 'Android version code: %s\n' "$ANDROID_VERSION_CODE"
             printf 'Distribution: %s\n' "$ANDROID_DISTRIBUTION"
@@ -226,7 +226,7 @@ jobs:
         run: |
           {
             echo "## Signed Google Play $ANDROID_DISTRIBUTION bundle"
-            echo "- Source commit: 3a00e354b2adddde7d8e9a038c1c46dd15b98bc8"
+            echo "- Source commit: $GITHUB_SHA"
             echo "- Android version name: 2.0.0"
             echo "- Android version code: $ANDROID_VERSION_CODE"
             echo "- Bundle SHA-256: ${{ steps.verify_bundle.outputs.sha256 }}"

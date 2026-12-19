@@ -26,6 +26,7 @@ import LiveVipGate from '../../vip/LiveVipGate'
 import { usePlayerSafety } from '../../safety/usePlayerSafety'
 import { openSocialPanel } from '../../social/socialSlice'
 import LiveSeasonActivation from './LiveSeasonActivation'
+import LiveReplyReport from './LiveReplyReport'
 import './LiveSeason.css'
 
 function canConverse(state: RootState, targetId?: string, allianceId?: string): boolean {
@@ -687,6 +688,14 @@ export default function LiveSeasonConversation({
                       >
                         <span aria-hidden="true">{liked ? '♥' : '♡'}</span>
                       </button>
+                    )}
+                    {canLike && (
+                      <LiveReplyReport
+                        bg={bg}
+                        messageId={message.id}
+                        reply={message.text}
+                        surface="social"
+                      />
                     )}
                   </header>
                   {selectedGroupScope &&

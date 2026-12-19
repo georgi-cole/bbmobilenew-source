@@ -21,6 +21,8 @@ const mocked = vi.hoisted(() => ({
   refresh: vi.fn(),
   moves: vi.fn(),
   dispatch: vi.fn(),
+  reportFrom: vi.fn(),
+  reportInsert: vi.fn(),
 }))
 
 vi.mock('../../store/hooks', () => ({
@@ -30,6 +32,18 @@ vi.mock('react-redux', () => ({
   useStore: () => ({ getState: () => mocked.state, dispatch: mocked.dispatch }),
 }))
 vi.mock('../../i18n', () => ({ useI18n: () => ({ language: mocked.language }) }))
+vi.mock('../../services/backend/supabaseTransport', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/backend/supabaseTransport')>()
+  return {
+    ...actual,
+    withBackendAuthLock: vi.fn(async (_purpose, operation) =>
+      operation({
+        auth: { getSession: async () => ({ data: { session: { user: {} } }, error: null }) },
+        from: mocked.reportFrom,
+      })
+    ),
+  }
+})
 vi.mock('./runtime', () => ({
   get isLocalLiveSeasonRuntime() {
     return mocked.local
@@ -100,6 +114,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocked.language = 'bg-BG'
   mocked.local = true
+  mocked.reportFrom.mockReturnValue({ insert: mocked.reportInsert })
+  mocked.reportInsert.mockResolvedValue({ error: null })
   mocked.send.mockResolvedValue(undefined)
   mocked.configure.mockResolvedValue(undefined)
   mocked.retry.mockResolvedValue(undefined)
@@ -212,6 +228,32 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(mocked.send).not.toHaveBeenCalled()
   })
 
+  it('reports the selected AI reply in the app and retries a failed submission', async () => {
+    mocked.language = 'en-US'
+    mocked.reportInsert.mockResolvedValueOnce({ error: { code: 'network' } })
+    render(<LiveSeasonConversation target={lia} />)
+
+    const article = screen.getByRole('button', { name: 'Report reply' }).closest('article')!
+    const reply = article.querySelector('p')!.textContent
+    fireEvent.click(within(article).getByRole('button', { name: 'Report reply' }))
+    const dialog = screen.getByRole('dialog', { name: 'Report reply' })
+    expect(mocked.reportInsert).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send report' }))
+    expect(
+      await within(dialog).findByText('Your report could not be sent. Try again.')
+    ).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send report' }))
+
+    expect(await within(article).findByRole('button', { name: 'Reported' })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(mocked.reportFrom).toHaveBeenCalledWith('live_chat_reports')
+    expect(mocked.reportInsert).toHaveBeenNthCalledWith(2, {
+      surface: 'social',
+      message_id: 'lia-1',
+      reply_text: reply,
+    })
+  })
   it('shows a housemate like on the player line and excludes service replies from reactions', () => {
     mocked.language = 'en-US'
     mocked.state.game.liveSeason!.conversationEntries = [
