@@ -393,7 +393,7 @@ jobs:
           PRIVATE_KEY_DIR="$HOME/.appstoreconnect/private_keys"
           mkdir -p "$PRIVATE_KEY_DIR"
           printf '%s' "$ASC_API_KEY_P8_BASE64" | base64 --decode > "$PRIVATE_KEY_DIR/AuthKey_${ASC_API_KEY_ID}.p8"
-          if [ "$LIVE_PILOT" = true ]; then
+          if [ "$LIVE_PILOT" = true ] && [ "$GITHUB_REF" != refs/heads/release/testflight-big-eye-v2-20261219 ]; then
             OPTIONS="$RUNNER_TEMP/InternalOnlyExportOptions.plist"
             cp "$RUNNER_TEMP/ExportOptions.plist" "$OPTIONS"
             plutil -insert destination -string upload "$OPTIONS"
