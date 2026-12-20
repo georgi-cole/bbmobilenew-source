@@ -19,8 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
-      BUILD_RUN: '50477460901'
-      SOURCE_SHA: '57f35b125f105b5f62d3af7f01db10c0d99d3bbf'
+      BUILD_RUN: '50494469916'
+      SOURCE_SHA: 'c98bc37da909d7d5b77419d02f12c93f226675c3'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,11 +33,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run watch "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --exit-status --interval 20
-          test "$(gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = 57f35b125f105b5f62d3af7f01db10c0d99d3bbf
+          test "$(gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = c98bc37da909d7d5b77419d02f12c93f226675c3
       - uses: actions/download-artifact@v4
         with:
-          name: google-play-live-v2-production-50477460901-1
-          run-id: 50477460901
+          name: google-play-live-v2-production-50494469916-1
+          run-id: 50494469916
           github-token: ${{ github.token }}
           path: release-bundle
       - name: Verify the release artifact

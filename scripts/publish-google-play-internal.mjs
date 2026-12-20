@@ -213,11 +213,11 @@ export function publishPlayProduction(options) {
   return publishPlayRelease({
     ...options,
     trackName: 'production',
-    releaseName: '2.0.0 · Live Chat',
+    releaseName: '2.0.0 — Gameplay measurement',
     releaseNotes: [
       {
         language: 'en-US',
-        text: 'Introducing Live Chat. Talk directly with houseguests, discuss alliances and voting plans, and make your own moves in the house. Try it in the Day 1 practice guide, and report replies directly in chat.',
+        text: 'Added an optional privacy setting to share first-challenge and first-eviction milestones for campaign measurement.',
       },
     ],
   })
