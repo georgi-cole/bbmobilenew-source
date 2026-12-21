@@ -42,8 +42,10 @@ async function sha256(path) {
   return hash.digest('hex')
 }
 
-/** Publishes only the existing Big Eye app's internal track; never edits testers or production. */
-export async function publishPlayInternal({
+async function publishPlayRelease({
+  trackName,
+  releaseName,
+  releaseNotes,
   token,
   versionCode,
   bundlePath,
@@ -112,7 +114,7 @@ export async function publishPlayInternal({
       }
     }
   }
-  const trackUrl = (id) => `${API}${root}/${id}/tracks/${PLAY_TRACK}`
+  const trackUrl = (id) => `${API}${root}/${id}/tracks/${trackName}`
   const isReleased = (track) =>
     track.releases?.some(
       (release) =>
@@ -127,7 +129,15 @@ export async function publishPlayInternal({
     const track = await request(trackUrl(editId), {}, true)
     const versions = track.releases?.flatMap((release) => release.versionCodes ?? []) ?? []
     if (versions.some((value) => Number(value) > Number(code)))
-      throw new Error('A newer internal version already exists; refusing to downgrade it.')
+      throw new Error(`A newer ${trackName} version already exists; refusing to downgrade it.`)
+    if (
+      trackName === 'production' &&
+      !isReleased(track) &&
+      track.releases?.some(({ status }) => status !== 'completed')
+    )
+      throw new Error(
+        'The production track already has an unfinished release. Check Play Console before continuing.'
+      )
     const inventory = await request(`${API}${root}/${editId}/bundles`)
     let uploaded = inventory.bundles?.find((candidate) => String(candidate.versionCode) === code)
     if (!uploaded) {
@@ -149,17 +159,20 @@ export async function publishPlayInternal({
     if (isReleased(track))
       return {
         packageName: PLAY_PACKAGE,
-        track: PLAY_TRACK,
+        track: trackName,
         versionCode: code,
         alreadyReleased: true,
       }
     await request(
       trackUrl(editId),
       jsonRequest('PUT', {
-        track: PLAY_TRACK,
+        track: trackName,
         releases: [
           {
-            name: `${liveInternal ? 'android-live' : 'main'}-${sourceSha.slice(0, 12)}-${code}`,
+            name:
+              releaseName ??
+              `${liveInternal ? 'android-live' : 'main'}-${sourceSha.slice(0, 12)}-${code}`,
+            ...(releaseNotes ? { releaseNotes } : {}),
             versionCodes: [code],
             status: 'completed',
           },
@@ -176,11 +189,11 @@ export async function publishPlayInternal({
     const verified = await request(trackUrl(verificationId))
     if (!isReleased(verified))
       throw new Error(
-        'The upload committed, but the exact completed internal release could not be verified. Check Play Console before retrying.'
+        `The upload committed, but the exact ${trackName} release could not be verified. Check Play Console before retrying.`
       )
     return {
       packageName: PLAY_PACKAGE,
-      track: PLAY_TRACK,
+      track: trackName,
       versionCode: code,
       alreadyReleased: false,
     }
@@ -188,6 +201,26 @@ export async function publishPlayInternal({
     if (!committed) await discard(editId)
     await discard(verificationId)
   }
+}
+
+/** Publishes only the current app's Internal Testing track. */
+export function publishPlayInternal(options) {
+  return publishPlayRelease({ ...options, trackName: PLAY_TRACK })
+}
+
+/** Publishes The Big Eye 2.0.1 to the existing app's production track. */
+export function publishPlayProduction(options) {
+  return publishPlayRelease({
+    ...options,
+    trackName: 'production',
+    releaseName: '2.0.1',
+    releaseNotes: [
+      {
+        language: 'en-US',
+        text: 'Improved Live Chat replies, alliance chat, and Incoming conversations. Relationship updates appear in the compact bar. Eligible players can watch up to five daily recharge ads for three temporary Social Energy each.',
+      },
+    ],
+  })
 }
 
 async function main() {
