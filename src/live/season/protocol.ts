@@ -190,6 +190,8 @@ export interface LiveSeasonReplyReceipt {
   kind: LiveSeasonRequestKind
   text: string
   effect: LiveSeasonReplyEffect
+  /** Hosted VIP turn charged through the game's Social Energy wallet on delivery. */
+  socialEnergyCost?: 1
   intent?: LiveConversationIntent
   allianceId?: string
   audienceIds?: string[]
@@ -226,6 +228,7 @@ export interface LiveSeasonStatus {
     dailyReplies: number
     deliveredReplies: number
     remainingReplies: number
+    socialEnergy?: { freeRepliesRemaining: number }
     confessionalPower?: { daily: number; remaining: number }
     seasonRequests: number
     seasonRequestLimit: number

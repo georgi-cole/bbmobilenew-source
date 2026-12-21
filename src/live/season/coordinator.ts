@@ -1,6 +1,6 @@
 import type { AppDispatch, RootState } from '../../store/store'
-import { markLiveSeasonReplyApplied } from '../../store/gameSlice'
-import { recordSocialAction } from '../../social/socialSlice'
+import { markLiveSeasonReplyApplied, spendWeekendSocialResources } from '../../store/gameSlice'
+import { applyEnergyDelta, recordSocialAction } from '../../social/socialSlice'
 import { isUnrequestedSocialIntent } from './personalDisclosure'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
 import {
@@ -14,6 +14,7 @@ import { canApplyLiveSeasonReply } from './receiptScope'
 import type { LiveSeasonReplyEffect, LiveSeasonReplyReceipt } from './protocol'
 import { normalizeLivePrivateIntent, type LiveConversationEntry } from './conversationTypes'
 import { conversationWithoutVotePromise, votePromiseQuestion } from './votePromiseIntent'
+import { getLiveSocialResources, liveChatSocialEnergyNotice } from './socialResources'
 
 /** Ordinary conversation cannot farm unlimited positive relationship points. */
 function boundedConversationEffect(
@@ -99,6 +100,24 @@ export function applyLiveConversationReceipt(
   }
   if (context.alliance) entry.audienceIds = [...context.alliance.memberIds]
 
+  const paysSocialEnergy = receipt.kind === 'chat' && receipt.socialEnergyCost === 1
+  if (paysSocialEnergy && getLiveSocialResources(state, context.humanId).energy < 1) {
+    const unavailable: LiveConversationEntry = {
+      ...entry,
+      status: 'unavailable',
+      replySpeaker: 'system',
+      reply: liveChatSocialEnergyNotice(context.language === 'bg'),
+    }
+    dispatch(recordLiveConversationEntry({ seasonId: receipt.seasonId, entry: unavailable }))
+    return unavailable
+  }
+  const spendChatEnergy = () => {
+    if (!paysSocialEnergy) return
+    if (getState().game.weekendInterlude?.active)
+      dispatch(spendWeekendSocialResources({ energy: 1, influence: 0, info: 0 }))
+    else dispatch(applyEnergyDelta({ playerId: context.humanId, delta: -1 }))
+  }
+
   const proposedIntent = receipt.intent
     ? normalizeLivePrivateIntent(
         receipt.intent,
@@ -142,6 +161,7 @@ export function applyLiveConversationReceipt(
   ) {
     dispatch(markLiveSeasonReplyApplied(receipt))
     if (!getState().game.liveSeason?.appliedReplyIds.includes(receipt.requestId)) return null
+    spendChatEnergy()
     return dispatch(
       executeLiveConversationCommand({
         requestId: receipt.requestId,
@@ -164,6 +184,7 @@ export function applyLiveConversationReceipt(
       ? { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
       : boundedConversationEffect(state, receipt)
   if (!applyLiveSeasonReplyEffect(dispatch, getState, { ...receipt, effect })) return null
+  spendChatEnergy()
   const human = state.game.players.find((player) => player.isUser)!
   // Greetings/empty responses and unsolicited NPC openers do not replace a
   // player's meaningful participation. Private chats never grant public credit.
@@ -181,7 +202,7 @@ export function applyLiveConversationReceipt(
           costs: { energy: 0, influence: 0, info: 0 },
           delta: 0,
           outcome: 'success',
-          newEnergy: state.social.energyBank[human.id] ?? 0,
+          newEnergy: getLiveSocialResources(getState(), human.id).energy,
           timestamp: Date.now(),
           source: 'manual',
           visibility: context.alliance ? 'GROUP_VISIBLE' : 'PAIR_ONLY',

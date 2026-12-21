@@ -44,6 +44,7 @@ export function conversationTimeline(
       time: number
       messages: LiveSeasonMessage[]
       entry?: LiveConversationEntry
+      entryOrder?: number
     }
   >()
   for (const message of messages) {
@@ -57,7 +58,8 @@ export function conversationTimeline(
     turn.messages.push(message)
     turns.set(message.requestId, turn)
   }
-  for (const entry of entries) {
+  const lastRecordedTimeByDay = new Map<number, number>()
+  for (const [entryOrder, entry] of entries.entries()) {
     if (!inThread(entry)) continue
     const turn = turns.get(entry.requestId) ?? {
       order: turns.size,
@@ -66,11 +68,24 @@ export function conversationTimeline(
       messages: [],
     }
     turn.entry = entry
-    turn.time = entry.createdAt
+    turn.entryOrder = entryOrder
+    const previousTime = lastRecordedTimeByDay.get(entry.day) ?? 0
+    // Older inbox openers used a deterministic day-and-hash timestamp. Keep
+    // their position when they were written between two actual chat turns.
+    const legacyArrival =
+      entry.source === 'incoming' && entry.createdAt < (entry.day + 1) * 1_000_000
+    turn.time = legacyArrival ? Math.max(previousTime, entry.createdAt) : entry.createdAt
+    lastRecordedTimeByDay.set(entry.day, Math.max(turn.time, previousTime))
     turns.set(entry.requestId, turn)
   }
   return [...turns.entries()]
-    .sort(([, a], [, b]) => a.day - b.day || a.time - b.time || a.order - b.order)
+    .sort(
+      ([, a], [, b]) =>
+        a.day - b.day ||
+        a.time - b.time ||
+        (a.entryOrder ?? Number.MAX_SAFE_INTEGER) - (b.entryOrder ?? Number.MAX_SAFE_INTEGER) ||
+        a.order - b.order
+    )
     .flatMap(([requestId, turn]) => {
       const { entry } = turn
       if (!entry && settled.has(requestId)) return []
@@ -113,7 +128,7 @@ export function conversationTimeline(
           : {}),
         status: recoveredReply ? 'completed' : entry.status,
         initiative:
-          (entry.source === 'incoming' && entry.replySpeaker !== 'system') ||
+          (entry.source === 'incoming' && !entry.userText && entry.replySpeaker !== 'system') ||
           turn.messages.some((message) => message.kind === 'initiative'),
       })
       return lines

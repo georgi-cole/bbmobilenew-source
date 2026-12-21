@@ -1,10 +1,12 @@
-import { useEffect, useId, useRef, useState, type Ref } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { useStore } from 'react-redux'
+import PlayerAvatar from '../../components/PlayerAvatar/PlayerAvatar'
 import { useI18n } from '../../i18n'
 import { useAppSelector } from '../../store/hooks'
 import type { RootState } from '../../store/store'
 import type { Player } from '../../types'
 import { allianceKind, isCurrentAlliance } from '../../social/reality/allianceIdentity'
+import type { SocialPanelFocus } from '../../social/types'
 import { getSocialModuleAvailability } from '../../social/socialModuleAvailability'
 import {
   liveSeasonClient,
@@ -26,7 +28,21 @@ import LiveVipGate from '../../vip/LiveVipGate'
 import { usePlayerSafety } from '../../safety/usePlayerSafety'
 import { openSocialPanel } from '../../social/socialSlice'
 import LiveSeasonActivation from './LiveSeasonActivation'
+import {
+  getLiveChatPower,
+  liveChatNeedsSocialEnergy,
+  liveChatSocialEnergyNotice,
+} from './socialResources'
+import LiveReplyReport from './LiveReplyReport'
 import './LiveSeason.css'
+
+function updateTranscriptEdges(element: HTMLDivElement) {
+  const { scrollHeight, scrollTop, clientHeight } = element
+  const untilLatest = scrollHeight - scrollTop - clientHeight
+  element.toggleAttribute('data-earlier', scrollTop > 1)
+  element.toggleAttribute('data-later', untilLatest > 1)
+  return untilLatest
+}
 
 function canConverse(state: RootState, targetId?: string, allianceId?: string): boolean {
   const { game } = state
@@ -48,10 +64,12 @@ function canConverse(state: RootState, targetId?: string, allianceId?: string): 
 export default function LiveSeasonConversation({
   target: privateTarget,
   preferredAllianceId,
+  privateConversationRequest,
   ref,
 }: {
   target?: Player | null
   preferredAllianceId?: string | null
+  privateConversationRequest?: SocialPanelFocus
   ref?: Ref<HTMLElement>
 }) {
   const appStore = useStore<RootState>()
@@ -79,6 +97,10 @@ export default function LiveSeasonConversation({
     text: string
   } | null>(null)
   const log = useRef<HTMLDivElement>(null)
+  const logPosition = useRef<{ key: string; incoming?: SocialPanelFocus; followLatest: boolean }>({
+    key: '',
+    followLatest: true,
+  })
   const lastTouch = useRef<{
     thread: string
     messageId: string
@@ -99,6 +121,17 @@ export default function LiveSeasonConversation({
   )
   const privateKey = `${game.gameId}:${privateTarget?.id ?? ''}`
   const threadSelectionKey = `${privateKey}:${preferredAllianceId ?? ''}`
+  const [handledPrivateRequest, setHandledPrivateRequest] = useState<SocialPanelFocus>()
+  if (privateConversationRequest !== handledPrivateRequest) {
+    setHandledPrivateRequest(privateConversationRequest)
+    if (privateConversationRequest) {
+      setFolded(false)
+      setThreadSelections((previous) => ({
+        ...previous,
+        [threadSelectionKey]: '',
+      }))
+    }
+  }
   const selectedAlliance = activeGroups.find(
     (alliance) => alliance.id === (threadSelections[threadSelectionKey] ?? preferredAllianceId)
   )
@@ -116,7 +149,12 @@ export default function LiveSeasonConversation({
         ) ?? ''
       )
     : null
-  const session = client.session?.seasonId === game.gameId ? client.session : null
+  const session =
+    client.session?.seasonId === game.gameId && client.day === game.week ? client.session : null
+  const limit = session?.limit
+  const needsSocialEnergy = Boolean(
+    human && liveChatNeedsSocialEnergy({ game, social }, human.id, limit)
+  )
   const fallbackReason = liveSeasonFallbackReason(client, game.gameId, game.week)
   const liveVipRequired = fallbackReason === 'vip_required'
   const collapseHistory = Boolean(fallbackReason && !liveVipRequired)
@@ -147,16 +185,17 @@ export default function LiveSeasonConversation({
       })
     : []
   const lastSpeakerId = groupMessages
-    .filter((message) => message.role === 'assistant' && message.source === 'ai')
+    .filter((message) => message.role === 'assistant' && !message.initiative)
     .at(-1)?.targetId
   const nextSpeaker =
     activeMembers[
       (activeMembers.findIndex((member) => member.id === lastSpeakerId) + 1) %
         Math.max(1, activeMembers.length)
     ]
-  const target = selectedAlliance
-    ? (activeMembers.find((member) => member.id === speakerSelections[speakerKey]) ?? nextSpeaker)
-    : privateTarget
+  const selectedSpeaker = activeMembers.find(
+    (member) => member.id === speakerSelections[speakerKey]
+  )
+  const target = selectedAlliance ? (selectedSpeaker ?? nextSpeaker) : privateTarget
   const phaseOpen =
     getSocialModuleAvailability(game).canOpen &&
     isLiveSeasonChatPhase(game.phase) &&
@@ -199,6 +238,7 @@ export default function LiveSeasonConversation({
     targetActive &&
     phaseOpen &&
     !fallbackReason &&
+    !needsSocialEnergy &&
     !waiting &&
     !client.pending &&
     session?.available
@@ -265,16 +305,25 @@ export default function LiveSeasonConversation({
       ? null
       : (client.error ?? (session?.reason === 'chat_in_flight' ? session.reason : null))
 
-  useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight
+  useLayoutEffect(() => {
+    if (
+      logPosition.current.key !== key ||
+      logPosition.current.incoming !== privateConversationRequest
+    ) {
+      logPosition.current = { key, incoming: privateConversationRequest, followLatest: true }
+    }
+    if (!folded && log.current) {
+      if (logPosition.current.followLatest) log.current.scrollTop = log.current.scrollHeight
+      updateTranscriptEdges(log.current)
+    }
   }, [
     folded,
+    key,
     latestId,
     latestText,
-    target?.id,
-    selectedAlliance?.id,
     thinking?.requestId,
     pausedActor,
+    privateConversationRequest,
   ])
 
   async function send() {
@@ -287,8 +336,14 @@ export default function LiveSeasonConversation({
       return
     const state = appStore.getState()
     const context = buildLiveSeasonContext(state, target.id, draft, selectedAlliance?.id)
-    if (!context || !isLiveSeasonChatPhase(context.phase)) return
+    if (
+      !context ||
+      !isLiveSeasonChatPhase(context.phase) ||
+      liveChatNeedsSocialEnergy(state, context.humanId, limit)
+    )
+      return
     const requestId = crypto.randomUUID()
+    logPosition.current.followLatest = true
     setPresentingTurn({ key, requestId, text: draft.trim() })
     const minimumThinkingTime = new Promise<void>((resolve) => window.setTimeout(resolve, 420))
     try {
@@ -392,7 +447,6 @@ export default function LiveSeasonConversation({
     )
   }
 
-  const limit = session?.limit
   const totalPower = limit
     ? (limit.seasonRequestLimit - limit.seasonRequests) / Math.max(1, limit.seasonRequestLimit)
     : 1
@@ -421,10 +475,10 @@ export default function LiveSeasonConversation({
           <div className="live-season-chat__power-meters">
             <LivePowerMeter
               label={bg ? 'Сила' : 'Power'}
-              level={limit.remainingReplies / Math.max(1, limit.dailyReplies)}
+              level={getLiveChatPower({ game, social }, human?.id ?? '', limit)}
               bg={bg}
             />
-            {totalPower < LOW_LIVE_POWER && (
+            {!limit.socialEnergy && totalPower < LOW_LIVE_POWER && (
               <LivePowerMeter label={bg ? 'Обща сила' : 'Total Power'} level={totalPower} bg={bg} />
             )}
           </div>
@@ -498,30 +552,51 @@ export default function LiveSeasonConversation({
           )}
           {activeGroups.length > 0 && (
             <div className="live-season-chat__scope">
-              <label htmlFor={`${id}-thread`}>{bg ? 'Разговор' : 'Conversation'}</label>
-              <select
-                id={`${id}-thread`}
-                value={selectedAlliance?.id ?? ''}
-                onChange={(event) => {
-                  const allianceId = event.target.value
-                  setThreadNotice(null)
-                  setThreadSelections((previous) => ({
-                    ...previous,
-                    [threadSelectionKey]: allianceId,
-                  }))
-                }}
-              >
-                {privateTarget && (
-                  <option value="">
-                    {bg ? `Лично · ${privateTarget.name}` : `Private · ${privateTarget.name}`}
-                  </option>
-                )}
-                {activeGroups.map((alliance) => (
-                  <option key={alliance.id} value={alliance.id}>
-                    {bg ? 'Съюз' : 'Alliance'} · {alliance.name || (bg ? 'Без име' : 'Unnamed')}
-                  </option>
-                ))}
-              </select>
+              {selectedAlliance && (
+                <div className="live-season-chat__members">
+                  <div className="live-season-chat__portraits" aria-hidden="true">
+                    {activeMembers.map((member) => (
+                      <PlayerAvatar
+                        key={member.id}
+                        player={member}
+                        size="sm"
+                        showRelationshipOutline={false}
+                      />
+                    ))}
+                  </div>
+                  <span>
+                    {[...activeMembers.map((member) => member.name), bg ? 'Ти' : 'You'].join(' · ')}
+                  </span>
+                </div>
+              )}
+              {(activeGroups.length > 1 || privateTarget) && (
+                <label className="live-season-chat__switch">
+                  <span aria-hidden="true">{bg ? 'Чатове' : 'Chats'}</span>
+                  <select
+                    aria-label={bg ? 'Разговор' : 'Conversation'}
+                    value={selectedAlliance?.id ?? ''}
+                    onChange={(event) => {
+                      const allianceId = event.target.value
+                      setThreadNotice(null)
+                      setThreadSelections((previous) => ({
+                        ...previous,
+                        [threadSelectionKey]: allianceId,
+                      }))
+                    }}
+                  >
+                    {privateTarget && (
+                      <option value="">
+                        {bg ? `Лично · ${privateTarget.name}` : `Private · ${privateTarget.name}`}
+                      </option>
+                    )}
+                    {activeGroups.map((alliance) => (
+                      <option key={alliance.id} value={alliance.id}>
+                        {bg ? 'Съюз' : 'Alliance'} · {alliance.name || (bg ? 'Без име' : 'Unnamed')}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
           )}
           {threadNotice?.key === key && (
@@ -529,48 +604,15 @@ export default function LiveSeasonConversation({
               <strong>{hostName}</strong> {threadNotice.text}
             </p>
           )}
-          {selectedAlliance && (
-            <div className="live-season-chat__group-context">
-              <p className="live-season-chat__notice">
-                {bg ? 'Участници' : 'Members'}:{' '}
-                {(selectedGroupScope?.memberIds ?? [])
-                  .map((memberId) => {
-                    const member = game.players.find((player) => player.id === memberId)
-                    return member?.isUser ? (bg ? 'Ти' : 'You') : (member?.name ?? memberId)
-                  })
-                  .join(' · ')}
+          {selectedAlliance &&
+            !fallbackReason &&
+            !visibleMessages.length &&
+            !thinking &&
+            !pausedActor && (
+              <p className="live-season-chat__empty">
+                {bg ? 'Още няма съобщения.' : 'No messages yet.'}
               </p>
-              <label htmlFor={`${id}-speaker`}>
-                {bg ? 'Кой да отговори?' : 'Who should reply?'}
-              </label>
-              <select
-                id={`${id}-speaker`}
-                value={
-                  activeMembers.some((member) => member.id === speakerSelections[speakerKey])
-                    ? speakerSelections[speakerKey]
-                    : 'auto'
-                }
-                disabled={waiting || Boolean(client.pending)}
-                onChange={(event) =>
-                  setSpeakerSelections((previous) => ({
-                    ...previous,
-                    [speakerKey]: event.target.value,
-                  }))
-                }
-              >
-                <option value="auto">
-                  {bg
-                    ? `По ред · следва ${nextSpeaker?.name ?? ''}`
-                    : `Take turns · next ${nextSpeaker?.name ?? ''}`}
-                </option>
-                {activeMembers.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+            )}
           <div
             className="live-season-chat__log"
             hidden={visibleMessages.length === 0 && !thinking && !pausedActor}
@@ -580,6 +622,11 @@ export default function LiveSeasonConversation({
             aria-live="polite"
             aria-relevant="additions text"
             tabIndex={0}
+            onScroll={(event) => {
+              if (event.currentTarget.clientHeight) {
+                logPosition.current.followLatest = updateTranscriptEdges(event.currentTarget) <= 24
+              }
+            }}
           >
             {visibleMessages.map((message) => {
               const actorName = game.players.find((player) => player.id === message.targetId)?.name
@@ -688,6 +735,14 @@ export default function LiveSeasonConversation({
                         <span aria-hidden="true">{liked ? '♥' : '♡'}</span>
                       </button>
                     )}
+                    {canLike && (
+                      <LiveReplyReport
+                        bg={bg}
+                        messageId={message.id}
+                        reply={message.text}
+                        surface="social"
+                      />
+                    )}
                   </header>
                   {selectedGroupScope &&
                     message.audienceIds &&
@@ -779,6 +834,11 @@ export default function LiveSeasonConversation({
             <strong>{hostName}</strong> {liveSeasonReason('closed_window', bg)}
           </p>
         )}
+        {!fallbackReason && phaseOpen && needsSocialEnergy && (
+          <p className="live-season-chat__notice" role="status">
+            {liveChatSocialEnergyNotice(bg)}
+          </p>
+        )}
         {!fallbackReason && serviceReason && serviceReason !== 'provider_result_unknown' && (
           <p className="live-season-chat__notice live-season-chat__error" role="alert">
             <strong>{hostName}</strong> {liveSeasonPlayerNotice(serviceReason, bg)}
@@ -797,6 +857,44 @@ export default function LiveSeasonConversation({
               void send()
             }}
           >
+            {selectedAlliance && activeMembers.length > 0 && (
+              <div
+                className="live-season-chat__responders"
+                role="group"
+                aria-label={bg ? 'Кой да отговори?' : 'Who should reply?'}
+              >
+                <span>{bg ? 'Отговор от' : 'Reply from'}</span>
+                <button
+                  type="button"
+                  aria-label={
+                    bg
+                      ? `По ред · следва ${nextSpeaker?.name ?? ''}`
+                      : `Take turns · next ${nextSpeaker?.name ?? ''}`
+                  }
+                  aria-pressed={!selectedSpeaker}
+                  disabled={!canSend}
+                  onClick={() =>
+                    setSpeakerSelections((previous) => ({ ...previous, [speakerKey]: 'auto' }))
+                  }
+                >
+                  {bg ? 'По ред' : 'Auto'}
+                  {!selectedSpeaker && nextSpeaker && <span> · {nextSpeaker.name}</span>}
+                </button>
+                {activeMembers.map((member) => (
+                  <button
+                    type="button"
+                    key={member.id}
+                    aria-pressed={selectedSpeaker?.id === member.id}
+                    disabled={!canSend}
+                    onClick={() =>
+                      setSpeakerSelections((previous) => ({ ...previous, [speakerKey]: member.id }))
+                    }
+                  >
+                    {member.name}
+                  </button>
+                ))}
+              </div>
+            )}
             <textarea
               aria-label={bg ? 'Твоето съобщение' : 'Your message'}
               value={draft}

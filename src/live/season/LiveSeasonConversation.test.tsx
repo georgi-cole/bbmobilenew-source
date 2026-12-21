@@ -21,6 +21,8 @@ const mocked = vi.hoisted(() => ({
   refresh: vi.fn(),
   moves: vi.fn(),
   dispatch: vi.fn(),
+  reportFrom: vi.fn(),
+  reportInsert: vi.fn(),
 }))
 
 vi.mock('../../store/hooks', () => ({
@@ -30,6 +32,18 @@ vi.mock('react-redux', () => ({
   useStore: () => ({ getState: () => mocked.state, dispatch: mocked.dispatch }),
 }))
 vi.mock('../../i18n', () => ({ useI18n: () => ({ language: mocked.language }) }))
+vi.mock('../../services/backend/supabaseTransport', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/backend/supabaseTransport')>()
+  return {
+    ...actual,
+    withBackendAuthLock: vi.fn(async (_purpose, operation) =>
+      operation({
+        auth: { getSession: async () => ({ data: { session: { user: {} } }, error: null }) },
+        from: mocked.reportFrom,
+      })
+    ),
+  }
+})
 vi.mock('./runtime', () => ({
   get isLocalLiveSeasonRuntime() {
     return mocked.local
@@ -100,6 +114,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocked.language = 'bg-BG'
   mocked.local = true
+  mocked.reportFrom.mockReturnValue({ insert: mocked.reportInsert })
+  mocked.reportInsert.mockResolvedValue({ error: null })
   mocked.send.mockResolvedValue(undefined)
   mocked.configure.mockResolvedValue(undefined)
   mocked.retry.mockResolvedValue(undefined)
@@ -185,6 +201,48 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('LIVE conversation within the normal Social panel', () => {
+  it('unfolds a private thread opened from Incoming even while viewing an alliance', () => {
+    mocked.language = 'en-US'
+    addSharedAlliance()
+    const { rerender } = render(<LiveSeasonConversation target={lia} />)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Conversation' }), {
+      target: { value: 'watch' },
+    })
+    expect(screen.getByRole('heading', { name: 'The Watch' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Fold Live Chat' }))
+    const requestId = 'live-incoming:safety-thanks'
+    const reply = 'You took my name off the block. I will not forget that.'
+    mocked.state.game.liveSeason!.conversationEntries = [
+      {
+        id: requestId,
+        requestId,
+        targetId: lia.id,
+        day: mocked.state.game.week,
+        phase: mocked.state.game.phase,
+        createdAt: Date.now(),
+        source: 'incoming',
+        reply,
+        replySpeaker: 'housemate',
+        status: 'completed',
+      },
+    ]
+    rerender(
+      <LiveSeasonConversation
+        target={lia}
+        privateConversationRequest={{
+          targetId: lia.id,
+          actionId: 'live_chat',
+          incomingRequestId: requestId,
+        }}
+      />
+    )
+    expect(screen.getByRole('heading', { name: 'Talk to Lia' })).toBeVisible()
+    const transcript = screen.getByRole('log')
+    const opener = within(transcript).getByText(reply)
+    expect(opener).toBeVisible()
+    expect(within(opener.closest('article')!).getByText('Lia')).toBeVisible()
+  })
+
   it('lets players double-tap or use the heart button on housemate replies', () => {
     mocked.language = 'en-US'
     const { rerender } = render(<LiveSeasonConversation target={lia} />)
@@ -212,6 +270,32 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(mocked.send).not.toHaveBeenCalled()
   })
 
+  it('reports the selected AI reply in the app and retries a failed submission', async () => {
+    mocked.language = 'en-US'
+    mocked.reportInsert.mockResolvedValueOnce({ error: { code: 'network' } })
+    render(<LiveSeasonConversation target={lia} />)
+
+    const article = screen.getByRole('button', { name: 'Report reply' }).closest('article')!
+    const reply = article.querySelector('p')!.textContent
+    fireEvent.click(within(article).getByRole('button', { name: 'Report reply' }))
+    const dialog = screen.getByRole('dialog', { name: 'Report reply' })
+    expect(mocked.reportInsert).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send report' }))
+    expect(
+      await within(dialog).findByText('Your report could not be sent. Try again.')
+    ).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send report' }))
+
+    expect(await within(article).findByRole('button', { name: 'Reported' })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(mocked.reportFrom).toHaveBeenCalledWith('live_chat_reports')
+    expect(mocked.reportInsert).toHaveBeenNthCalledWith(2, {
+      surface: 'social',
+      message_id: 'lia-1',
+      reply_text: reply,
+    })
+  })
   it('shows a housemate like on the player line and excludes service replies from reactions', () => {
     mocked.language = 'en-US'
     mocked.state.game.liveSeason!.conversationEntries = [
@@ -341,6 +425,39 @@ describe('LIVE conversation within the normal Social panel', () => {
       'Depleted'
     )
     expect(screen.getByText('Total Power is depleted for this season.')).toBeVisible()
+  })
+
+  it('tracks VIP chat power against actual Social Energy and allows the last free turn at zero', () => {
+    mocked.language = 'en-US'
+    const limit = mocked.client.session!.limit
+    limit.socialEnergy = { freeRepliesRemaining: 1 }
+    limit.seasonRequests = limit.seasonRequestLimit - 1
+    mocked.state.social.energyBank.human = 0
+    const { rerender } = render(<LiveSeasonConversation target={finn} />)
+    const power = screen.getByRole('meter', { name: 'Power' })
+    const draft = screen.getByRole('textbox', { name: 'Your message' })
+    const send = screen.getByRole('button', { name: 'Send' })
+    fireEvent.change(draft, { target: { value: 'What do you think?' } })
+    expect(send).toBeEnabled()
+    expect(Number(power.getAttribute('aria-valuenow'))).toBeGreaterThan(0)
+    expect(screen.queryByRole('meter', { name: 'Total Power' })).not.toBeInTheDocument()
+
+    limit.socialEnergy.freeRepliesRemaining = 0
+    rerender(<LiveSeasonConversation target={finn} />)
+    expect(send).toBeDisabled()
+    expect(power).toHaveAttribute('aria-valuenow', '0')
+    expect(screen.getByText('Live Chat is out of Social Energy.')).toBeVisible()
+
+    mocked.state.social.energyBank.human = 2
+    rerender(<LiveSeasonConversation target={finn} />)
+    const restoredPower = Number(power.getAttribute('aria-valuenow'))
+    expect(send).toBeEnabled()
+    expect(draft).toHaveValue('What do you think?')
+    expect(restoredPower).toBeGreaterThan(0)
+
+    mocked.state.social.energyBank.human--
+    rerender(<LiveSeasonConversation target={finn} />)
+    expect(Number(power.getAttribute('aria-valuenow'))).toBeLessThan(restoredPower)
   })
 
   it('keeps an empty conversation compact and shows a character warning near the limit', () => {
@@ -607,7 +724,14 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(screen.queryByText('Помня предложението ти за Нова.')).not.toBeInTheDocument()
     expect(screen.queryByText('Not part of your conversation.')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Advanced game actions' })).not.toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'Take turns · next Finn' })).toBeInTheDocument()
+    const responders = screen.getByRole('group', { name: 'Who should reply?' })
+    const auto = within(responders).getByRole('button', { name: 'Take turns · next Finn' })
+    const manual = within(responders).getByRole('button', { name: 'Lia' })
+    expect(auto).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(manual)
+    expect(manual).toHaveAttribute('aria-pressed', 'true')
+    expect(auto).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(auto)
     fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), {
       target: { value: 'What should our next step be?' },
     })
@@ -622,7 +746,22 @@ describe('LIVE conversation within the normal Social panel', () => {
       'chat',
       expect.any(String)
     )
-    expect(screen.getByRole('option', { name: 'Take turns · next Lia' })).toBeInTheDocument()
+    expect(
+      within(responders).getByRole('button', { name: 'Take turns · next Lia' })
+    ).toHaveAttribute('aria-pressed', 'true')
+    const finnReply = within(responders).getByRole('button', { name: 'Finn' })
+    await waitFor(() => expect(finnReply).toBeEnabled())
+    fireEvent.click(finnReply)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), {
+      target: { value: 'Finn, what do you think?' },
+    })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+    expect(mocked.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ actor: { id: 'finn' } }),
+      'Finn, what do you think?',
+      'chat',
+      expect.any(String)
+    )
     fireEvent.change(screen.getByRole('combobox', { name: 'Conversation' }), {
       target: { value: '' },
     })

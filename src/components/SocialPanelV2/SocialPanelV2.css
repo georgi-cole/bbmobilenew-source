@@ -2416,24 +2416,19 @@
   background: rgba(255, 255, 255, 0.1);
 }
 
-.sp2-focus__meter::after {
+.sp2-focus__meter-pulse {
   position: absolute;
   inset: 0;
-  content: '';
   pointer-events: none;
   opacity: 0;
-}
-
-.sp2-focus__meter--pulse-up::after,
-.sp2-focus__meter--pulse-down::after {
   animation: sp2-relationship-meter-pulse 0.85s ease-out;
 }
 
-.sp2-focus__meter--pulse-up::after {
+.sp2-focus__meter-pulse--up {
   background: linear-gradient(90deg, transparent, rgba(134, 223, 182, 0.9), transparent);
 }
 
-.sp2-focus__meter--pulse-down::after {
+.sp2-focus__meter-pulse--down {
   background: linear-gradient(90deg, transparent, rgba(239, 114, 130, 0.88), transparent);
 }
 
@@ -2451,7 +2446,7 @@
   }
 }
 
-.sp2-focus__meter span {
+.sp2-focus__meter-fill {
   display: block;
   height: 100%;
   border-radius: inherit;
@@ -2568,9 +2563,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sp2-focus__meter--pulse-up::after,
-  .sp2-focus__meter--pulse-down::after {
+  .sp2-focus__meter-pulse {
     animation: none;
+  }
+
+  .sp2-focus__meter-fill {
+    transition: none;
   }
 }
 

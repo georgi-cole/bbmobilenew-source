@@ -39,8 +39,7 @@ import {
   parseLiveConfessionalReply,
   parseLiveConfessionalRequest,
   parseLiveSeasonChatRequest,
-  parseLiveSeasonReply,
-  prepareLiveSeasonReply,
+  resolveLiveSeasonReply,
 } from './seasonChatContext'
 import { boundedJson, fingerprint } from './seasonChatWire'
 
@@ -104,7 +103,7 @@ const unknownReply: Outcome = { status: 'fallback', reason: 'provider_result_unk
 const reservationLeaseMs = 45_000
 const appOrigins = new Set(['capacitor://localhost', 'https://localhost', LIVE_SEASON_WEB_ORIGIN])
 const outputTokenLimit: Record<Turn['kind'], number> = {
-  chat: 288,
+  chat: LIMIT.maxOutputTokens,
   initiative: 160,
   confessional: 144,
 }
@@ -115,7 +114,6 @@ function counts(season: Season | null, day: number) {
     delivered: today.filter(
       ({ kind, outcome }) => kind !== 'initiative' && outcome?.status === 'ok'
     ).length,
-    reserved: today.filter(({ kind, outcome }) => kind !== 'initiative' && !outcome).length,
     chatDelivered: today.filter(({ kind, outcome }) => kind === 'chat' && outcome?.status === 'ok')
       .length,
     chatReserved: today.filter(({ kind, outcome }) => kind === 'chat' && !outcome).length,
@@ -124,6 +122,10 @@ function counts(season: Season | null, day: number) {
       ({ kind, outcome }) => kind === 'confessional' && (!outcome || outcome.status === 'ok')
     ).length,
   }
+}
+
+function freeChatRepliesRemaining(daily: ReturnType<typeof counts>) {
+  return Math.max(0, LIMIT.freeChatInteractions - daily.chatDelivered - daily.chatReserved)
 }
 
 function latestCooldown(global: HostedLiveState['global'], now: number, hasBackups: boolean) {
@@ -152,14 +154,7 @@ function unavailable(
   const daily = counts(state.season, day)
   if (kind === 'initiative' && daily.initiatives >= LIMIT.dailyInitiatives)
     return 'initiative_limit'
-  if (kind !== 'initiative' && daily.delivered + daily.reserved >= LIMIT.dailyReplies)
-    return 'daily_limit'
-  if (
-    kind === 'chat' &&
-    !vip &&
-    daily.chatDelivered + daily.chatReserved >= LIMIT.freeChatInteractions
-  )
-    return 'vip_required'
+  if (kind === 'chat' && !vip && freeChatRepliesRemaining(daily) === 0) return 'vip_required'
   if (kind === 'confessional' && daily.confessionalCommitted >= LIMIT.dailyConfessionalReplies)
     return 'confessional_daily_limit'
   if (state.global.committed + LIMIT.reservationMicroEur > LIMIT.globalLimitMicroEur)
@@ -177,6 +172,8 @@ function status(
   vip: boolean
 ): LiveSeasonStatus {
   const daily = counts(state.season, day)
+  const seasonRequests = state.season?.requests.length ?? 0
+  const seasonRemaining = Math.max(0, LIMIT.seasonRequests - seasonRequests)
   const budget = summarizeLiveBudget(state.season?.budget ?? createLiveBudget())
   const pool = budget.pools.chat
   const reason =
@@ -199,29 +196,22 @@ function status(
     verified: state.season?.requests.some(({ outcome }) => outcome?.status === 'ok') ?? false,
     messages: state.season?.messages ?? [],
     limit: {
-      dailyReplies: vip ? LIMIT.dailyReplies : LIMIT.freeChatInteractions,
+      // Older clients use these counters for their battery. VIP chat now uses
+      // Social Energy, with the seasonal request ceiling still enforced here.
+      dailyReplies: vip ? LIMIT.seasonRequests : LIMIT.freeChatInteractions,
       deliveredReplies: daily.delivered,
-      remainingReplies: Math.max(
-        0,
-        Math.min(
-          LIMIT.dailyReplies - daily.delivered - daily.reserved,
-          vip
-            ? LIMIT.dailyReplies
-            : LIMIT.freeChatInteractions - daily.chatDelivered - daily.chatReserved
-        )
-      ),
+      remainingReplies: vip
+        ? seasonRemaining
+        : Math.min(seasonRemaining, freeChatRepliesRemaining(daily)),
+      ...(vip ? { socialEnergy: { freeRepliesRemaining: freeChatRepliesRemaining(daily) } } : {}),
       confessionalPower: {
         daily: LIMIT.dailyConfessionalReplies,
         remaining: Math.max(
           0,
-          Math.min(
-            LIMIT.dailyConfessionalReplies - daily.confessionalCommitted,
-            LIMIT.dailyReplies - daily.delivered - daily.reserved,
-            LIMIT.seasonRequests - (state.season?.requests.length ?? 0)
-          )
+          Math.min(LIMIT.dailyConfessionalReplies - daily.confessionalCommitted, seasonRemaining)
         ),
       },
-      seasonRequests: state.season?.requests.length ?? 0,
+      seasonRequests,
       seasonRequestLimit: LIMIT.seasonRequests,
       committedMicroEur: budget.total.committedMicroEur,
       seasonLimitMicroEur: LIVE_BUDGET_POLICY.aiLimitMicroEur,
@@ -271,9 +261,8 @@ function prepareOutcome(
     const reply = parseLiveConfessionalReply(replyText)
     if (reply) return { status: 'ok', confessionalReply: reply }
   }
-  if (replyText && turn.kind !== 'confessional') {
-    const parsed = parseLiveSeasonReply(replyText, turn.kind === 'initiative')
-    const reply = parsed && prepareLiveSeasonReply(turn, parsed, history)
+  if (turn.kind !== 'confessional') {
+    const reply = resolveLiveSeasonReply(turn, replyText, history)
     if (reply?.unavailableMove)
       return { status: 'fallback', reason: 'conversation_move_unavailable' }
     if (reply) {
@@ -529,6 +518,8 @@ export function createHostedSeasonChat({
       if (!season) return reject(state, 'season_limit')
       const reason = unavailable(state, day, turn.kind, keyId, now(), hasBackups, vip)
       if (reason) return reject(state, reason)
+      const costsSocialEnergy =
+        turn.kind === 'chat' && vip && freeChatRepliesRemaining(counts(season, day)) === 0
       let history: LiveSeasonMessage[] = []
       if (turn.kind !== 'confessional') {
         const context = turn.context
@@ -616,6 +607,10 @@ export function createHostedSeasonChat({
 
       // Only the request that committed the reservation can contact the providers.
       const result = await generateReply(turn, history, prompt, schema, global)
+      const outcome: Outcome =
+        costsSocialEnergy && result.outcome.status === 'ok' && 'receipt' in result.outcome
+          ? { status: 'ok', receipt: { ...result.outcome.receipt, socialEnergyCost: 1 } }
+          : result.outcome
       for (let settling = 0; settling < 8; settling++) {
         const fresh = await snapshot(owner, seasonId)
         const current = fresh.season
@@ -628,7 +623,7 @@ export function createHostedSeasonChat({
             : settleLiveBudget(current.budget, {
                 requestId: turn.requestId,
                 actualCostMicroEur: result.cost,
-                outcome: result.outcome.status === 'ok' ? 'delivered' : 'failed',
+                outcome: outcome.status === 'ok' ? 'delivered' : 'failed',
               })
         if (budget.status === 'denied') throw new Error('Missing LIVE reservation')
         const committed = fresh.global.committed + (result.cost ?? reservation) - reservation
@@ -660,21 +655,17 @@ export function createHostedSeasonChat({
           ...(result.rejectedKey ? { rejectedKey: keyId } : {}),
         }
         const lines =
-          turn.kind !== 'confessional' &&
-          result.outcome.status === 'ok' &&
-          'receipt' in result.outcome
-            ? replyMessages(turn, result.outcome.receipt, record.createdAt)
+          turn.kind !== 'confessional' && outcome.status === 'ok' && 'receipt' in outcome
+            ? replyMessages(turn, outcome.receipt, record.createdAt)
             : []
         const settled: Season = {
           budget: budget.state,
           pendingUntil: 0,
-          requests: current.requests.map((item) =>
-            item === record ? { ...item, outcome: result.outcome } : item
-          ),
+          requests: current.requests.map((item) => (item === record ? { ...item, outcome } : item)),
           messages: [...current.messages, ...lines],
         }
         if (await store.commit(owner, seasonId, fresh.revision, settledGlobal, settled))
-          return render(await snapshot(owner, seasonId), result.outcome)
+          return render(await snapshot(owner, seasonId), outcome)
       }
       throw new Error('Live database contention')
     }

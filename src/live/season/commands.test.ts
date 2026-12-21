@@ -5,6 +5,7 @@ import {
   pushIncomingInteraction,
   replaceRealityDomain,
   scheduleIncomingInteraction,
+  setInfoBankEntry,
 } from '../../social/socialSlice'
 import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
 import { isScheduledIncomingInteractionInvalidated } from '../../social/incomingInteractionValidity'
@@ -202,7 +203,7 @@ describe('authoritative LIVE conversation commands', () => {
       executeLiveConversationCommand(command({ kind: 'social', actionId: 'compliment' }, 'finn'))
     )
     expect(answer.status).toBe('unavailable')
-    expect(answer.reply).toContain('resources')
+    expect(answer.reply).toBe('This action needs 1 Social Energy (you have 0).')
     expect(state().social.reality).toBe(before)
     expect(state().social.actionHistory).toHaveLength(0)
     expect(
@@ -210,6 +211,17 @@ describe('authoritative LIVE conversation commands', () => {
         (choice) => choice.intent.actionId === 'compliment'
       )
     ).toMatchObject({ disabled: true, costs: { energy: 1 } })
+  })
+
+  it('names the missing Info when the player still has enough Social Energy', () => {
+    const { dispatch, state, command } = fixture()
+    dispatch(setInfoBankEntry({ playerId: 'human', value: 0 }))
+    const answer = dispatch(
+      executeLiveConversationCommand(command({ kind: 'social', actionId: 'share_intel' }, 'finn'))
+    )
+    expect(answer.status).toBe('unavailable')
+    expect(answer.reply).toBe('This action needs 100 Info (you have 0).')
+    expect(state().social.energyBank.human).toBe(20)
   })
 
   it('offers the same legal Safety conversations in pos_results', () => {
@@ -292,6 +304,45 @@ describe('authoritative LIVE conversation commands', () => {
         (choice) => choice.intent.interactionId === 'offer-finn'
       )
     ).toBe(false)
+  })
+
+  it('continues a Safety thank-you with the actual housemate reaction in the thread', () => {
+    const { dispatch, state, command } = fixture({ phase: 'social_2', povSavedId: 'finn' })
+    const opener = 'You took my name off the block. I will not forget that.'
+    dispatch(
+      pushIncomingInteraction({
+        id: 'safety-thanks',
+        fromId: 'finn',
+        type: 'compliment',
+        text: opener,
+        payload: { scenarioKey: 'post_veto_gratitude' },
+        createdAt: 100,
+        createdWeek: 2,
+        expiresAtWeek: 2,
+        createdDay: 2,
+        createdPhase: 'social_2',
+        read: false,
+        requiresResponse: true,
+        resolved: false,
+      })
+    )
+    const choice = getLiveConversationChoices(state(), 'finn').find(
+      (item) => item.intent.interactionId === 'safety-thanks'
+    )!
+    const result = dispatch(
+      executeLiveConversationCommand(
+        command(choice.intent, 'finn', { userText: 'Let’s share the relief.', source: 'ai' })
+      )
+    )
+    expect(result).toMatchObject({ status: 'completed', replySpeaker: 'housemate' })
+    expect(result.reply).not.toMatch(/^Finn (?:replies|says)/)
+    expect(
+      conversationTimeline([], state().game.liveSeason?.conversationEntries ?? [], 'finn')
+    ).toMatchObject([
+      { role: 'assistant', text: opener },
+      { role: 'user', text: 'Let’s share the relief.' },
+      { role: 'assistant', text: result.reply },
+    ])
   })
 
   it('creates a priced, named group using real consent and preserves its roster on retry', () => {

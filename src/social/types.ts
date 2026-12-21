@@ -429,6 +429,7 @@ export interface SocialPanelFocus {
   targetId: string
   actionId: string
   subjectId?: string
+  incomingRequestId?: string
 }
 
 export interface SocialState {

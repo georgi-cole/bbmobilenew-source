@@ -8,6 +8,7 @@ import {
   type LiveSeasonReplyEffect,
 } from '../../src/live/season/protocol'
 import { getSocialPersonality } from '../../src/social/socialPersonalityBank'
+import { isBeforeInitialNominations } from '../../src/social/lohConsultationCopy'
 import { getLivePreviewChatProfile } from './previewChatCharacter'
 import {
   LIVE_CONVERSATION_SOCIAL_ACTIONS,
@@ -257,6 +258,12 @@ const currentTargetTopic =
   /\b(?:(?:your|main|real|preferred)\s+(?:(?:main|real|preferred)\s+)?target|(?:are you|you are)\s+targeting)\b|(?:целта|мишената) ти|основната ти цел/u
 const explicitReplacement =
   /\b(?:replac\w*|backup|renominat\w*|backdoor)\b|заместни|замест[ив]|резервн/u
+const nominationTopic =
+  /\b(?:nominat\w*|nominees?|noms|targets?|block|pawn|replacement)\b|put(?:ting)? (?:up|on the block)|want out|номин|мишен|цел|пешка/u
+const directQuestion =
+  /^(?:who|what|which|whom|tell me|can you tell me|could you tell me|кого|кой|кои|какъв|какви|кажи|можеш ли)(?:\s|[?:,])/u
+const groupVoteQuestion =
+  /^(?:(?:who|whom|which nominee) (?:are|should|will|do) we (?:vot(?:e|ing)|evict(?:ing)?|send(?:ing)? home)\b|(?:who|which nominee) gets our vote\b|(?:за кого|кого) (?:ще|да) (?:гласуваме|изгоним|изпратим)(?=$|[\s?!.]))/u
 const negatedReplacement =
   /\b(?:not|instead of|rather than)\b[^.!?]{0,40}\b(?:replac\w*|backup|renominat\w*|backdoor)\b|не [^.!?]{0,40}(?:замест|резервн)/u
 const briefPreferenceFollowUp =
@@ -324,6 +331,105 @@ function currentEvictionPreference(context: LiveSeasonContext): string {
   return context.language === 'bg'
     ? 'От номинираните искам да отпадне ' + nominee.name + '. Решението е на гласуващите.'
     : 'Of the nominees, I want ' + nominee.name + ' out. The house has the vote.'
+}
+
+/** A question for the speaker is distinct from a collective alliance consultation. */
+function liveAllianceLohReply(request: LiveSeasonChatRequest) {
+  const c = request.context
+  const { alliance } = c
+  if (request.kind !== 'chat' || !alliance) return null
+  const question = questionWithoutGreeting(request.text)
+  const asksForReplacement = explicitReplacement.test(question)
+  if (
+    !directQuestion.test(question) ||
+    (!nominationTopic.test(question) && !asksForReplacement) ||
+    groupVoteQuestion.test(question) ||
+    !/(?:\b(?:you|u|your|ur)\b|(?:^|\s)(?:ти|твоите|твоята|твоят)(?=$|[\s?!.,]))/u.test(question) ||
+    /\b(?:we|our|everyone|alliance plan|as a group)\b/u.test(question) ||
+    /\b(?:did|yesterday|last (?:week|round|time)|next (?:week|round))\b/u.test(question) ||
+    asksForEvictionOpinion(question)
+  )
+    return null
+
+  const effect = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
+  const bg = c.language === 'bg'
+  const name = (id: string) => c.cast.find((person) => person.id === id)?.name
+  if (c.actor.id !== c.lohId) {
+    const holder = c.lohId && name(c.lohId)
+    if (!holder) return null
+    return {
+      text:
+        c.lohId === c.humanId
+          ? bg
+            ? 'Ти решаваш номинациите. Мога да ти кажа какво мисля за имената, които обмисляш.'
+            : 'You set the block. I can give you my read on the names you’re considering.'
+          : bg
+            ? `${holder} решава номинациите. Попитай за плана директно.`
+            : `${holder} sets the block. Ask them what they’re planning.`,
+      effect,
+    }
+  }
+  const shareableName = (id: string) =>
+    c.activeIds.includes(id) && !alliance.memberIds.includes(id) && !c.immuneIds.includes(id)
+      ? name(id)
+      : undefined
+  const plan = c.actor.ownNominationPlan
+  if (asksForReplacement) {
+    const replacementId = plan?.replacementId
+    const replacement =
+      replacementId &&
+      ['planned', 'initial_block_set'].includes(plan.status) &&
+      replacementId !== c.safetyWinnerId &&
+      replacementId !== c.safetySavedId &&
+      ![...revealedNominees(c), ...plan.nomineeIds].includes(replacementId) &&
+      (isBeforeInitialNominations(c.phase) ||
+        [
+          'nomination_results',
+          'pos_comp_announcement',
+          'pos_comp',
+          'pos_results',
+          'pos_ceremony',
+        ].includes(c.phase))
+        ? shareableName(replacementId)
+        : undefined
+    return {
+      text: replacement
+        ? bg
+          ? `Ако Силата отвори място, обмислям ${replacement} за заместник.`
+          : `If Safety opens a spot, I’m considering ${replacement} as my replacement nominee.`
+        : bg
+          ? 'Засега пазя за себе си кого обмислям за заместник.'
+          : 'I’m keeping my replacement plans to myself for now.',
+      effect,
+    }
+  }
+  const before = isBeforeInitialNominations(c.phase)
+  const nomineeIds = before
+    ? plan?.status === 'planned'
+      ? plan.nomineeIds
+      : []
+    : revealedNominees(c)
+  const nominees = nomineeIds
+    .map(before ? shareableName : name)
+    .filter((nominee): nominee is string => !!nominee)
+  if (!nominees.length || nominees.length !== nomineeIds.length)
+    return {
+      text: bg
+        ? 'Засега пазя за себе си кого обмислям да номинирам.'
+        : 'I’m keeping my nomination plans to myself for now.',
+      effect,
+    }
+  const names = new Intl.ListFormat(bg ? 'bg' : 'en').format(nominees)
+  return {
+    text: before
+      ? bg
+        ? `Обмислям да номинирам ${names}.`
+        : `I’m planning to nominate ${names}.`
+      : bg
+        ? `Сега номинираните са ${names}.`
+        : `The current nominees are ${names}.`,
+    effect,
+  }
 }
 
 function asksAboutSafetyPreference(text: string) {
@@ -505,12 +611,12 @@ export function buildLiveSeasonChatInput(
           ...(c.alliance
             ? [
                 'Everyone listed can hear. Use only this group’s history and facts. Keep DMs, other alliances and private listener details out.',
-                'Group plans, including whom to vote out, use social consult_alliance with this allianceId. Use only management moves for this group. Keep private pacts, voting vows, direct power questions, incoming offers and investigations in DMs.',
+                'When the player asks for a collective plan, use social consult_alliance with this allianceId. A question about your own decision is dialogue. Keep private pacts, voting vows, incoming offers and investigations in DMs.',
               ]
             : [
                 'Keep group transcripts separate. A clear private pact proposal or assent uses alliance/pact, other fields null. Feelings, questions about pacts and hypotheticals use null intent. Reassure means the player reassures you.',
                 'Use social ask_loh_target for your opening nomination or explicit replacement plans and ask_safety_plan for your own Safety use. Questions like "Who do you want up for eviction?" or "Who would you vote out?" ask for your opinion. Answer with null intent, and if nominations have been revealed, keep voting preferences to those nominees. Give no subject ID for plan questions. Only the holder has a Safety plan; wishes about another person’s Safety are opinions. Veto means Safety. Honor listenerDisclosure, including decoys. Invent no targets or guarantees.',
-                'Use incoming with the exact interactionId and choiceId for a pending offer. Never reopen a closed offer or invent a duplicate deal.',
+                'Use incoming with the exact interactionId and choiceId only when the player clearly chooses a pending offer response. Acknowledgments and reports of something the player already did are dialogue. Never reopen a closed offer or invent a duplicate deal.',
                 'The game reads vote promises from the player’s own words. Reply naturally and never claim one was recorded or carry a promise into a different conversation. Asking you to vote uses social rally_votes_against. Speculation has null intent. Reciprocal or conditional deals, future votes and custom pact durations need clarification. Protect means the player protects you.',
                 'Use investigate with the current leader or Safety holder as subjectId when asked to contact them; check_report is for an existing report. A scheduled report is still pending. Never promise an unrecorded task.',
               ]),
@@ -896,24 +1002,17 @@ function groundLiveSeasonReply(
 ): NonNullable<ReturnType<typeof parseLiveSeasonReply>> {
   const c = request.context
   const question = questionWithoutGreeting(request.text)
-  const asksForOpinion = request.kind === 'chat' && !c.alliance && asksForEvictionOpinion(question)
-  const directQuestion =
-    /^(?:who|what|which|whom|tell me|can you tell me|could you tell me|кого|кой|кои|какъв|какви|кажи|можеш ли)(?:\s|[?:,])/u.test(
-      question
-    )
+  const asksForOpinion =
+    request.kind === 'chat' &&
+    !c.alliance &&
+    (asksForEvictionOpinion(question) || groupVoteQuestion.test(question))
+  const isDirectQuestion = directQuestion.test(question)
   const hypotheticalOrPast =
     /\b(?:if|would|should|maybe|did|yesterday|already)\b|(?:^|\s)(?:ако|вчера|вече|бих|трябва)(?:\s|[?,])/u.test(
       question
     )
-  const nominationTopic =
-    /\b(?:nominat\w*|nominees?|noms|targets?|block|pawn|replacement)\b|putting up|put on|want out|номин|мишен|цел|пешка/u.test(
-      question
-    )
+  const asksAboutNominations = nominationTopic.test(question)
   const asksAboutSafety = safetyTopic.test(question)
-  const groupVoteQuestion =
-    /^(?:(?:who|which nominee) (?:are|should|will|do) we (?:vot(?:e|ing)|evict(?:ing)?|send(?:ing)? home)\b|(?:who|which nominee) gets our vote\b|(?:за кого|кого) (?:ще|да) (?:гласуваме|изгоним|изпратим)(?=$|[\s?!.]))/u.test(
-      question
-    )
   const zero = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
   const reply =
     modelReply.intent?.kind === 'vote_commitment'
@@ -987,7 +1086,7 @@ function groundLiveSeasonReply(
     )
       return planInquiry({ kind: 'social', actionId: 'ask_safety_plan' })
   }
-  if (request.kind === 'chat' && c.alliance && groupVoteQuestion)
+  if (request.kind === 'chat' && c.alliance && groupVoteQuestion.test(question))
     return {
       ...reply,
       effect: zero,
@@ -1018,7 +1117,7 @@ function groundLiveSeasonReply(
     !c.alliance &&
     !asksForOpinion &&
     c.actor.id === c.lohId &&
-    ((directQuestion && !hypotheticalOrPast && nominationTopic) ||
+    ((isDirectQuestion && !hypotheticalOrPast && asksAboutNominations) ||
       nominationClarification.test(question) ||
       personalNominationQuestion.test(question) ||
       (namesRequest.test(question) &&
@@ -1101,8 +1200,8 @@ function groundLiveSeasonReply(
       }
     return { ...groundedReply, intent }
   }
-  if (request.kind === 'chat' && directQuestion && !hypotheticalOrPast) {
-    if (c.alliance && (nominationTopic || asksAboutSafety))
+  if (request.kind === 'chat' && isDirectQuestion && !hypotheticalOrPast) {
+    if (c.alliance && (asksAboutNominations || asksAboutSafety))
       return {
         ...reply,
         effect: zero,
@@ -1126,6 +1225,8 @@ export function prepareLiveSeasonReply(
 ): NonNullable<ReturnType<typeof parseLiveSeasonReply>> & { unavailableMove?: true } {
   const c = request.context
   const zero = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
+  const allianceLohReply = liveAllianceLohReply(request)
+  if (allianceLohReply) return allianceLohReply
   if (request.kind === 'chat' && !c.alliance) {
     const privateHistory = messages.filter(
       (message) => message.targetId === c.actor.id && !message.allianceId
@@ -1213,4 +1314,13 @@ export function prepareLiveSeasonReply(
     effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
     unavailableMove: true,
   }
+}
+
+export function resolveLiveSeasonReply(
+  request: LiveSeasonChatRequest,
+  replyText: string | null,
+  messages: readonly LiveSeasonMessage[]
+): ReturnType<typeof prepareLiveSeasonReply> | null {
+  const parsed = replyText && parseLiveSeasonReply(replyText, request.kind === 'initiative')
+  return parsed ? prepareLiveSeasonReply(request, parsed, messages) : liveAllianceLohReply(request)
 }

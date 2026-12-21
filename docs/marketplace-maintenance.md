@@ -44,6 +44,11 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-21 reviewed the Live Chat allowance and Social fixes. Everyone gets
+  five free player turns per game day. VIP enables additional turns for one
+  in-game Social Energy each. The catalog's VIP benefit, checkout, and price
+  still describe the current offer.
+
 - 2026-12-18 reviewed the Live Chat conduct rules and relationship effects.
   Players can use scripted Social moves after a Live Chat suspension. The
   conduct rules apply at the account level. Store prices and product benefits
