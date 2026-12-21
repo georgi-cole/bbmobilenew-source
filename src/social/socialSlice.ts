@@ -36,8 +36,10 @@ import type {
 } from './types'
 import type { RealityDeadline } from './reality/types'
 import { SOCIAL_INITIAL_STATE } from './constants'
+import { grantSocialEnergyAdReward } from '../store/adsSlice'
 import { restoreWeekendDebugSnapshot } from '../features/weekend/weekendDebugActions'
 import { socialConfig } from './socialConfig'
+import { SOCIAL_RESOURCE_CALIBRATION } from './socialResourceCalibration'
 import {
   appendSocialMemoryEvent,
   applySocialMemoryDelta,
@@ -116,6 +118,21 @@ function clampBank(
   )
 }
 
+function consumeRewardedSocialEnergy(state: SocialState, playerId: string, nextEnergy: number) {
+  const reward = state.rewardedSocialEnergy
+  if (reward?.playerId !== playerId) return
+  const spent = (state.energyBank[playerId] ?? 0) - nextEnergy
+  if (spent <= 0) return
+  if (spent >= reward.remaining) delete state.rewardedSocialEnergy
+  else reward.remaining -= spent
+}
+
+function updateEnergyBankEntry(state: SocialState, playerId: string, value: number) {
+  const energy = clampSocialResource(value, 'energy')
+  consumeRewardedSocialEnergy(state, playerId, energy)
+  state.energyBank[playerId] = energy
+}
+
 type RealityActualVoteInput = {
   actorId: string
   targetId: string
@@ -167,7 +184,10 @@ const socialSlice = createSlice({
       state.participation = normalizeSocialParticipation(action.payload)
     },
     engineReady(state, action: PayloadAction<{ budgets: Record<string, number> }>) {
-      state.energyBank = clampBank(action.payload.budgets, 'energy')
+      const bank = clampBank(action.payload.budgets, 'energy')
+      const playerId = state.rewardedSocialEnergy?.playerId
+      if (playerId) consumeRewardedSocialEnergy(state, playerId, bank[playerId] ?? 0)
+      state.energyBank = bank
     },
     /** Signals the engine has finished a phase; report is written via setLastReport. */
     engineComplete() {},
@@ -190,19 +210,28 @@ const socialSlice = createSlice({
       state.influenceWeights[actorId][decisionType] = weights
     },
     /** Set a player's energy bank value directly. */
-    setEnergyBankEntry(state, action: PayloadAction<{ playerId: string; value: number }>) {
-      state.energyBank[action.payload.playerId] = clampSocialResource(
-        action.payload.value,
-        'energy'
-      )
+    setEnergyBankEntry(
+      state,
+      action: PayloadAction<{ playerId: string; value: number; discardRewardedEnergy?: boolean }>
+    ) {
+      const { playerId, value, discardRewardedEnergy } = action.payload
+      if (discardRewardedEnergy && state.rewardedSocialEnergy?.playerId === playerId)
+        delete state.rewardedSocialEnergy
+      updateEnergyBankEntry(state, playerId, value)
     },
     /** Add a delta to a player's energy bank and preserve resource invariants. */
     applyEnergyDelta(state, action: PayloadAction<{ playerId: string; delta: number }>) {
       const current = state.energyBank[action.payload.playerId] ?? 0
-      state.energyBank[action.payload.playerId] = clampSocialResource(
-        current + action.payload.delta,
-        'energy'
+      updateEnergyBankEntry(state, action.payload.playerId, current + action.payload.delta)
+    },
+    expireRewardedSocialEnergy(state) {
+      const reward = state.rewardedSocialEnergy
+      if (!reward) return
+      state.energyBank[reward.playerId] = Math.max(
+        0,
+        (state.energyBank[reward.playerId] ?? 0) - reward.remaining
       )
+      delete state.rewardedSocialEnergy
     },
     /** Set a player's influence bank value directly. */
     setInfluenceBankEntry(state, action: PayloadAction<{ playerId: string; value: number }>) {
@@ -312,6 +341,7 @@ const socialSlice = createSlice({
       )
       const actorIds = new Set(action.payload)
       for (const actorId of actorIds) {
+        consumeRewardedSocialEnergy(state, actorId, 0)
         delete state.energyBank[actorId]
         delete state.influenceBank[actorId]
         delete state.infoBank[actorId]
@@ -405,10 +435,7 @@ const socialSlice = createSlice({
         projectRealityRelationshipsIntoLegacy(retained, state.relationships)
       }
       state.realitySimulation = normalizeRealitySimulationState(simulation)
-      state.energyBank[actorId] = clampSocialResource(
-        (state.energyBank[actorId] ?? 0) + energyDelta,
-        'energy'
-      )
+      updateEnergyBankEntry(state, actorId, (state.energyBank[actorId] ?? 0) + energyDelta)
       if (influenceDelta !== 0) {
         state.influenceBank[actorId] = clampSocialResource(
           (state.influenceBank[actorId] ?? 0) + influenceDelta,
@@ -990,7 +1017,7 @@ const socialSlice = createSlice({
       const { playerId, week, timestamp } = action.payload
       const now = timestamp ?? Date.now()
 
-      state.energyBank[playerId] = 0
+      updateEnergyBankEntry(state, playerId, 0)
       state.influenceBank[playerId] = 0
       state.infoBank[playerId] = 0
 
@@ -1192,6 +1219,22 @@ const socialSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
+      .addCase(grantSocialEnergyAdReward, (state, { payload }) => {
+        const { playerId, gameId, day } = payload
+        const before = state.energyBank[playerId] ?? 0
+        const energy = clampSocialResource(
+          before + SOCIAL_RESOURCE_CALIBRATION.rewardedRechargeEnergy,
+          'energy'
+        )
+        if (energy <= before) return
+        state.energyBank[playerId] = energy
+        state.rewardedSocialEnergy = {
+          playerId,
+          gameId,
+          day,
+          remaining: (state.rewardedSocialEnergy?.remaining ?? 0) + energy - before,
+        }
+      })
       .addCase(restoreWeekendDebugSnapshot, (_state, action) => action.payload.social)
       .addMatcher(
         (action) => action.type === 'game/resetGame',
@@ -1208,6 +1251,7 @@ export const {
   influenceUpdated,
   setEnergyBankEntry,
   applyEnergyDelta,
+  expireRewardedSocialEnergy,
   setInfluenceBankEntry,
   applyInfluenceDelta,
   setInfoBankEntry,

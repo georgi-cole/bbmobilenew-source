@@ -44,6 +44,11 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-21 reviewed the optional Social Energy recharge. Up to five completed
+  ads per UTC calendar day grant three temporary Energy each. Unused ad Energy
+  expires at the next in-game day. Checkout and VIP benefits still match the
+  current offer.
+
 - 2026-12-21 reviewed the Live Chat allowance and Social fixes. Everyone gets
   five free player turns per game day. VIP enables additional turns for one
   in-game Social Energy each. The catalog's VIP benefit, checkout, and price

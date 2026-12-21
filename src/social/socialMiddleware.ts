@@ -2642,7 +2642,13 @@ export const socialMiddleware: Middleware = (api) => (next) => (action) => {
     if (winner?.isUser) {
       const restoredEnergy =
         getEffectiveSocialMode(prevState) === 'drama' ? HUMAN_SOCIAL_ALLOWANCE : DEFAULT_ENERGY
-      api.dispatch(setEnergyBankEntry({ playerId: winnerId, value: restoredEnergy }))
+      api.dispatch(
+        setEnergyBankEntry({
+          playerId: winnerId,
+          value: restoredEnergy,
+          discardRewardedEnergy: true,
+        })
+      )
     }
 
     return result

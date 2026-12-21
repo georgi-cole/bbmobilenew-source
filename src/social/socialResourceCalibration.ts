@@ -75,7 +75,7 @@ export const SOCIAL_RESOURCE_CALIBRATION = {
     coLoh: { energy: 2, influence: 12 },
   },
   secretMissionInfluence: 75,
-  rewardedRechargeEnergy: 6,
+  rewardedRechargeEnergy: 3,
 } as const
 
 export function calibratedEnergyCap(mode: CalibratedSocialMode): number {

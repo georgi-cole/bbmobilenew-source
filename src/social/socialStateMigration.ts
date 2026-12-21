@@ -155,5 +155,23 @@ export function migrateSocialState(raw: SocialState): SocialState {
   migrated.reality = normalizeRealityDomainState(input.reality, migrated.relationships)
   migrateDramaAlliances(migrated.reality, migrated.dramaNetwork.alliances)
 
+  const reward = input.rewardedSocialEnergy
+  if (
+    typeof reward?.gameId === 'string' &&
+    typeof reward.playerId === 'string' &&
+    Number.isInteger(reward.day) &&
+    typeof reward.remaining === 'number' &&
+    Number.isFinite(reward.remaining) &&
+    reward.remaining > 0 &&
+    (migrated.energyBank[reward.playerId] ?? 0) > 0
+  ) {
+    migrated.rewardedSocialEnergy = {
+      ...reward,
+      remaining: Math.min(reward.remaining, migrated.energyBank[reward.playerId]),
+    }
+  } else {
+    delete migrated.rewardedSocialEnergy
+  }
+
   return migrated
 }

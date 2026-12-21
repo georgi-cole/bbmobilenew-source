@@ -176,7 +176,7 @@ These are opt-in; the user must tap "Watch Ad" to proceed.
 | Placement                        | Trigger                                                                                                                     | Reward                                                                                                                | Limit                                                         |
 | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | `competition_retry`              | User finishes last in a LOH or POS competition (except during the Final-3 week)                                             | Re-enter the competition (native wrapper controls re-entry UX)                                                        | No daily limit (suppressed automatically during Final-3 week) |
-| `social_energy_recharge`         | User's social energy drops to 0 **and** week ≠ 1 **and** not Final-3 week **and** current phase is `social_1` or `social_2` | +6 social energy                                                                                                      | Once per day                                                  |
+| `social_energy_recharge`         | User's social energy drops to 0 **and** week ≠ 1 **and** not Final-3 week **and** current phase is `social_1` or `social_2` | +3 Social Energy for the rest of the game day                                                                         | Up to five completed ads per UTC calendar day                 |
 | `public_meter_audience_insight`  | User's public approval is below 40% in Public Mode                                                                          | One qualitative Focus Group insight drawn from the player's real audience-model history; **does not change approval** | Once per day                                                  |
 | `eviction_vote_breakdown`        | Optional ballot reveal                                                                                                      | Reveal who voted for whom                                                                                             | Current reveal                                                |
 | `vox_nomination_breakdown`       | Vox nomination prompt / Confessional                                                                                        | Reveal secret nomination ballots                                                                                      | Current reveal                                                |
@@ -194,7 +194,7 @@ These are opt-in; the user must tap "Watch Ad" to proceed.
 All ad requests pass through `canShowAd(placement, state, options)` in `adsService.ts`:
 
 1. **No Ads / VIP** — effective No Ads ownership suppresses automatic interstitials but never voluntary rewarded placements.
-2. **Daily limit** — if `state.ads.dailyUsage[placement]` equals today's ISO date string (`YYYY-MM-DD`), the call is a no-op.
+2. **Daily limit** — Social Energy recharge counts completed ads per UTC calendar day. Other daily-limited placements use `state.ads.dailyUsage[placement]` to allow one completion per UTC date.
 3. **Final-3 week guard** — `competition_retry` is suppressed when `options.isFinal3Week === true` (≤ 3 players alive).
 4. **Automatic break ledger** — each phase-driven commercial beat has a stable key persisted in `ads.automaticBreaks`; once handled, the same beat is not queued again after reload/re-render.
 
@@ -206,7 +206,11 @@ The `social_energy_recharge` prompt is only shown when **all** of the following 
 - `alivePlayers.length > 3` (not the Final-3 week)
 - `game.phase === 'social_1' || game.phase === 'social_2'` (currently in a social phase)
 - User's social energy is `0`
-- Daily limit not already reached
+- Fewer than five recharge ads have completed on the current UTC calendar date
+
+The reward adds 3 Social Energy. Social spending uses ad energy first. Any
+unused ad energy expires when the in-game day changes. The calendar-day ad
+count persists across saves and game days.
 
 Rewarded usage is recorded on completion. Native interstitial usage is recorded
 after successful presentation/dismissal. Failed or dismissed rewards do not
@@ -302,7 +306,7 @@ Examples:
 // competition_retry — no extra payload needed
 window.onAdRewardGranted('competition_retry')
 
-// social_energy_recharge — no extra payload needed (game adds +6 energy)
+// social_energy_recharge — no extra payload needed (game adds +3 energy for the current game day)
 window.onAdRewardGranted('social_energy_recharge')
 
 // public_meter_audience_insight — no payload needed.

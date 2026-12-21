@@ -146,7 +146,11 @@ import {
   type SocialModuleAvailability,
 } from '../../social/socialModuleAvailability'
 import { isPublicModeEnabled, isSocialModeEnabled } from '../../modes/gameModes'
-import { showRewarded, canShowAd } from '../../services/ads/adsService'
+import {
+  showRewarded,
+  canShowAd,
+  SOCIAL_ENERGY_RECHARGE_REWARD,
+} from '../../services/ads/adsService'
 import {
   getAdAvailabilityMessage,
   subscribeAdAvailability,
@@ -1207,7 +1211,7 @@ function FullGameScreen() {
   /* eslint-disable react-hooks/set-state-in-effect -- Preserve established synchronous ad-prompt timing during the orchestration extraction. */
 
   // ── Ad hook: social_energy_recharge ──────────────────────────────────────
-  // Show a rewarded prompt when the user's social energy hits 0 (once per day).
+  // Offer another recharge when energy reaches zero and today's ad allowance remains.
   // Guards: week is not 1, not final-3 week, phase is social_1 or social_2.
   const userEnergy = useAppSelector((s: RootState) =>
     humanPlayer ? (s.social?.energyBank?.[humanPlayer.id] ?? 0) : 0
@@ -1227,7 +1231,8 @@ function FullGameScreen() {
       inSocialPhase
     ) {
       const state = storeRef.current.getState()
-      if (canShowAd('social_energy_recharge', state)) {
+      const eligible = canShowAd('social_energy_recharge', state)
+      if (eligible) {
         if (import.meta.env.DEV) {
           console.log(
             '[ads] social_energy_recharge prompt shown — week:',
@@ -1236,8 +1241,8 @@ function FullGameScreen() {
             game.phase
           )
         }
-        setShowEnergyRechargePrompt(true)
       }
+      setShowEnergyRechargePrompt(eligible)
     } else {
       if (import.meta.env.DEV && energyIsZero) {
         console.log(
@@ -2843,8 +2848,8 @@ function FullGameScreen() {
           <AdPrompt
             icon="⚡"
             title="Out of Energy!"
-            description="Watch a short ad to recharge +6 social energy and keep playing."
-            watchLabel="Watch Ad for +6 Energy"
+            description={`Watch a short ad for +${SOCIAL_ENERGY_RECHARGE_REWARD} Social Energy for the rest of this game day.`}
+            watchLabel={`Watch Ad for +${SOCIAL_ENERGY_RECHARGE_REWARD} Energy`}
             onWatch={() => {
               if (adPending) return
               requestRewardedPrompt({
