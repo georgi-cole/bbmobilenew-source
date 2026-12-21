@@ -23,6 +23,8 @@ export function matchesLiveSeasonRequest(
   return (
     receipt.requestId === request.requestId &&
     receipt.kind === request.kind &&
+    (receipt.socialEnergyCost === undefined ||
+      (receipt.kind === 'chat' && receipt.socialEnergyCost === 1)) &&
     receipt.seasonId === context.seasonId &&
     receipt.day === context.day &&
     receipt.phase === context.phase &&

@@ -244,6 +244,29 @@ describe('hosted Supabase LIVE pilot', () => {
       body: JSON.stringify(body),
     })
 
+  it('answers the selected alliance leader from the game plan even if Gemini truncates its reply', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async () => {
+      const { candidates, usageMetadata } = await providerResponse('{"reply":').json()
+      candidates[0].finishReason = 'MAX_TOKENS'
+      return Response.json({ candidates, usageMetadata })
+    })
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const request = groupNominationQuestion()
+    const result = await (await handle(post('chat', request))).json()
+    expect(result).toMatchObject({
+      status: 'ok',
+      receipt: { targetId: 'lia', text: 'I’m planning to nominate Blue and Remy.' },
+      chat: { limit: { deliveredReplies: 1 } },
+    })
+    expect(result.receipt.intent).toBeUndefined()
+    expect(fetchProvider).toHaveBeenCalledOnce()
+  })
+
   it('blocks moderated messages and suspends the account across seasons before provider calls', async () => {
     let decision = 0
     let strikes = 0
@@ -432,8 +455,51 @@ describe('hosted Supabase LIVE pilot', () => {
     expect(await (await verify('valid-proof')).json()).toEqual({ active: true })
     expect(await (await handle(post('chat', next))).json()).toMatchObject({
       status: 'ok',
-      chat: { limit: { dailyReplies: 30, remainingReplies: 24 } },
+      receipt: { socialEnergyCost: 1 },
+      chat: { limit: { socialEnergy: { freeRepliesRemaining: 0 } } },
     })
+    expect(await (await handle(post('check-reply', next))).json()).toMatchObject({
+      status: 'ok',
+      receipt: { socialEnergyCost: 1 },
+    })
+    expect(fetchProvider).toHaveBeenCalledTimes(6)
+  })
+
+  it('gives VIP members five free chat replies per game day', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+    const handle = createHostedSeasonChat({
+      store: { ...hostedStore(), hasVip: async () => true },
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const failTurn = async (id: string, freeRepliesRemaining: number) => {
+      fetchProvider.mockResolvedValueOnce(providerResponse('{}'))
+      const result = await (await handle(post('chat', command(id)))).json()
+      expect(result).toMatchObject({
+        status: 'fallback',
+        chat: { limit: { socialEnergy: { freeRepliesRemaining } } },
+      })
+      expect(result).not.toHaveProperty('receipt')
+    }
+    await failTurn('vip-failed-free-turn', 5)
+    for (let turn = 0; turn < 5; turn++) {
+      const result = await (await handle(post('chat', command('vip-free-' + turn)))).json()
+      expect(result).toMatchObject({
+        status: 'ok',
+        chat: { limit: { socialEnergy: { freeRepliesRemaining: 4 - turn } } },
+      })
+      expect(result.receipt).not.toHaveProperty('socialEnergyCost')
+    }
+    await failTurn('vip-failed-paid-turn', 0)
+    const nextDay = command('vip-next-day')
+    nextDay.context = { ...nextDay.context, day: nextDay.context.day + 1 }
+    const result = await (await handle(post('chat', nextDay))).json()
+    expect(result).toMatchObject({
+      status: 'ok',
+      chat: { limit: { socialEnergy: { freeRepliesRemaining: 4 } } },
+    })
+    expect(result.receipt).not.toHaveProperty('socialEnergyCost')
   })
 
   it('reports the hosted Confessional allocation and admits a social reply after it is used', async () => {
@@ -463,6 +529,39 @@ describe('hosted Supabase LIVE pilot', () => {
     ).toMatchObject({ reason: 'confessional_daily_limit' })
     expect((await (await handle(post('chat', command('still-social')))).json()).status).toBe('ok')
     expect(fetchProvider).toHaveBeenCalledTimes(budget + 1)
+  })
+
+  it('keeps hosted VIP chat paid beyond the old shared daily quota', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async (_url, init) =>
+      JSON.parse(String(init?.body)).generationConfig.responseJsonSchema.required.length === 1
+        ? providerResponse('{"reply":"I am listening."}')
+        : providerResponse()
+    )
+    const handle = createHostedSeasonChat({
+      store: { ...hostedStore(), hasVip: async () => true },
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    for (let turn = 0; turn < LIVE_SEASON_TEST_POLICY.dailyConfessionalReplies; turn++) {
+      const result = await (
+        await handle(post('confessional', confessional(`diary-${turn}`)))
+      ).json()
+      expect(result.status).toBe('ok')
+    }
+    for (let turn = 0; turn <= LIVE_SEASON_TEST_POLICY.dailyReplies; turn++) {
+      clock += 60_000
+      const result = await (await handle(post('chat', command(`vip-social-${turn}`)))).json()
+      expect(result.status).toBe('ok')
+      expect(result.receipt.socialEnergyCost).toBe(
+        turn < LIVE_SEASON_TEST_POLICY.freeChatInteractions ? undefined : 1
+      )
+    }
+    expect(
+      await (await handle(post('confessional', confessional('diary-extra')))).json()
+    ).toMatchObject({
+      reason: 'confessional_daily_limit',
+    })
   })
 
   it('accepts any signed-in player and keeps receipts private across workers', async () => {
@@ -979,6 +1078,29 @@ function groupCommand(id = 'group-turn', actorId = 'lia', memberIds = ['human', 
       memberIds,
     },
   ]
+  return request
+}
+
+function groupNominationQuestion() {
+  const request = groupCommand()
+  request.text = 'who are u thinking of putting up'
+  request.context.language = 'en'
+  request.context.day = 2
+  request.context.cast = request.context.cast.map((person) => ({
+    ...person,
+    name:
+      ({ nova: 'Blue', rae: 'Remy', ali: 'Rune' } as Record<string, string>)[person.id] ??
+      person.name,
+  }))
+  request.context.actor.ownNominationPlan = {
+    revision: 1,
+    status: 'planned',
+    strategy: 'direct',
+    nomineeIds: ['nova', 'rae'],
+    targetId: 'nova',
+    replacementId: 'ali',
+    pawnIds: ['rae'],
+  }
   return request
 }
 
@@ -2944,7 +3066,7 @@ describe('bounded alliance group dialogue', () => {
 
   it('routes group plan inquiries through scoped consultation and parses explicit invitation swaps', () => {
     const request = groupCommand()
-    request.text = 'What is your nomination plan?'
+    request.text = 'What is our nomination plan?'
     const plain = { text: 'Let’s discuss the plan.', effect: ZERO }
     expect(prepareLiveSeasonReply(request, plain)).toMatchObject({
       intent: { kind: 'social', actionId: 'consult_alliance', allianceId: 'circle' },
@@ -2972,4 +3094,83 @@ describe('bounded alliance group dialogue', () => {
       )
     ).toMatchObject({ intent: { leaveAllianceId: 'old-group' } })
   })
+
+  it('uses the selected leader’s opening slate and keeps a same-alliance replacement private', () => {
+    const request = groupNominationQuestion()
+    const reply = {
+      text: 'Bleu and Bella. I would put up Rune next.',
+      effect: ZERO,
+      intent: { kind: 'social' as const, actionId: 'consult_alliance' },
+    }
+    expect(prepareLiveSeasonReply(request, reply)).toEqual({
+      text: 'I’m planning to nominate Blue and Remy.',
+      effect: ZERO,
+    })
+    request.text = 'Who would you put up as a replacement if Safety is used?'
+    expect(prepareLiveSeasonReply(request, reply)).toEqual({
+      text: 'I’m keeping my replacement plans to myself for now.',
+      effect: ZERO,
+    })
+    request.context.actor.ownNominationPlan!.replacementId = 'finn'
+    expect(prepareLiveSeasonReply(request, reply)).toMatchObject({
+      text: 'If Safety opens a spot, I’m considering finn as my replacement nominee.',
+    })
+    request.context.phase = 'pos_ceremony_results'
+    request.context.nomineeIds = ['nova', 'finn']
+    request.text = 'Who are you putting on the block?'
+    expect(prepareLiveSeasonReply(request, reply)).toMatchObject({
+      text: 'The current nominees are Blue and finn.',
+    })
+  })
+
+  it('lets the selected non-LOH reply without disclosing the leader’s slate', () => {
+    const request = groupNominationQuestion()
+    request.context.actor = { ...request.context.actor, id: 'ali', ownNominationPlan: undefined }
+    expect(
+      prepareLiveSeasonReply(request, {
+        text: 'Here are the nominations.',
+        effect: ZERO,
+        intent: { kind: 'social', actionId: 'consult_alliance' },
+      })
+    ).toEqual({ text: 'lia sets the block. Ask them what they’re planning.', effect: ZERO })
+  })
+
+  it('keeps a private question about whom to vote off as discussion', () => {
+    expect(
+      prepareLiveSeasonReply(
+        command(
+          'vote-read',
+          { language: 'en', phase: 'social_2', nomineeIds: ['rae', 'nova'] },
+          'whom should we vote off'
+        ),
+        {
+          text: 'Of the nominees, I think Rae is more dangerous.',
+          effect: ZERO,
+          intent: { kind: 'social', actionId: 'rally_votes_against', subjectId: 'rae' },
+        }
+      )
+    ).toEqual({ text: 'Of the nominees, I think Rae is more dangerous.', effect: ZERO })
+  })
+
+  it.each([
+    'As promised i took you off',
+    'Happy to have helped',
+    'i do',
+    ':)',
+    'what is that supposed to mean?',
+  ])(
+    'keeps a conversational acknowledgment as dialogue even when Gemini picks a move: %s',
+    (message) => {
+      const request = command('acknowledgment', { language: 'en' }, message)
+      const reply = {
+        text: 'I appreciate it. I’ll remember you came through.',
+        effect: ZERO,
+        intent: { kind: 'incoming' as const, interactionId: 'quinn-offer', choiceId: 'relief' },
+      }
+      expect(prepareLiveSeasonReply(request, reply)).toEqual({
+        text: reply.text,
+        effect: ZERO,
+      })
+    }
+  )
 })

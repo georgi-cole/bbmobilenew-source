@@ -43,6 +43,12 @@ export function isUnrequestedSocialIntent(
 ): boolean {
   if (isPlainPersonalDisclosure(message)) return true
   if (
+    /^(?:(?:glad|happy) (?:to (?:have )?help(?:ed)?|I could help)|i do|what (?:is|was) that supposed to mean|[:;]-?[)D]|(?:as (?:i )?promised[, ]+)?i (?:took you off(?: the block)?|saved you|used safety on you))[?.!]*$/iu.test(
+      message.trim()
+    )
+  )
+    return true
+  if (
     intent.kind === 'social' &&
     privateRapportActions.has(intent.actionId ?? '') &&
     /^(?:how are you(?: doing| feeling| holding up)?|are you (?:doing )?(?:ok(?:ay)?|all right)|как си|добре ли си|tu vas bien|comment vas-tu)(?:,? [\p{L}'’-]+)?[?!.]*$/iu.test(

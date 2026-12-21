@@ -12,15 +12,21 @@ import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
  */
 
 import type { AppDispatch, RootState } from '../../store/store'
-import { recordAdShown } from '../../store/adsSlice'
+import {
+  getSocialEnergyRechargeCount,
+  grantSocialEnergyAdReward,
+  recordAdShown,
+  SOCIAL_ENERGY_RECHARGE_DAILY_LIMIT,
+  todayAdDate,
+} from '../../store/adsSlice'
 import { hasEffectiveStoreEntitlement } from '../../vip/effectiveEntitlements'
 import { IS_MOBILE_DEV_BUILD } from '../../config/buildTarget'
-import { setEnergyBankEntry } from '../../social/socialSlice'
+import { SOCIAL_RESOURCE_CALIBRATION } from '../../social/socialResourceCalibration'
 import { subscribePlayerSafety } from '../../safety/playerSafety'
 import { usesContextualAdTreatment } from './adAudience'
 export { getAdAvailabilityMessage } from './adAvailability'
 
-export const SOCIAL_ENERGY_RECHARGE_REWARD = 6
+export const SOCIAL_ENERGY_RECHARGE_REWARD = SOCIAL_RESOURCE_CALIBRATION.rewardedRechargeEnergy
 
 export type AdPlacement =
   | 'competition_retry'
@@ -107,14 +113,14 @@ export function initAdBridge(): void {
   }
 }
 
-function todayDateString(): string {
-  return new Date().toISOString().slice(0, 10)
-}
-
 export function isAdDailyLimitReached(placement: AdPlacement, state: RootState): boolean {
   if (!DAILY_LIMITED_PLACEMENTS.has(placement)) return false
+  const date = todayAdDate()
+  if (placement === 'social_energy_recharge') {
+    return getSocialEnergyRechargeCount(state.ads, date) >= SOCIAL_ENERGY_RECHARGE_DAILY_LIMIT
+  }
   const lastUsed = state.ads?.dailyUsage[placement]
-  return lastUsed === todayDateString()
+  return lastUsed === date
 }
 
 export function canShowAd(
@@ -215,21 +221,16 @@ export function showRewarded(
     return false
   }
 
-  const socialRechargePlayerId =
-    placement === 'social_energy_recharge'
-      ? state.game.players.find((player) => player.isUser)?.id
-      : undefined
+  let recharge: Omit<ReturnType<typeof grantSocialEnergyAdReward>['payload'], 'date'> | undefined
+  if (placement === 'social_energy_recharge') {
+    const human = state.game.players.find((player) => player.isUser)
+    if (!human) return false
+    recharge = { gameId: state.game.gameId, day: state.game.week, playerId: human.id }
+  }
   const rewardHandler: RewardHandler = (payload) => {
-    dispatch(recordAdShown(placement))
+    if (recharge) dispatch(grantSocialEnergyAdReward({ ...recharge, date: todayAdDate() }))
+    else dispatch(recordAdShown(placement))
     onReward(payload)
-    if (placement === 'social_energy_recharge' && socialRechargePlayerId) {
-      dispatch(
-        setEnergyBankEntry({
-          playerId: socialRechargePlayerId,
-          value: SOCIAL_ENERGY_RECHARGE_REWARD,
-        })
-      )
-    }
   }
 
   if (!window.GameAds?.showRewarded) {

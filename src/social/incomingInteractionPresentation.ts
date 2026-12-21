@@ -24,6 +24,13 @@ import type {
   SocialMemoryMap,
 } from './types'
 
+/** Live threads show the speaker separately from the original reaction copy. */
+export function getIncomingHousemateReply(interaction: IncomingInteraction): string | undefined {
+  if (!interaction.resolved) return interaction.dialogue?.reply
+  const reaction = interaction.reactionText?.replace(/^.+? (?:replies|reacts):\s*/u, '').trim()
+  return reaction?.replace(/^["“](.*)["”]$/su, '$1') || undefined
+}
+
 export type IncomingInteractionResponseStyle = 'positive' | 'neutral' | 'negative' | 'dismiss'
 export type IncomingInteractionTone =
   | 'Warm'

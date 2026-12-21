@@ -10,11 +10,7 @@ import {
   selectSocialCommitments,
 } from '../../social/socialSlice'
 import { getIncomingInteractionPriority } from '../../social/incomingInteractionScheduler'
-import { getLohOpeningWarningFollowUp } from '../../social/lohNominationPlanCopy'
-import {
-  getIncomingInteractionTypeLabel,
-  respondToIncomingInteraction,
-} from '../../social/incomingInteractions'
+import { getIncomingInteractionTypeLabel } from '../../social/incomingInteractions'
 import { useI18n } from '../../i18n/I18nContext'
 import { houseWelcomeCopy } from '../../screens/GameScreen/houseWelcomeScript'
 import { answerHouseWelcomePact } from '../../social/houseWelcomePact'
@@ -88,7 +84,9 @@ import { liveIncomingEntryId } from '../../live/season/conversationState'
 import {
   finishLiveIncoming,
   finishLiveInitiative,
+  incomingConversationText,
   recordLiveIncomingOpener,
+  replyToLiveIncoming,
   selectLiveInitiative,
 } from '../../live/season/incoming'
 import { liveSeasonFallbackReason, useLiveSeasonClient } from '../../live/season/client'
@@ -302,6 +300,7 @@ interface InteractionItemProps {
   onRespond: (
     interactionId: string,
     choiceId: string,
+    label: string,
     action?: IncomingInteractionResponseAction
   ) => void
   game: GameState
@@ -588,7 +587,11 @@ function InteractionItem({
                 disabled={!selectedNominationChoice}
                 onClick={() => {
                   if (selectedNominationChoice)
-                    onRespond(interaction.id, selectedNominationChoice.id)
+                    onRespond(
+                      interaction.id,
+                      selectedNominationChoice.id,
+                      selectedNominationChoice.player.name
+                    )
                 }}
               >
                 Share name
@@ -614,7 +617,7 @@ function InteractionItem({
                 data-response-type={option.responseType}
                 data-response-action={option.action}
                 className={`inbox-action inbox-action--${option.style}`}
-                onClick={() => onRespond(interaction.id, option.id, option.action)}
+                onClick={() => onRespond(interaction.id, option.id, option.label, option.action)}
               >
                 {option.label}
               </button>
@@ -860,6 +863,7 @@ export default function IncomingInteractionsInbox() {
     policy: IncomingInteractionResponsePolicy,
     showActions: boolean
   ) => {
+    const message = incomingConversationText(game, interaction)
     const canDiscuss =
       showActions &&
       policy !== 'readOnly' &&
@@ -870,18 +874,7 @@ export default function IncomingInteractionsInbox() {
     return (
       <InteractionItem
         key={interaction.id}
-        interaction={
-          !interaction.resolved &&
-          interaction.payload?.scenarioKey === 'background_nominate_human' &&
-          humanPlayer
-            ? {
-                ...interaction,
-                text:
-                  getLohOpeningWarningFollowUp(game, interaction.fromId, humanPlayer.id) ??
-                  interaction.text,
-              }
-            : interaction
-        }
+        interaction={message === interaction.text ? interaction : { ...interaction, text: message }}
         priority={priority}
         policy={policy}
         showActions={showActions}
@@ -895,7 +888,7 @@ export default function IncomingInteractionsInbox() {
         currentPhase={game.phase ?? 'week_start'}
         onRead={(interactionId) => dispatch(markIncomingInteractionRead(interactionId))}
         game={game}
-        onRespond={(interactionId, choiceId, responseAction) => {
+        onRespond={(interactionId, choiceId, label, responseAction) => {
           if (!responseAction) {
             setRecentlyResolvedIds((current) => {
               const nextIds = new Set(current)
@@ -903,7 +896,7 @@ export default function IncomingInteractionsInbox() {
               return nextIds
             })
           }
-          dispatch(respondToIncomingInteraction({ interactionId, choiceId }))
+          dispatch(replyToLiveIncoming(interactionId, choiceId, label))
         }}
         relationships={relationships}
         socialMemory={socialMemory}
@@ -1186,6 +1179,7 @@ export default function IncomingInteractionsInbox() {
                                 openSocialPanel({
                                   targetId: request.proposerId,
                                   actionId: 'live_chat',
+                                  incomingRequestId: liveIncomingEntryId(request.id),
                                 })
                               )
                             })}

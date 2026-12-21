@@ -39,6 +39,7 @@ import socialReducer, {
   setInfluenceBankEntry,
   setInfoBankEntry,
   openSocialPanel,
+  recordLiveConversationReaction,
   replaceRealityDomain,
 } from '../../../social/socialSlice'
 import { initManeuvers } from '../../../social/SocialManeuvers'
@@ -46,7 +47,10 @@ import { executeAllianceManagementCommand } from '../../../social/allianceManage
 import SocialPanelV2 from '../SocialPanelV2'
 import type { AppDispatch, RootState } from '../../../store/store'
 import { I18nProvider } from '../../../i18n/I18nProvider'
-import { createInitialRealityDomainState } from '../../../social/reality/state'
+import {
+  createDirectedRelationship,
+  createInitialRealityDomainState,
+} from '../../../social/reality/state'
 import {
   createRealityAlliance,
   removeRealityAllianceMember,
@@ -1430,6 +1434,56 @@ describe('SocialPanelV2 – scoped alliance consultation', () => {
     expect(
       screen.getByText(/Your romance continues; there is no separate personal protection pact/)
     ).toBeInTheDocument()
+  })
+
+  it('moves and pulses the focused meter for small live relationship changes', () => {
+    const store = makeStore({ phase: 'social_1', dramaMode: true, liveSeason: true })
+    const game = store.getState().game
+    const human = game.players.find((player) => player.isUser)!
+    const [target, bystander] = game.players.filter((player) => !player.isUser)
+    const reality = createInitialRealityDomainState()
+    reality.relationships[human.id] = {
+      [target.id]: { ...createDirectedRelationship(human.id, target.id), familiarity: 10 },
+    }
+    store.dispatch(replaceRealityDomain(reality))
+    store.dispatch(openSocialPanel())
+    initManeuvers(store)
+    renderPanel(store)
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Player roster' })).getByRole('button', {
+        name: new RegExp(target.name),
+      })
+    )
+
+    const focus = screen.getByText('Your read on').closest('.sp2-focus__copy')!
+    const meter = focus.querySelector('.sp2-focus__meter')!
+    const fill = meter.firstElementChild as HTMLElement
+    const reaction = (sourceId: string, receiptId: string, trust: number) => {
+      act(() => {
+        store.dispatch(
+          recordLiveConversationReaction({
+            receiptId,
+            sourceId,
+            targetId: human.id,
+            day: game.week,
+            phase: game.phase,
+            deltas: { warmth: 0, trust, respect: 0, suspicion: 0 },
+          })
+        )
+      })
+    }
+    expect(fill.style.width).toBe('50%')
+    reaction(bystander.id, 'other-chat', 2)
+    expect(fill.style.width).toBe('50%')
+    expect(meter.children).toHaveLength(1)
+
+    reaction(target.id, 'warm-chat', 2)
+    expect(parseFloat(fill.style.width)).toBeGreaterThan(50)
+    expect(meter.lastElementChild).toHaveClass('sp2-focus__meter-pulse--up')
+
+    reaction(target.id, 'cold-chat', -4)
+    expect(parseFloat(fill.style.width)).toBeLessThan(50)
+    expect(meter.lastElementChild).toHaveClass('sp2-focus__meter-pulse--down')
   })
 
   it('shows Pact on the focused relationship read for a personal pact', () => {

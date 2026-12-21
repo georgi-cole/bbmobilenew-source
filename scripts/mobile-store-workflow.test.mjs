@@ -29,14 +29,20 @@ test('store uploads require an explicit run with a selectable platform', () => {
   )
 })
 
-test('only opt-in release-branch test builds receive the LIVE pilot origin', () => {
+test('release-branch pilots and Google Play production use the correct Live Chat origin', () => {
   const { live_pilot } = workflow.on.workflow_dispatch.inputs
   assert.equal(live_pilot.type, 'boolean')
   assert.equal(live_pilot.default, false)
   const check = workflow.jobs.quality.steps.find(
-    ({ if: condition }) => condition === 'inputs.live_pilot'
+    ({ name }) => name === 'Verify the private LIVE service is reachable'
+  )
+  assert.equal(
+    check.if,
+    "inputs.live_pilot || (inputs.platform == 'android' && inputs.android_distribution == 'production')"
   )
   assert.match(check.run, /refs\/heads\/release\/testflight-/)
+  assert.match(check.run, /"\$PLATFORM" == android && "\$ANDROID_DISTRIBUTION" == production/)
+  assert.match(check.run, /refs\/heads\/main/)
   assert.match(check.run, /"\$PLATFORM" == android && "\$ANDROID_DISTRIBUTION" == internal/)
   assert.match(check.run, /app_origin=https:\/\/localhost/)
   assert.match(check.run, /access-control-allow-origin/)
@@ -57,7 +63,7 @@ test('only opt-in release-branch test builds receive the LIVE pilot origin', () 
   )
   assert.equal(
     androidBuild.env.VITE_LIVE_SEASON_PILOT_ORIGIN,
-    build.env.VITE_LIVE_SEASON_PILOT_ORIGIN
+    "${{ inputs.android_distribution == 'production' && format('{0}/functions/v1', vars.VITE_SUPABASE_URL) || inputs.live_pilot && (vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL)) || '' }}"
   )
   assert.ok(
     androidBuild.run.includes('VITE_LIVE_SEASON_PILOT_ORIGIN=$VITE_LIVE_SEASON_PILOT_ORIGIN')

@@ -429,6 +429,7 @@ export interface SocialPanelFocus {
   targetId: string
   actionId: string
   subjectId?: string
+  incomingRequestId?: string
 }
 
 export interface SocialState {
@@ -437,6 +438,8 @@ export interface SocialState {
   missionResourceReceipts?: string[]
   missionResourcePayouts?: Record<string, { energy: number; influence: number; info: number }>
   energyBank: SocialEnergyBank
+  /** Unspent energy granted by ads for the current game day. */
+  rewardedSocialEnergy?: { gameId: string; day: number; playerId: string; remaining: number }
   /** Influence resource bank per player (🤝). */
   influenceBank: SocialEnergyBank
   /** Info resource bank per player (💡). */

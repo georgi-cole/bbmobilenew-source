@@ -1,6 +1,6 @@
 import { replacementPresentationMiddleware } from '../cinematic/ceremonies/replacementPresentationMiddleware'
 import { missionPowerMiddleware } from './missionPowerMiddleware'
-import { configureStore } from '@reduxjs/toolkit'
+import { combineReducers, configureStore, type StateFromReducersMapObject } from '@reduxjs/toolkit'
 import gameReducer, {
   getNominationTargetScore,
   replaceBroadcastConfig,
@@ -105,6 +105,7 @@ import { initializeCloudBackend } from '../services/backend/backendService'
 import { profileAppearanceMiddleware } from './profileAppearanceMiddleware'
 import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 import { liveConversationMiddleware } from '../live/season/liveConversationMiddleware'
+import { withRewardedSocialEnergy } from './rewardedSocialEnergyReducer'
 
 const strategicGameReducer = withImmediateVoxPublicMode(
   withLohNominationPlanning(gameReducer, getNominationTargetScore)
@@ -124,36 +125,44 @@ const DEV_INVARIANT_IGNORED_PATHS = [
   'social.incomingInteractionLogs',
 ]
 
+const reducers = {
+  game: strategicGameReducer,
+  finale: finaleReducer,
+  challenge: challengeReducer,
+  settings: settingsReducer,
+  userProfile: userProfileReducer,
+  profiles: profilesReducer,
+  social: socialReducer,
+  ui: uiReducer,
+  cwgo: cwgoReducer,
+  holdTheWall: holdTheWallReducer,
+  biographyBlitz: biographyBlitzReducer,
+  famousFigures: famousFiguresReducer,
+  silentSaboteur: silentSaboteurReducer,
+  majorityRules: majorityRulesReducer,
+  glassBridge: glassBridgeReducer,
+  blackjackTournament: blackjackTournamentReducer,
+  riskWheel: riskWheelReducer,
+  wildcardWestern: wildcardWesternReducer,
+  tetris: tetrisReducer,
+  tiltLabyrinth: tiltLabyrinthReducer,
+  houseOfCards: houseOfCardsReducer,
+  memoryColors: memoryColorsReducer,
+  publicOpinion: publicOpinionReducer,
+  ads: adsReducer,
+  remoteConfig: remoteConfigReducer,
+  vip: vipReducer,
+  weekendDebugPreview: weekendDebugPreviewReducer,
+}
+
+export type RootState = StateFromReducersMapObject<typeof reducers>
+
+const rootReducer = withRewardedSocialEnergy<RootState, Partial<RootState>>(
+  combineReducers(reducers)
+)
+
 export const store = configureStore({
-  reducer: {
-    game: strategicGameReducer,
-    finale: finaleReducer,
-    challenge: challengeReducer,
-    settings: settingsReducer,
-    userProfile: userProfileReducer,
-    profiles: profilesReducer,
-    social: socialReducer,
-    ui: uiReducer,
-    cwgo: cwgoReducer,
-    holdTheWall: holdTheWallReducer,
-    biographyBlitz: biographyBlitzReducer,
-    famousFigures: famousFiguresReducer,
-    silentSaboteur: silentSaboteurReducer,
-    majorityRules: majorityRulesReducer,
-    glassBridge: glassBridgeReducer,
-    blackjackTournament: blackjackTournamentReducer,
-    riskWheel: riskWheelReducer,
-    wildcardWestern: wildcardWesternReducer,
-    tetris: tetrisReducer,
-    tiltLabyrinth: tiltLabyrinthReducer,
-    houseOfCards: houseOfCardsReducer,
-    memoryColors: memoryColorsReducer,
-    publicOpinion: publicOpinionReducer,
-    ads: adsReducer,
-    remoteConfig: remoteConfigReducer,
-    vip: vipReducer,
-    weekendDebugPreview: weekendDebugPreviewReducer,
-  },
+  reducer: rootReducer,
   preloadedState: {
     settings: loadSettings(),
     userProfile: loadUserProfile(),
@@ -580,5 +589,4 @@ if (!isPracticeDayRuntime) {
   initializeCloudBackend({ ...store, subscribe: store.subscribeImmediate })
 }
 
-export type RootState = ReturnType<typeof store.getState>
 export type AppDispatch = typeof store.dispatch

@@ -41,8 +41,7 @@ import {
   parseLiveConfessionalReply,
   parseLiveConfessionalRequest,
   parseLiveSeasonChatRequest,
-  parseLiveSeasonReply,
-  prepareLiveSeasonReply,
+  resolveLiveSeasonReply,
   LIVE_CONFESSIONAL_REPLY_SCHEMA,
   LIVE_SEASON_REPLY_SCHEMA,
 } from './seasonChatContext'
@@ -563,14 +562,10 @@ export function createLiveSeasonChat(options: {
         request.kind === 'confessional' && parsed.reply
           ? parseLiveConfessionalReply(parsed.reply)
           : null
-      const parsedReply =
-        request.kind !== 'confessional' && parsed.reply
-          ? parseLiveSeasonReply(parsed.reply, request.kind === 'initiative')
-          : null
       const preparedReply =
-        request.kind !== 'confessional' && parsedReply
-          ? prepareLiveSeasonReply(request, parsedReply, previousMessages)
-          : null
+        request.kind === 'confessional'
+          ? null
+          : resolveLiveSeasonReply(request, parsed.reply, previousMessages)
       const reply = preparedReply?.unavailableMove ? null : preparedReply
       return transaction(() => {
         const c = request.context

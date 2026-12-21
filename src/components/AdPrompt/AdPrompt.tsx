@@ -14,7 +14,6 @@ import {
   getAdAvailabilityMessage,
   subscribeAdAvailability,
 } from '../../services/ads/adAvailability'
-import { SOCIAL_ENERGY_RECHARGE_REWARD } from '../../services/ads/adsService'
 import './AdPrompt.css'
 
 interface AdPromptProps {
@@ -50,16 +49,6 @@ export default function AdPrompt({
     subscribeAdAvailability,
     getAdAvailabilityMessage
   )
-  // Keep the reward copy aligned with the canonical placement value even while
-  // older GameScreen call sites still contain the former +3 literal.
-  const isSocialEnergyRecharge = title === 'Out of Energy!' && /social energy/i.test(description)
-  const resolvedDescription = isSocialEnergyRecharge
-    ? description.replace(/\+3(?=\s+social energy)/i, `+${SOCIAL_ENERGY_RECHARGE_REWARD}`)
-    : description
-  const resolvedWatchLabel = isSocialEnergyRecharge
-    ? watchLabel.replace(/\+3(?=\s+Energy)/i, `+${SOCIAL_ENERGY_RECHARGE_REWARD}`)
-    : watchLabel
-
   return (
     <div className="ad-prompt__backdrop" role="dialog" aria-modal="true" aria-label={title}>
       <div className="ad-prompt__card">
@@ -69,7 +58,7 @@ export default function AdPrompt({
           </div>
         )}
         <h2 className="ad-prompt__title">{title}</h2>
-        <p className="ad-prompt__description">{resolvedDescription}</p>
+        <p className="ad-prompt__description">{description}</p>
         {availabilityMessage && (
           <p className="ad-prompt__description" role="status">
             {availabilityMessage}
@@ -82,7 +71,7 @@ export default function AdPrompt({
             onClick={onWatch}
             disabled={pending}
           >
-            {resolvedWatchLabel}
+            {watchLabel}
           </button>
           <button
             type="button"

@@ -92,7 +92,7 @@ import { getRealityRelationshipLabel, getRelationshipLabel } from './relationshi
 import { selectCanonicalRelationshipView } from '../../social/relationshipSemantics'
 import { hasRealityRomanticBond } from '../../social/reality/relationshipFacts'
 import { getObservedRelationshipSignals } from '../../social/reality/relationshipSignals'
-import { projectRealityAffinity } from '../../social/reality/relationships'
+import { projectRealityAffinityScore } from '../../social/reality/relationships'
 import RealitySocialTutorialTour, {
   RealitySocialTutorialPrompt,
 } from '../../onboarding/RealitySocialTutorialTour'
@@ -127,6 +127,29 @@ const MOVE_FILTERS = [
   { id: 'drama', label: 'Drama' },
   { id: 'alliances', label: 'Alliances' },
 ] as const
+
+function FocusedRelationshipMeter({ affinity, label }: { affinity: number; label: string }) {
+  const [lastChange, setLastChange] = useState({ value: affinity, delta: 0 })
+  // Restart the sweep for each new score while keeping the fill mounted for its transition.
+  if (lastChange.value !== affinity) {
+    setLastChange({ value: affinity, delta: affinity - lastChange.value })
+  }
+  return (
+    <div className="sp2-focus__meter" aria-label={label}>
+      <span
+        className="sp2-focus__meter-fill"
+        style={{ width: `${Math.max(0, Math.min(100, (affinity + 100) / 2))}%` }}
+      />
+      {lastChange.delta !== 0 && (
+        <span
+          key={lastChange.value}
+          className={`sp2-focus__meter-pulse sp2-focus__meter-pulse--${lastChange.delta > 0 ? 'up' : 'down'}`}
+          aria-hidden="true"
+        />
+      )}
+    </div>
+  )
+}
 
 interface AllianceQuickAction {
   action: SocialActionDefinition
@@ -2133,20 +2156,11 @@ export default function SocialPanelV2() {
       focusedRealityEdge.lastMeaningfulInteraction !== undefined)
   const focusedAffinity = dramaMode
     ? focusedHasRelationshipEvidence
-      ? projectRealityAffinity(focusedRealityEdge)
+      ? projectRealityAffinityScore(focusedRealityEdge)
       : undefined
     : focusedOutward?.affinity !== undefined || focusedInward?.affinity !== undefined
       ? Math.round(((focusedOutward?.affinity ?? 0) + (focusedInward?.affinity ?? 0)) / 2)
       : undefined
-  const focusedRelationshipPulseDelta = focusedPlayer
-    ? relationshipPulseDeltas.get(focusedPlayer.id)
-    : undefined
-  const focusedMeterPulseClass =
-    focusedRelationshipPulseDelta === undefined || focusedRelationshipPulseDelta === 0
-      ? ''
-      : focusedRelationshipPulseDelta > 0
-        ? 'sp2-focus__meter--pulse-up'
-        : 'sp2-focus__meter--pulse-down'
   const focusedPact = focusedPlayer
     ? getCurrentPact(socialState.reality, humanPlayer.id, focusedPlayer.id)
     : undefined
@@ -2815,18 +2829,11 @@ export default function SocialPanelV2() {
                     )}
                     {focusedSignals[0] && <p className="sp2-focus__signal">{focusedSignals[0]}</p>}
                     {focusedAffinity !== undefined && (
-                      <div
-                        className={['sp2-focus__meter', focusedMeterPulseClass]
-                          .filter(Boolean)
-                          .join(' ')}
-                        aria-label={`${focusedRelationship?.label ?? 'Relationship'} relationship`}
-                      >
-                        <span
-                          style={{
-                            width: `${Math.max(6, Math.min(94, (focusedAffinity + 100) / 2))}%`,
-                          }}
-                        />
-                      </div>
+                      <FocusedRelationshipMeter
+                        key={`${game.gameId}:${focusedPlayer.id}`}
+                        affinity={focusedAffinity}
+                        label={`${focusedRelationship?.label ?? 'Relationship'} relationship`}
+                      />
                     )}
                     {recentIncomingReplyText && !selectedReunionGuest && (
                       <details className="sp2-focus__full-read">
@@ -2913,6 +2920,13 @@ export default function SocialPanelV2() {
               ref={conversationRef}
               target={focusedPlayer}
               preferredAllianceId={selectedAllianceId}
+              privateConversationRequest={
+                !selectedAllianceId &&
+                panelFocus?.incomingRequestId &&
+                panelFocus.targetId === focusedPlayer?.id
+                  ? panelFocus
+                  : undefined
+              }
             />
           )}
 

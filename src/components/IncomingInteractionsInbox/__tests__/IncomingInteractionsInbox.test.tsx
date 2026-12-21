@@ -25,6 +25,8 @@ import { createRealityAlliance } from '../../../social/reality/relationshipForms
 import IncomingInteractionsInbox from '../IncomingInteractionsInbox'
 import { selectRequiredIncomingDecision } from '../../../social/incomingDecisions'
 import { conversationTimeline } from '../../../live/season/conversationTimeline'
+import { buildLiveSeasonContext } from '../../../live/season/context'
+import { createIncomingInteraction } from '../../../social/incomingInteractionFactory'
 import * as liveClient from '../../../live/season/client'
 
 const liveRuntime = vi.hoisted(() => ({ enabled: false }))
@@ -207,6 +209,129 @@ describe('IncomingInteractionsInbox', () => {
     expect(store.getState().game.liveSeason?.conversationEntries?.[0].reply).toBe(
       'You found your feet quickly in here.'
     )
+  })
+
+  it('opens a Safety thank-you after the earlier live conversation and remembers it for replies', () => {
+    liveRuntime.enabled = true
+    const game = createInitialGameState()
+    game.phase = 'social_2'
+    const actor =
+      game.players.find(({ name }) => name === 'Quinn') ??
+      game.players.find(({ isUser }) => !isUser)!
+    const earlier = 'I will agree for now, but I need to see us follow through for each other.'
+    game.liveSeason = {
+      enabled: true,
+      version: 1,
+      weekendsEnabled: false,
+      appliedReplyIds: [],
+      conversationEntries: [
+        {
+          id: 'existing-pact',
+          requestId: 'existing-pact',
+          targetId: actor.id,
+          day: game.week,
+          phase: 'social_1',
+          createdAt: Date.now() - 10_000,
+          source: 'ai',
+          userText: 'Can we make a pact?',
+          reply: earlier,
+          status: 'completed',
+        },
+      ],
+    }
+    const store = makeInboxStoreForGame(game)
+    const text =
+      'You took my name off the block. I will not forget that when life in the Hub gets difficult again.'
+    store.dispatch(
+      pushIncomingInteraction(
+        createIncomingInteraction({
+          id: 'safety-thanks',
+          fromId: actor.id,
+          type: 'compliment',
+          text,
+          week: game.week,
+          phase: 'pos_ceremony_results',
+          mode: 'drama',
+          payload: { scenarioKey: 'post_veto_gratitude' },
+        })
+      )
+    )
+    store.dispatch(openIncomingInbox())
+    renderInbox(store)
+    fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
+
+    const state = store.getState()
+    expect(
+      conversationTimeline([], state.game.liveSeason!.conversationEntries!, actor.id).map(
+        ({ text }) => text
+      )
+    ).toEqual(['Can we make a pact?', earlier, text])
+    expect(
+      buildLiveSeasonContext(state, actor.id)?.actor.canonicalConversation?.at(-1)
+    ).toMatchObject({
+      reply: text,
+      speakerId: actor.id,
+    })
+    const [existing, incoming] = state.game.liveSeason!.conversationEntries!
+    const oldSave = [
+      existing,
+      { ...incoming, createdAt: 1_234_567, phase: 'pos_ceremony_results' },
+      {
+        ...existing,
+        id: 'later-answer',
+        requestId: 'later-answer',
+        phase: game.phase,
+        createdAt: incoming.createdAt + 1,
+        userText: 'Happy to have helped.',
+        reply: 'I appreciate it.',
+      },
+    ]
+    expect(conversationTimeline([], oldSave, actor.id).map((line) => line.text)).toEqual([
+      'Can we make a pact?',
+      earlier,
+      text,
+      'Happy to have helped.',
+      'I appreciate it.',
+    ])
+  })
+
+  it('keeps a quick reply, the original message, and the reaction in the same private thread', () => {
+    liveRuntime.enabled = true
+    const game = createInitialGameState()
+    game.phase = 'social_2'
+    game.dramaSocialMode = true
+    game.liveSeason = { enabled: true, version: 1, weekendsEnabled: false, appliedReplyIds: [] }
+    const store = makeInboxStoreForGame(game)
+    const actor = getNonUserPlayer(store)
+    const text = 'You took my name off the block. I will not forget that.'
+    store.dispatch(
+      pushIncomingInteraction(
+        createIncomingInteraction({
+          id: 'safety-thanks-quick-reply',
+          fromId: actor.id,
+          type: 'compliment',
+          text,
+          week: game.week,
+          phase: game.phase,
+          mode: 'drama',
+          payload: { scenarioKey: 'post_veto_gratitude' },
+        })
+      )
+    )
+    store.dispatch(openIncomingInbox())
+    renderInbox(store)
+    const quickReply = screen.getByRole('button', { name: /share the relief|celebrate together/i })
+    const label = quickReply.textContent
+    fireEvent.click(quickReply)
+    const state = store.getState()
+    const entries = state.game.liveSeason!.conversationEntries!
+    const lines = conversationTimeline([], entries, actor.id)
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).toMatchObject({ role: 'assistant', text, initiative: true })
+    expect(lines[1]).toMatchObject({ role: 'user', text: label })
+    expect(lines[2]).toMatchObject({ role: 'assistant', initiative: false })
+    expect(lines[2].text).not.toContain('replies:')
+    expect(conversationTimeline([], entries, 'any-other-housemate')).toEqual([])
   })
 
   it('shows an AI group invitation in Incoming after member approval and accepts it there', async () => {

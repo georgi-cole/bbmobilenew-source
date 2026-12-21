@@ -16,7 +16,7 @@ function makeState(
   vipOverrides?: Partial<RootState['vip']>
 ): RootState {
   return {
-    game: { players: [{ id: 'human', isUser: true }] },
+    game: { gameId: 'season', week: 2, players: [{ id: 'human', isUser: true }] },
     ads: {
       hasNoAdsPack: false,
       dailyUsage: {},
@@ -132,14 +132,36 @@ describe('adsService bridge guards', () => {
     window.onAdRewardGranted?.('social_energy_recharge')
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'ads/recordAdShown',
-        payload: 'social_energy_recharge',
+        type: 'ads/grantSocialEnergyAdReward',
+        payload: expect.objectContaining({ gameId: 'season', day: 2, playerId: 'human' }),
       })
     )
     expect(showRewardedBridge).toHaveBeenCalledWith('social_energy_recharge')
   })
 
-  it('grants the centralized +6 social-energy reward after completion', () => {
+  it('keeps the calendar-day recharge quota across different in-game days', () => {
+    const today = new Date().toISOString().slice(0, 10)
+    const dailyUsage = { social_energy_recharge: today }
+    expect(canShowAd('social_energy_recharge', makeState({ dailyUsage }))).toBe(true)
+    expect(
+      canShowAd('social_energy_recharge', makeState({ dailyUsage, socialEnergyRechargeCount: 4 }))
+    ).toBe(true)
+    const exhausted = makeState({ dailyUsage, socialEnergyRechargeCount: 5 })
+    expect(
+      canShowAd('social_energy_recharge', { ...exhausted, game: { ...exhausted.game, week: 3 } })
+    ).toBe(false)
+    expect(
+      canShowAd(
+        'social_energy_recharge',
+        makeState({
+          dailyUsage: { social_energy_recharge: '2000-01-01' },
+          socialEnergyRechargeCount: 5,
+        })
+      )
+    ).toBe(true)
+  })
+
+  it('keeps the original game and day on a recharge completed later', () => {
     const dispatch = vi.fn()
     window.GameAds = {
       showInterstitial: vi.fn(),
@@ -147,13 +169,15 @@ describe('adsService bridge guards', () => {
     }
     initAdBridge()
 
-    expect(showRewarded('social_energy_recharge', makeState(), dispatch, vi.fn())).toBe(true)
+    const state = makeState()
+    expect(showRewarded('social_energy_recharge', state, dispatch, vi.fn())).toBe(true)
+    state.game.week = 3
     window.onAdRewardGranted?.('social_energy_recharge')
 
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'social/setEnergyBankEntry',
-        payload: expect.objectContaining({ value: 6 }),
+        type: 'ads/grantSocialEnergyAdReward',
+        payload: expect.objectContaining({ gameId: 'season', day: 2, playerId: 'human' }),
       })
     )
   })
@@ -234,7 +258,7 @@ describe('adsService bridge guards', () => {
     window.onAdRewardGranted?.('social_energy_recharge')
     expect(onReward).toHaveBeenCalledOnce()
     expect(
-      dispatch.mock.calls.filter(([action]) => action.type === 'ads/recordAdShown')
+      dispatch.mock.calls.filter(([action]) => action.type === 'ads/grantSocialEnergyAdReward')
     ).toHaveLength(1)
   })
 
@@ -341,12 +365,12 @@ describe('canShowAd guard logic', () => {
     expect(canShowAd('competition_retry', makeState())).toBe(true)
   })
 
-  it('blocks daily-limited placements when already shown today', () => {
+  it('still blocks audience insight when already shown today', () => {
     const today = new Date().toISOString().slice(0, 10)
     expect(
       canShowAd(
-        'social_energy_recharge',
-        makeState({ dailyUsage: { social_energy_recharge: today } })
+        'public_meter_audience_insight',
+        makeState({ dailyUsage: { public_meter_audience_insight: today } })
       )
     ).toBe(false)
   })

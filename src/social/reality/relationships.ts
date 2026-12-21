@@ -208,18 +208,20 @@ export function applyLegacyRelationshipUpdateToReality(
 }
 
 export function projectRealityAffinity(edge: DirectedRelationship | undefined): number {
-  if (!edge) return 0
-  return Math.round(
-    clamp(
-      edge.warmth * 0.38 +
-        edge.trust * 0.24 +
-        edge.loyalty * 0.12 +
-        edge.respect * 0.08 +
-        edge.intimacy * 0.06 +
-        edge.gratitude * 0.05 -
-        edge.resentment * 0.12 -
-        edge.suspicion * 0.08 -
-        edge.fear * 0.03
-    )
+  return edge ? Math.round(projectRealityAffinityScore(edge)) : 0
+}
+
+/** Preserve small shifts for the relationship meter's continuous scale. */
+export function projectRealityAffinityScore(edge: DirectedRelationship): number {
+  return clamp(
+    edge.warmth * 0.38 +
+      edge.trust * 0.24 +
+      edge.loyalty * 0.12 +
+      edge.respect * 0.08 +
+      edge.intimacy * 0.06 +
+      edge.gratitude * 0.05 -
+      edge.resentment * 0.12 -
+      edge.suspicion * 0.08 -
+      edge.fear * 0.03
   )
 }

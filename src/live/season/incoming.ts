@@ -3,6 +3,8 @@ import {
   isCurrentIncomingConversation,
   isRequiredIncomingDecision,
 } from '../../social/incomingDecisions'
+import { getLohOpeningWarningFollowUp } from '../../social/lohNominationPlanCopy'
+import { getIncomingHousemateReply } from '../../social/incomingInteractionPresentation'
 import { respondToIncomingInteraction } from '../../social/incomingInteractions'
 import { getIncomingSocialModuleAvailability } from '../../social/socialModuleAvailability'
 import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntimeConfig'
@@ -100,7 +102,13 @@ export function finishLiveInitiative(
     dispatch(claimPresentationEvent(incomingClaim(game)))
     if (choice === 'open') {
       dispatch(closeIncomingInbox())
-      dispatch(openSocialPanel({ targetId: actor.id, actionId: 'live_chat' }))
+      dispatch(
+        openSocialPanel({
+          targetId: actor.id,
+          actionId: 'live_chat',
+          incomingRequestId: message.requestId,
+        })
+      )
       return
     }
     dispatch(
@@ -142,12 +150,21 @@ export function selectUnreadLiveIncoming(state: RootState, client: LiveSeasonCli
     )[0]
 }
 
+export function incomingConversationText(game: GameState, interaction: IncomingInteraction) {
+  if (!interaction.resolved && interaction.payload?.scenarioKey === 'background_nominate_human') {
+    const human = game.players.find((player) => player.isUser)
+    if (human) {
+      return getLohOpeningWarningFollowUp(game, interaction.fromId, human.id) ?? interaction.text
+    }
+  }
+  return interaction.text
+}
+
 export function recordLiveIncomingOpener(
   game: GameState,
   id: string,
   actorId: string,
-  text: string,
-  interaction?: IncomingInteraction
+  text: string
 ) {
   const requestId = liveIncomingEntryId(id)
   return recordLiveConversationEntry({
@@ -156,9 +173,11 @@ export function recordLiveIncomingOpener(
       id: requestId,
       requestId,
       targetId: actorId,
-      day: interaction?.createdDay ?? interaction?.createdWeek ?? game.week,
-      phase: interaction?.createdPhase ?? game.phase,
-      createdAt: interaction?.createdAt ?? Date.now(),
+      // The inbox's deterministic authoring timestamp is unrelated to the
+      // live conversation clock. Record when the player opens the message.
+      day: game.week,
+      phase: game.phase,
+      createdAt: Date.now(),
       source: 'incoming',
       reply: text,
       replySpeaker: 'housemate',
@@ -183,11 +202,19 @@ export function finishLiveIncoming(id: string, choice: 'open' | 'ignore', bg: bo
     )
       return
 
-    dispatch(recordLiveIncomingOpener(game, id, actor.id, interaction.text, interaction))
+    dispatch(
+      recordLiveIncomingOpener(game, id, actor.id, incomingConversationText(game, interaction))
+    )
     if (choice === 'open') {
       dispatch(markIncomingInteractionRead(id))
       dispatch(closeIncomingInbox())
-      dispatch(openSocialPanel({ targetId: actor.id, actionId: 'live_chat' }))
+      dispatch(
+        openSocialPanel({
+          targetId: actor.id,
+          actionId: 'live_chat',
+          incomingRequestId: liveIncomingEntryId(id),
+        })
+      )
       return
     }
 
@@ -195,5 +222,63 @@ export function finishLiveIncoming(id: string, choice: 'open' | 'ignore', bg: bo
     const settled = getState().social.incomingInteractions.find((item) => item.id === id)
     if (!settled?.resolved || settled.resolvedWith !== 'ignore') return
     dispatch(recordWalkAway(game, id, actor, bg))
+  }
+}
+
+/** Quick replies use the standard incoming rules and also continue the private transcript. */
+export function replyToLiveIncoming(id: string, choiceId: string, label: string) {
+  return (dispatch: AppDispatch, getState: () => RootState) => {
+    const state = getState()
+    const { game } = state
+    const interaction = state.social.incomingInteractions.find((item) => item.id === id)
+    dispatch(respondToIncomingInteraction({ interactionId: id, choiceId }))
+    if (
+      !isLiveSeasonRuntime ||
+      !game.liveSeason?.enabled ||
+      !isLiveSeasonChatPhase(game.phase) ||
+      !interaction ||
+      getIncomingInteractionResponsePolicy(interaction) === 'readOnly'
+    )
+      return
+
+    const updated = getState().social.incomingInteractions.find((item) => item.id === id)
+    if (updated === interaction || !updated) return
+    if (updated.resolved && updated.resolutionOrigin !== 'player') return
+
+    const actor = game.players.find((player) => player.id === updated.fromId)
+    if (!actor || actor.isUser || ['evicted', 'jury'].includes(actor.status)) return
+
+    dispatch(
+      recordLiveIncomingOpener(game, id, actor.id, incomingConversationText(game, interaction))
+    )
+    const housemateReply =
+      updated.resolved || updated.dialogue !== interaction.dialogue
+        ? getIncomingHousemateReply(updated)
+        : undefined
+    const outcome =
+      updated.resolved || updated.outcomeText !== interaction.outcomeText
+        ? (updated.receipt?.text ?? updated.outcomeText)
+        : undefined
+    const reply = housemateReply ?? outcome
+    if (!reply) return
+    const requestId = `${liveIncomingEntryId(id)}:${updated.resolved ? 'response' : choiceId}`
+    dispatch(
+      recordLiveConversationEntry({
+        seasonId: game.gameId,
+        entry: {
+          id: requestId,
+          requestId,
+          targetId: actor.id,
+          day: game.week,
+          phase: game.phase,
+          createdAt: Date.now(),
+          source: 'incoming',
+          userText: label,
+          reply,
+          replySpeaker: housemateReply ? 'housemate' : 'system',
+          status: updated.resolved ? 'completed' : 'pending',
+        },
+      })
+    )
   }
 }

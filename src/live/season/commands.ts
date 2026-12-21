@@ -27,6 +27,7 @@ import {
   incomingVoteRequestAlreadyAnswered,
 } from '../../social/incomingInteractionValidity'
 import {
+  getIncomingHousemateReply,
   getIncomingInteractionResponseOptions,
   getIncomingInteractionTone,
 } from '../../social/incomingInteractionPresentation'
@@ -71,9 +72,11 @@ import {
   toLiveAllianceManagementCommand as allianceCommand,
 } from './allianceConversation'
 import { getLiveAllianceScope } from './groupScope'
+import { incomingConversationText, recordLiveIncomingOpener } from './incoming'
 import type { LiveSeasonContext } from './protocol'
 import { readLiveVotePromise } from './votePromiseIntent'
 import { resolveLanguagePreference } from '../../i18n/languages'
+import { getLiveSocialResources, liveResourceShortfall } from './socialResources'
 
 export { LIVE_CONVERSATION_SOCIAL_ACTIONS } from './conversationTypes'
 const allowedSocialActions = new Set<string>(LIVE_CONVERSATION_SOCIAL_ACTIONS)
@@ -305,22 +308,10 @@ function socialAvailability(
     state.social.inquiryHistory,
     normalizeActionCosts(action, 1, drama)
   )
-  const balances = state.game.weekendInterlude?.active
-    ? state.game.weekendInterlude.wallet
-    : {
-        energy: state.social.energyBank[human.id] ?? 0,
-        influence: state.social.influenceBank[human.id] ?? 0,
-        info: state.social.infoBank[human.id] ?? 0,
-      }
-  const resourceShortfall =
-    eligibility.eligible &&
-    Object.entries(costs).some(([key, cost]) => balances[key as keyof typeof costs] < cost)
   const reason = !eligibility.eligible
     ? eligibility.reason
-    : resourceShortfall
-      ? 'Not enough social resources for this action.'
-      : null
-  return { reason, costs, resourceShortfall }
+    : (liveResourceShortfall(state, getLiveSocialResources(state, human.id), costs) ?? null)
+  return { reason, costs, resourceShortfall: eligibility.eligible && Boolean(reason) }
 }
 
 function incomingOptions(state: RootState, interaction: IncomingInteraction) {
@@ -724,15 +715,24 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
         }
       else {
         dispatch(
+          recordLiveIncomingOpener(
+            state.game,
+            interaction.id,
+            interaction.fromId,
+            incomingConversationText(state.game, interaction)
+          )
+        )
+        entry.createdAt = Date.now()
+        dispatch(
           respondToIncomingInteraction({ interactionId: interaction.id, choiceId: option.id })
         )
         const updated = getState().social.incomingInteractions.find(
           (item) => item.id === interaction.id
         )
+        const housemateReply = updated && getIncomingHousemateReply(updated)
         const notice = updated?.resolved
-          ? (updated.receipt?.text ?? updated.outcomeText)
+          ? (updated.receipt?.text ?? (housemateReply ? undefined : updated.outcomeText))
           : undefined
-        const housemateReply = updated?.resolved ? updated.reactionText : updated?.dialogue?.reply
         outcome = {
           status: updated?.resolved ? 'completed' : 'pending',
           reply: notice ?? housemateReply ?? `Reply recorded: ${option.label}.`,

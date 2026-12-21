@@ -54,16 +54,20 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Verify the private LIVE service is reachable
-        if: inputs.live_pilot
+        if: inputs.live_pilot || (inputs.platform == 'android' && inputs.android_distribution == 'production')
         env:
           PLATFORM: ${{ inputs.platform }}
           ANDROID_DISTRIBUTION: ${{ inputs.android_distribution }}
-          LIVE_PILOT_ORIGIN: ${{ vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL) }}
+          LIVE_PILOT_ORIGIN: ${{ inputs.android_distribution == 'production' && format('{0}/functions/v1', vars.VITE_SUPABASE_URL) || vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL) }}
         run: |
-          [[ "$GITHUB_REF" == refs/heads/release/testflight-* ]]
-          if [[ "$PLATFORM" == android && "$ANDROID_DISTRIBUTION" == internal ]]; then
+          if [[ "$PLATFORM" == android && "$ANDROID_DISTRIBUTION" == production ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+            app_origin=https://localhost
+          elif [[ "$PLATFORM" == android && "$ANDROID_DISTRIBUTION" == internal ]]; then
+            [[ "$GITHUB_REF" == refs/heads/release/testflight-* ]]
             app_origin=https://localhost
           elif [[ "$PLATFORM" == ios ]]; then
+            [[ "$GITHUB_REF" == refs/heads/release/testflight-* ]]
             app_origin=capacitor://localhost
           else
             echo "::error::LIVE requires a single iOS or Android test build."
@@ -485,7 +489,7 @@ jobs:
       - name: Configure Android distribution services
         env:
           FIREBASE_ANDROID_CONFIG: ${{ inputs.android_distribution == 'production' && secrets.BIG_EYE_FIREBASE_ANDROID_CONFIG || '' }}
-          VITE_LIVE_SEASON_PILOT_ORIGIN: ${{ inputs.live_pilot && (vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL)) || '' }}
+          VITE_LIVE_SEASON_PILOT_ORIGIN: ${{ inputs.android_distribution == 'production' && format('{0}/functions/v1', vars.VITE_SUPABASE_URL) || inputs.live_pilot && (vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL)) || '' }}
           ANDROID_APP_ENVIRONMENT: ${{ inputs.android_distribution == 'production' && 'production' || 'qa' }}
           ANDROID_ADMOB_MODE: ${{ inputs.android_distribution == 'production' && 'live' || 'off' }}
           ANDROID_ADMOB_APP_ID: ${{ vars.ANDROID_ADMOB_APP_ID }}

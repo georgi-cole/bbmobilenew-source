@@ -35,6 +35,37 @@ function makeReceipt(
 }
 
 describe('canonical LIVE reply coordination', () => {
+  it('charges only a current, delivered VIP chat turn and charges its recovery once', () => {
+    const fixture = createConversationFixture({}, 1)
+    const { dispatch, state } = fixture
+    const complete = (receipt: LiveSeasonReplyReceipt) =>
+      applyLiveConversationReceipt(dispatch, state, receipt, 'I appreciate that.')
+    expect(complete(makeReceipt(fixture, { requestId: 'free-turn' }))?.status).toBe('completed')
+    expect(state().social.energyBank.human).toBe(1)
+
+    const stale = makeReceipt(fixture, {
+      requestId: 'stale-turn',
+      socialEnergyCost: 1,
+      contextKey: 'old-revision',
+    })
+    expect(complete(stale)?.status).toBe('stale')
+    expect(state().social.energyBank.human).toBe(1)
+
+    const paid = makeReceipt(fixture, { requestId: 'paid-turn', socialEnergyCost: 1 })
+    expect(complete(paid)?.status).toBe('completed')
+    expect(state().social.energyBank.human).toBe(0)
+    expect(complete(paid)?.status).toBe('completed')
+    expect(state().social.energyBank.human).toBe(0)
+
+    const depleted = makeReceipt(fixture, { requestId: 'empty-wallet', socialEnergyCost: 1 })
+    expect(complete(depleted)).toMatchObject({
+      status: 'unavailable',
+      replySpeaker: 'system',
+      reply: 'Live Chat is out of Social Energy.',
+    })
+    expect(state().social.energyBank.human).toBe(0)
+  })
+
   it('asks in Nova’s chat, keeps Nico’s chat ordinary, and accepts only Nova’s confirmation', () => {
     const players = [
       conversationTestPlayer('human', 'You'),
