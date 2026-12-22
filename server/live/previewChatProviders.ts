@@ -306,12 +306,14 @@ export function previewChatProviderResult(
     const reason =
       result.status === 401
         ? 'provider_auth_error'
-        : result.status === 429 &&
-            [
-              'insufficient_quota',
-              'billing_hard_limit_reached',
-              'credit_balance_exhausted',
-            ].includes(String(error?.code))
+        : result.status === 402 ||
+            (result.status === 429 &&
+              [
+                'insufficient_quota',
+                'billing_hard_limit_reached',
+                'credit_balance_exhausted',
+                'api_key_spend_limit_exceeded',
+              ].includes(String(error?.code)))
           ? 'provider_billing_required'
           : result.status === 429
             ? 'provider_rate_limited'

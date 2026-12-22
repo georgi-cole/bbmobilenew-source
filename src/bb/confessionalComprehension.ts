@@ -114,6 +114,12 @@ function unique<T>(values: T[]): T[] {
   return [...new Set(values)]
 }
 
+export function isBigEyeTrustQuestion(text: string) {
+  return /(?:^|\b(?:do|did|would|why|whether|if) )\b(?:you|u) (?:distrust|dont trust|do not trust|trust)\b/.test(
+    text
+  )
+}
+
 function detectKnowledgeQuery(
   text: string,
   focusPlayer: string | null,
@@ -190,9 +196,10 @@ function detectKnowledgeQuery(
   }
   if (
     focusPlayer &&
-    /can i trust|should i trust|do you trust|what do you think (?:about|of)|what do you make of|how do you see|whats your read on|what is your read on/.test(
-      text
-    )
+    (isBigEyeTrustQuestion(text) ||
+      /can i trust|should i trust|what do you think (?:about|of)|what do you make of|how do you see|whats your read on|what is your read on/.test(
+        text
+      ))
   ) {
     return 'person_read'
   }
@@ -475,13 +482,12 @@ export function buildBigEyeComprehensionFrame(input: {
     const targetIndex = relationshipStances.indexOf('target')
     if (targetIndex >= 0) relationshipStances.splice(targetIndex, 1)
   }
-  const relationshipStatements = buildRelationshipStatements(
-    text,
-    entities,
-    relationshipStances,
-    focusPlayer
-  )
-  const contradiction = inferContradiction(text, focusPlayer, input.memorySummary)
+  const relationshipStatements = knowledgeQuery
+    ? []
+    : buildRelationshipStatements(text, entities, relationshipStances, focusPlayer)
+  const contradiction = knowledgeQuery
+    ? null
+    : inferContradiction(text, focusPlayer, input.memorySummary)
   const continuation = Boolean(
     input.state.thread &&
     (coreferenceUsed ||

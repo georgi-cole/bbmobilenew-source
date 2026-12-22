@@ -15,13 +15,20 @@ import { applyLiveConversationReceipt } from './coordinator'
 import { scheduleSettledLiveInitiative } from './initiativeScheduling'
 import { selectUnreadLiveIncoming } from './incoming'
 import { isLiveSeasonRuntime } from './runtime'
-import { fetchLiveSeasonPilot, liveSeasonPilotOrigin } from './pilotTransport'
+import { fetchLiveSeasonPilot, liveSeasonPilotOrigin, syncLiveSeasonVip } from './pilotTransport'
 import { liveAccessScope, retryLiveAccess, setLiveAccessStatus, useLiveAccess } from './accessState'
 import { subscribeBackendAuth } from '../../services/backend/supabaseTransport'
+import { getLiveVipPurchaseProof } from '../../vip/vipPurchaseService'
 import './LiveSeason.css'
 
 /** Adds dialogue to the real season; AI latency never owns the phase transition. */
-export default function LiveSeasonController({ active = true }: { active?: boolean }) {
+export default function LiveSeasonController({
+  active = true,
+  confessionalActive = false,
+}: {
+  active?: boolean
+  confessionalActive?: boolean
+}) {
   const appStore = useStore<RootState>()
   const configured = useAppSelector(
     (state) => isLiveSeasonRuntime && state.game.liveSeason?.enabled === true
@@ -34,11 +41,22 @@ export default function LiveSeasonController({ active = true }: { active?: boole
     state.profiles?.isGuest ? null : state.profiles?.activeProfileId
   )
   const enabled = configured && (!liveSeasonPilotOrigin || Boolean(profileId && adultAgeConfirmed))
+  const sessionActive = active || confessionalActive
   const day = useAppSelector((state) => state.game.week)
   const phase = useAppSelector((state) => state.game.phase)
   const players = useAppSelector((state) => state.game.players)
+  const activeHousemates = players.filter(
+    ({ status }) => status !== 'evicted' && status !== 'jury'
+  ).length
   const complete = useAppSelector((state) => state.finale?.isComplete === true)
   const client = useLiveSeasonClient()
+  const ownsVip = useAppSelector((state) => state.vip?.isActive === true)
+  const needsVipVerification = Boolean(
+    liveSeasonPilotOrigin &&
+    ownsVip &&
+    client.session?.managedConnection &&
+    !client.session.limit.socialEnergy
+  )
   const { retry: accessRetry } = useLiveAccess()
   const incoming = useAppSelector((state) => selectUnreadLiveIncoming(state, client))
   const attemptedInitiatives = useRef(new Set<string>())
@@ -117,22 +135,57 @@ export default function LiveSeasonController({ active = true }: { active?: boole
   }, [canEnableHybrid])
 
   useEffect(() => {
-    liveSeasonClient.setScope(enabled ? seasonId : null, day)
-    if (enabled && active) void liveSeasonClient.refresh()
-  }, [enabled, active, seasonId, day, phase])
+    if (liveSeasonPilotOrigin)
+      liveSeasonClient.setScope(enabled ? seasonId : null, day, activeHousemates)
+    else liveSeasonClient.setScope(enabled ? seasonId : null, day)
+    if (enabled && sessionActive) void liveSeasonClient.refresh()
+  }, [enabled, sessionActive, seasonId, day, phase, activeHousemates])
 
   useEffect(() => {
-    if (
-      !enabled ||
-      !active ||
-      client.error !== 'server_unavailable' ||
-      client.loading ||
-      client.busy
+    if (!enabled || !sessionActive || !needsVipVerification) return
+    const request = new AbortController()
+    void getLiveVipPurchaseProof()
+      .then(async (proof) => {
+        if (!proof || request.signal.aborted) return
+        const response = await syncLiveSeasonVip(proof, request.signal)
+        if (response.ok && !request.signal.aborted) await liveSeasonClient.refresh()
+      })
+      .catch(() => undefined)
+    return () => request.abort()
+  }, [day, enabled, needsVipVerification, profileId, seasonId, sessionActive])
+
+  const reason = client.error ?? client.session?.reason
+  const budgetResetsAt = client.session?.budgetResetsAt
+  const cooldownUntil = client.session?.cooldownUntil
+  const utcDayResetsAt = client.session?.limit?.vipReplies?.utcDayResetsAt
+  useEffect(() => {
+    if (!enabled || !sessionActive || client.loading || client.busy) return
+    const recoveryAt =
+      reason === 'server_unavailable'
+        ? Date.now() + 2500
+        : reason === 'global_budget_limit'
+          ? budgetResetsAt
+          : reason === 'vip_utc_day_limit'
+            ? utcDayResetsAt
+            : reason === 'rate_limited'
+              ? cooldownUntil
+              : undefined
+    if (recoveryAt === undefined) return
+    const retry = window.setTimeout(
+      () => void liveSeasonClient.refresh(),
+      Math.max(1000, recoveryAt - Date.now())
     )
-      return
-    const retry = window.setTimeout(() => void liveSeasonClient.refresh(), 2500)
     return () => window.clearTimeout(retry)
-  }, [enabled, active, client.error, client.loading, client.busy])
+  }, [
+    enabled,
+    sessionActive,
+    reason,
+    budgetResetsAt,
+    cooldownUntil,
+    utcDayResetsAt,
+    client.loading,
+    client.busy,
+  ])
 
   useEffect(
     () =>

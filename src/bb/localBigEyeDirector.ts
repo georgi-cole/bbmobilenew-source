@@ -5,6 +5,7 @@ import {
 } from './confessionalBigEye'
 import {
   buildBigEyeComprehensionFrame,
+  isBigEyeTrustQuestion,
   type BigEyeComprehensionFrame,
   type ConfessionalKnowledgeQuery,
 } from './confessionalComprehension'
@@ -457,6 +458,11 @@ function resolveKnowledgeReply(
     case 'person_read': {
       const focus = input.frame?.focusPlayer
       if (!focus) return 'Name the hubmate and I will tell you what I can actually see.'
+      const question = normalizeInput(input.diaryText)
+      if (isBigEyeTrustQuestion(question))
+        return /\bwhy\b/.test(question)
+          ? `I haven't seen enough to call ${focus} untrustworthy. I'd judge them by whether they follow through on the promises you've heard.`
+          : `I'm keeping an open mind about ${focus}. I'd look at what they've actually done before drawing a conclusion.`
       const relationship = world.closestRelationships.find(
         (row) => normalizeInput(row.name) === normalizeInput(focus)
       )

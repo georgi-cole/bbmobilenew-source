@@ -9,6 +9,7 @@ import { allianceKind, isCurrentAlliance } from '../../social/reality/allianceId
 import type { SocialPanelFocus } from '../../social/types'
 import { getSocialModuleAvailability } from '../../social/socialModuleAvailability'
 import {
+  canRecheckLiveSeason,
   liveSeasonClient,
   liveSeasonFallbackReason,
   liveSeasonPlayerNotice,
@@ -23,8 +24,9 @@ import { getLiveAllianceScope } from './groupScope'
 import { LivePowerMeter, LOW_LIVE_POWER } from './LivePowerMeter'
 import { isLiveSeasonChatPhase, LIVE_SEASON_TEST_POLICY } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
-import { fetchLiveSeasonPilot, liveSeasonPilotOrigin } from './pilotTransport'
+import { liveSeasonPilotOrigin, syncLiveSeasonVip } from './pilotTransport'
 import LiveVipGate from '../../vip/LiveVipGate'
+import LiveChatRecharge from './LiveChatRecharge'
 import { usePlayerSafety } from '../../safety/usePlayerSafety'
 import { openSocialPanel } from '../../social/socialSlice'
 import LiveSeasonActivation from './LiveSeasonActivation'
@@ -157,7 +159,12 @@ export default function LiveSeasonConversation({
   )
   const fallbackReason = liveSeasonFallbackReason(client, game.gameId, game.week)
   const liveVipRequired = fallbackReason === 'vip_required'
-  const collapseHistory = Boolean(fallbackReason && !liveVipRequired)
+  const canRecheck = canRecheckLiveSeason(fallbackReason)
+  const allowanceReached =
+    fallbackReason === 'vip_game_day_limit' || fallbackReason === 'vip_utc_day_limit'
+  const collapseHistory = Boolean(
+    fallbackReason && !liveVipRequired && !canRecheck && !allowanceReached
+  )
   const Thread = collapseHistory ? 'details' : 'div'
   const hostName = bg ? 'Голямото око' : 'The Big Eye'
   const settledRequestIds = [
@@ -304,6 +311,19 @@ export default function LiveSeasonConversation({
     client.error === 'conversation_move_unavailable'
       ? null
       : (client.error ?? (session?.reason === 'chat_in_flight' ? session.reason : null))
+  const checkLiveStatus = (canRecheck ||
+    (allowanceReached && limit?.vipReplies?.canEarnAdReward) ||
+    canRecheckLiveSeason(serviceReason)) &&
+    !showReplyCheck && (
+      <button
+        type="button"
+        className="live-season-chat__check-reply"
+        disabled={waiting}
+        onClick={() => void liveSeasonClient.refresh()}
+      >
+        {bg ? 'Провери чата на живо' : 'Check Live Chat'}
+      </button>
+    )
 
   useLayoutEffect(() => {
     if (
@@ -512,7 +532,8 @@ export default function LiveSeasonConversation({
                   ? bg
                     ? 'Още няма потвърден отговор.'
                     : 'Reply not confirmed yet.'
-                  : fallbackReason && liveSeasonPlayerNotice(fallbackReason, bg)}
+                  : fallbackReason &&
+                    liveSeasonPlayerNotice(fallbackReason, bg, session?.budgetResetsAt)}
               </p>
               <p className="live-season-chat__notice">
                 {bg
@@ -536,6 +557,10 @@ export default function LiveSeasonConversation({
                     : 'Check for a reply'}
               </button>
             )}
+            {checkLiveStatus}
+            {phaseOpen &&
+              fallbackReason === 'vip_game_day_limit' &&
+              limit?.vipReplies?.canEarnAdReward && <LiveChatRecharge bg={bg} replies />}
           </div>
         )}
         <Thread
@@ -818,14 +843,7 @@ export default function LiveSeasonConversation({
           <LiveVipGate
             locale={bg ? 'bg' : 'en'}
             href="#/store?product=vip"
-            sync={(proof, signal) =>
-              fetchLiveSeasonPilot('/live-season/vip', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(proof),
-                signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-              })
-            }
+            sync={syncLiveSeasonVip}
             onVerified={() => void liveSeasonClient.refresh()}
           />
         )}
@@ -835,21 +853,25 @@ export default function LiveSeasonConversation({
           </p>
         )}
         {!fallbackReason && phaseOpen && needsSocialEnergy && (
-          <p className="live-season-chat__notice" role="status">
-            {liveChatSocialEnergyNotice(bg)}
-          </p>
+          <div>
+            <p className="live-season-chat__notice" role="status">
+              {liveChatSocialEnergyNotice(bg)}
+            </p>
+            <LiveChatRecharge bg={bg} />
+          </div>
         )}
         {!fallbackReason && serviceReason && serviceReason !== 'provider_result_unknown' && (
           <p className="live-season-chat__notice live-season-chat__error" role="alert">
             <strong>{hostName}</strong> {liveSeasonPlayerNotice(serviceReason, bg)}
           </p>
         )}
+        {!fallbackReason && checkLiveStatus}
         {client.notice === 'reply_recovered' && (
           <p className="live-season-chat__notice" role="status">
             {liveSeasonReason(client.notice, bg)}
           </p>
         )}
-        {!fallbackReason && (
+        {(!fallbackReason || ((canRecheck || allowanceReached) && draft)) && (
           <form
             className="live-season-chat__form"
             onSubmit={(event) => {

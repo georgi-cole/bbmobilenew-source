@@ -28,7 +28,8 @@ const mocked = vi.hoisted(() => ({
 vi.mock('../../store/hooks', () => ({
   useAppSelector: (selector: (state: RootState) => unknown) => selector(mocked.state),
 }))
-vi.mock('react-redux', () => ({
+vi.mock('react-redux', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-redux')>()),
   useStore: () => ({ getState: () => mocked.state, dispatch: mocked.dispatch }),
 }))
 vi.mock('../../i18n', () => ({ useI18n: () => ({ language: mocked.language }) }))
@@ -379,13 +380,54 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(screen.getByRole('textbox', { name: 'Your message' })).toBeEnabled()
   })
 
-  it('shows the Classic fallback message without exposing AI setup controls', () => {
+  it('explains a hosted connection failure and offers a status check', () => {
     mocked.language = 'en-US'
     mocked.client.error = 'provider_auth_error'
     render(<LiveSeasonConversation target={lia} />)
-    expect(screen.getByText('Free-text chat is currently unavailable.')).toBeInTheDocument()
+    expect(screen.getByText(/provider connection needs attention/i)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Check Live Chat' })).toBeVisible()
     expect(screen.queryByText('AI settings and limits')).not.toBeInTheDocument()
     expect(screen.queryByText(/provider rejected/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['provider_quota_exhausted', /provider reached its usage limit/i],
+    ['promo_credit_limit', /out of shared AI credits/i],
+    ['accounting_frozen', /needs a credit usage review/i],
+  ])('explains %s and lets the player check service status', (reason, expected) => {
+    mocked.language = 'en-US'
+    mocked.client.session!.available = false
+    mocked.client.session!.reason = reason
+    render(<LiveSeasonConversation target={lia} />)
+    expect(screen.getByText(expected)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Check Live Chat' })).toBeVisible()
+  })
+
+  it('checks shared capacity without resending the draft and keeps the existing thread visible', async () => {
+    mocked.language = 'en-US'
+    mocked.send.mockImplementationOnce(async () => {
+      mocked.client.error = 'global_budget_limit'
+      throw new Error('global_budget_limit')
+    })
+    const { rerender } = render(<LiveSeasonConversation target={finn} />)
+    const input = screen.getByRole('textbox', { name: 'Your message' })
+    fireEvent.change(input, { target: { value: 'u r not on my radar' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+    expect(screen.getByText(/reached its shared capacity/i)).toBeVisible()
+    expect(screen.getByText('Това е личният разговор с Finn.')).toBeVisible()
+    expect(input).toHaveValue('u r not on my radar')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+    const recheck = screen.getByRole('button', { name: 'Check Live Chat' })
+    await waitFor(() => expect(recheck).toBeEnabled())
+    mocked.refresh.mockImplementationOnce(() => {
+      mocked.client.error = null
+    })
+    fireEvent.click(recheck)
+    rerender(<LiveSeasonConversation target={finn} />)
+    expect(mocked.refresh).toHaveBeenCalledOnce()
+    expect(mocked.send).toHaveBeenCalledOnce()
+    expect(input).toHaveValue('u r not on my radar')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
   })
   it('supports later game days and shows only the selected housemate history across days', () => {
     const { rerender } = render(<LiveSeasonConversation target={lia} />)

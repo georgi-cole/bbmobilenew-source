@@ -23,6 +23,11 @@ on:
         type: boolean
         required: false
         default: false
+      test_ios_ads:
+        description: Use Google demo ads in the internal iOS Live Chat build
+        type: boolean
+        required: false
+        default: false
       publish_android_internal:
         description: Publish the release-branch Android LIVE pilot to Google Play Internal Testing
         type: boolean
@@ -176,7 +181,7 @@ jobs:
 
       - name: Configure production iOS app
         env:
-          IOS_ADMOB_MODE: ${{ vars.IOS_ADMOB_MODE || 'live' }}
+          IOS_ADMOB_MODE: ${{ inputs.live_pilot && inputs.test_ios_ads && 'test' || vars.IOS_ADMOB_MODE || 'live' }}
           IOS_ADMOB_APP_ID: ${{ vars.IOS_ADMOB_APP_ID || 'ca-app-pub-9243398419153145~3393385791' }}
           IOS_ADMOB_INTERSTITIAL_ID: ${{ vars.IOS_ADMOB_INTERSTITIAL_ID || 'ca-app-pub-9243398419153145/1852027238' }}
           IOS_ADMOB_REWARDED_ID: ${{ vars.IOS_ADMOB_REWARDED_ID || 'ca-app-pub-9243398419153145/2733864063' }}
@@ -213,6 +218,8 @@ jobs:
           EOF
 
       - name: Validate store build configuration
+        env:
+          LIVE_TESTFLIGHT_DEMO_ADS: ${{ inputs.live_pilot && inputs.test_ios_ads }}
         run: npm run verify:store-env:ios
 
       - name: Build the production iOS web bundle
@@ -227,6 +234,7 @@ jobs:
           VITE_PLAYER_ACCOUNTS_ENABLED: ${{ vars.VITE_PLAYER_ACCOUNTS_ENABLED }}
           VITE_PLAYER_SIGN_IN_ENABLED: ${{ vars.VITE_PLAYER_SIGN_IN_ENABLED }}
           VITE_LIVE_SEASON_PILOT_ORIGIN: ${{ inputs.live_pilot && (vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL)) || '' }}
+          LIVE_TESTFLIGHT_DEMO_ADS: ${{ inputs.live_pilot && inputs.test_ios_ads }}
         run: npm run sync:ios
 
       - name: Smoke-test iOS 27 launch

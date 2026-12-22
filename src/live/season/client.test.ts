@@ -4,6 +4,7 @@ import { parseLiveSeasonChatRequest } from './chatRequest'
 import {
   getLiveSeasonContextKey,
   type LiveSeasonChatRequest,
+  type LiveSeasonConfessionalRequest,
   type LiveSeasonContext,
   type LiveSeasonStatus,
 } from './protocol'
@@ -81,6 +82,68 @@ function pendingStore() {
 }
 
 describe('full-season local AI client', () => {
+  it('keeps sending compatible requests to the existing shared gateway', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url).startsWith('/live-season/session')) {
+        expect(String(url)).toBe('/live-season/session?seasonId=season-1&day=2')
+        return response(status())
+      }
+      expect(JSON.parse(String(init?.body)).context).not.toHaveProperty('activeHousemates')
+      return response({ status: 'ok', confessionalReply: 'I heard you.', chat: status() })
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2, 4)
+    await client.refresh()
+    const note: LiveSeasonConfessionalRequest = {
+      requestId: 'legacy-diary',
+      kind: 'confessional',
+      text: 'I am deciding whom to trust.',
+      context: {
+        seasonId: 'season-1',
+        day: 2,
+        phase: 'social_1',
+        playerName: 'Player',
+        history: [],
+        facts: [],
+        activeHousemates: 4,
+      },
+    }
+    expect(await client.sendConfessional(note)).toBe('I heard you.')
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it('queries the current roster for VIP allowances and recovers if the server rolls back', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (url) => {
+      const current = status()
+      const hasRoster = String(url).includes('activeHousemates=4')
+      if (hasRoster) current.limit.dailyReplies = 15
+      current.limit.vipReplies = {
+        gameDayRemaining: hasRoster ? 15 : 22,
+        utcDayRemaining: 90,
+        utcDayResetsAt: Date.now() + 60_000,
+        canEarnAdReward: false,
+      }
+      return response(current)
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2, 4)
+    await client.refresh()
+    expect(client.getSnapshot().session?.limit.vipReplies?.gameDayRemaining).toBe(15)
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      '/live-season/session?seasonId=season-1&day=2',
+      '/live-season/session?seasonId=season-1&day=2&activeHousemates=4',
+    ])
+
+    fetchImpl.mockImplementation(async (url) =>
+      String(url).includes('activeHousemates')
+        ? response({ status: 'rejected', reason: 'invalid_command' }, 422)
+        : response(status())
+    )
+    await client.refresh()
+    expect(client.getSnapshot().error).toBeNull()
+    expect(client.getSnapshot().session?.limit.vipReplies).toBeUndefined()
+  })
+
   it('refreshes Confessional Power after a reply and skips generation once depleted', async () => {
     const before = status()
     before.limit.confessionalPower = { daily: 5, remaining: 1 }
@@ -113,6 +176,40 @@ describe('full-season local AI client', () => {
     expect(
       fetchImpl.mock.calls.filter(([url]) => url === '/live-season/confessional')
     ).toHaveLength(1)
+  })
+
+  it('uses the separate Confessional allowance when Social has paused', async () => {
+    const session = status()
+    session.available = false
+    session.reason = 'vip_required'
+    session.limit.confessionalPower = { daily: 5, remaining: 5, available: true }
+    const fetchImpl = vi.fn<typeof fetch>(async (url) =>
+      String(url).startsWith('/live-season/session')
+        ? response(session)
+        : response({ status: 'ok', confessionalReply: 'I heard you.', chat: session })
+    )
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+    await client.refresh()
+    expect(
+      await client.sendConfessional({
+        requestId: 'diary-independent',
+        kind: 'confessional',
+        text: 'It was a long day.',
+        context: {
+          seasonId: 'season-1',
+          day: 2,
+          phase: 'social_1',
+          playerName: 'Player',
+          history: [],
+          facts: [],
+        },
+      })
+    ).toBe('I heard you.')
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      '/live-season/session?seasonId=season-1&day=2',
+      '/live-season/confessional',
+    ])
   })
 
   it('keeps sending after older or oversized context would have caused a 422', async () => {

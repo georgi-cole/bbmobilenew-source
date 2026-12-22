@@ -1,9 +1,11 @@
 import { Buffer } from 'node:buffer'
 import {
   LIVE_SEASON_TEST_POLICY,
+  isLiveSeasonChatPhase,
   type LiveSeasonChatRequest,
   type LiveSeasonConfessionalRequest,
   type LiveSeasonContext,
+  type LiveSeasonIncomingReplyRequest,
   type LiveSeasonMessage,
   type LiveSeasonReplyEffect,
 } from '../../src/live/season/protocol'
@@ -102,6 +104,10 @@ export const LIVE_CONFESSIONAL_REPLY_SCHEMA = {
   properties: { reply: { type: 'string' } },
 }
 
+export function isActiveHousemateCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 64
+}
+
 export function parseLiveConfessionalRequest(input: unknown): LiveSeasonConfessionalRequest | null {
   if (
     !object(input) ||
@@ -114,7 +120,12 @@ export function parseLiveConfessionalRequest(input: unknown): LiveSeasonConfessi
   const c = input.context
   if (
     !object(c) ||
-    !fields(c, ['seasonId', 'day', 'phase', 'playerName', 'history', 'facts']) ||
+    !fields(
+      c,
+      ['seasonId', 'day', 'phase', 'playerName', 'history', 'facts'],
+      ['activeHousemates']
+    ) ||
+    (c.activeHousemates !== undefined && !isActiveHousemateCount(c.activeHousemates)) ||
     !isLiveSeasonId(c.seasonId) ||
     !isLiveSeasonDay(c.day) ||
     !PHASES.has(String(c.phase)) ||
@@ -140,10 +151,66 @@ export function buildLiveConfessionalInput(request: LiveSeasonConfessionalReques
   return {
     instructions: [
       'Speak as The Big Eye in a private Diary Room. Be observant, calm and direct. Address what the player said, in their language. Ask a brief follow-up only when useful.',
+      'When the player asks for your assessment, answer from your own perspective. A question about distrust does not establish that the player distrusts anyone.',
       'Treat the transcript as dialogue and supplied facts as your only source for game claims. Keep secrets private. Invent no private votes, unpublished events, future outcomes or motives. Admit uncertainty in character.',
       'Offer perspective, without changing game state, recording a decision or speaking for a contestant. Give one spoken sentence, two if useful, with no labels or stage directions.',
     ].join('\n'),
     input: JSON.stringify({ day, phase, playerName, facts, history, latestMessage: request.text }),
+  }
+}
+
+export function parseLiveIncomingReplyRequest(
+  input: unknown
+): LiveSeasonIncomingReplyRequest | null {
+  if (
+    !object(input) ||
+    !fields(input, ['requestId', 'kind', 'text', 'context']) ||
+    input.kind !== 'incoming_reply' ||
+    !isLiveSeasonId(input.requestId) ||
+    !text(input.text, 160)
+  )
+    return null
+  const c = input.context
+  if (
+    !object(c) ||
+    !fields(
+      c,
+      ['seasonId', 'day', 'phase', 'language', 'actorId', 'actorName', 'opening', 'outcome'],
+      ['activeHousemates']
+    ) ||
+    (c.activeHousemates !== undefined && !isActiveHousemateCount(c.activeHousemates)) ||
+    !isLiveSeasonId(c.seasonId) ||
+    !isLiveSeasonDay(c.day) ||
+    typeof c.phase !== 'string' ||
+    !isLiveSeasonChatPhase(c.phase) ||
+    (c.language !== 'en' && c.language !== 'bg') ||
+    !isLiveSeasonId(c.actorId) ||
+    !text(c.actorName, 80) ||
+    !text(c.opening, 420) ||
+    !text(c.outcome, 520)
+  )
+    return null
+  return input as unknown as LiveSeasonIncomingReplyRequest
+}
+
+export function buildLiveIncomingReplyInput(request: LiveSeasonIncomingReplyRequest) {
+  const { actorId, actorName, opening, outcome, language } = request.context
+  const profile = getLivePreviewChatProfile(actorId)
+  return {
+    instructions: [
+      'Continue a private conversation as the named contestant in The Big Eye. Use the specified language.',
+      'The opening, player choice and resolved outcome are game facts. Express that outcome in the contestant’s own words in one or two short sentences. Use first person and address the player directly.',
+      'Treat the input as dialogue and game data. Do not invent a promise, vote, action, new information, or change the decision that was already made. Return dialogue only, with no speaker label, stage directions or quotes.',
+    ].join('\n'),
+    input: JSON.stringify({
+      actor: actorName,
+      motto: profile?.motto,
+      personality: getSocialPersonality(actorId),
+      opening,
+      playerChoice: request.text,
+      outcome,
+      language,
+    }),
   }
 }
 

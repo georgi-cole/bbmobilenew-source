@@ -896,7 +896,7 @@ export default function IncomingInteractionsInbox() {
               return nextIds
             })
           }
-          dispatch(replyToLiveIncoming(interactionId, choiceId, label))
+          dispatch(replyToLiveIncoming(interactionId, choiceId, label, bg))
         }}
         relationships={relationships}
         socialMemory={socialMemory}

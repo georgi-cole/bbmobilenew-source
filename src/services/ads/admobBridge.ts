@@ -64,7 +64,8 @@ async function present(
   config: AdMobConfig,
   rewarded: boolean,
   placement: string,
-  isAllowed: () => boolean
+  isAllowed: () => boolean,
+  verification?: { customData: string }
 ): Promise<boolean> {
   const contextual = usesContextualAdTreatment()
   const adId = contextual
@@ -92,7 +93,8 @@ async function present(
       isTesting: false,
       npa: true,
     }
-    if (rewarded) await AdMob.prepareRewardVideoAd(options)
+    if (rewarded)
+      await AdMob.prepareRewardVideoAd(verification ? { ...options, ssv: verification } : options)
     else await AdMob.prepareInterstitial(options)
     const canPresent = () =>
       usesContextualAdTreatment() === contextual && generation === privacyGeneration && isAllowed()
@@ -134,9 +136,21 @@ async function present(
       listeners.push(await AdMob.addListener(RewardAdPluginEvents.Dismissed, () => finish(earned)))
       listeners.push(await AdMob.addListener(RewardAdPluginEvents.FailedToShow, failedToShow))
       if (!canPresent()) return false
-      void AdMob.showRewardVideoAd({ adId: options.adId }).then(() => {
-        earned = true
-      }, failedToShow)
+      void AdMob.showRewardVideoAd({ adId: options.adId }).then(
+        () => {
+          earned = true
+        },
+        (error: unknown) => {
+          if (
+            typeof error === 'object' &&
+            error &&
+            'code' in error &&
+            error.code === 'REWARDED_AD_CANCELLED'
+          )
+            finish(false)
+          else failedToShow()
+        }
+      )
     } else {
       listeners.push(
         await AdMob.addListener(InterstitialAdPluginEvents.Dismissed, () => finish(true))
@@ -183,14 +197,21 @@ export function installAdMobBridge(isPlacementAllowed?: (placement: AdPlacement)
         placement,
         () => isPlacementAllowed?.(placement as AdPlacement) ?? true
       ),
-    showRewarded: (placement) =>
+    showRewarded: (placement, verification) =>
       present(
         config,
         true,
         placement,
-        () => isPlacementAllowed?.(placement as AdPlacement) ?? true
+        () => isPlacementAllowed?.(placement as AdPlacement) ?? true,
+        verification
       ),
   }
+}
+
+export function getVerifiedReplyAdUnit(): string | null {
+  if (!Capacitor.isNativePlatform()) return null
+  const config = resolveAdMobConfig(Capacitor.getPlatform(), import.meta.env)
+  return config?.mode === 'live' ? (config.rewardedId.split('/')[1] ?? null) : null
 }
 
 /** A pending ad from an old season must not appear over a newly started run. */

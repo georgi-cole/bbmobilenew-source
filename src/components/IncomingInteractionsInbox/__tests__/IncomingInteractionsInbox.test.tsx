@@ -334,6 +334,75 @@ describe('IncomingInteractionsInbox', () => {
     expect(conversationTimeline([], entries, 'any-other-housemate')).toEqual([])
   })
 
+  it('lets Kai answer a quick reassurance live while resolving the protection offer once', async () => {
+    liveRuntime.enabled = true
+    const game = createInitialGameState()
+    game.phase = 'social_2'
+    game.dramaSocialMode = true
+    game.liveSeason = { enabled: true, version: 1, weekendsEnabled: false, appliedReplyIds: [] }
+    const actor = game.players.find((player) => !player.isUser)!
+    actor.name = 'Kai'
+    const store = makeInboxStoreForGame(game)
+    const opening =
+      'I can put my vote or power behind you when it matters. I want to know if we are on the same side.'
+    store.dispatch(
+      pushIncomingInteraction({
+        id: 'kai-protection',
+        fromId: actor.id,
+        type: 'deal_offer',
+        text: opening,
+        createdAt: 8,
+        createdWeek: game.week,
+        expiresAtWeek: game.week,
+        read: false,
+        requiresResponse: true,
+        resolved: false,
+        payload: { scenarioKey: 'alliance_reassurance', originActionId: 'protect' },
+      })
+    )
+    let deliver!: (reply: string) => void
+    const voice = vi.spyOn(liveClient.liveSeasonClient, 'voiceIncomingReply').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          deliver = resolve
+        })
+    )
+    store.dispatch(openIncomingInbox())
+    const { container } = renderInbox(store)
+    const quickReply = container.querySelector<HTMLButtonElement>(
+      'button[data-response-type="positive"], button[data-response-type="accept"]'
+    )!
+    expect(quickReply).toBeEnabled()
+    fireEvent.click(quickReply)
+    const resolved = store.getState().social.incomingInteractions[0]
+    expect(resolved).toMatchObject({ resolved: true, resolutionOrigin: 'player' })
+    expect(voice).toHaveBeenCalledOnce()
+    expect(voice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'incoming_reply',
+        context: expect.objectContaining({
+          actorId: actor.id,
+          opening,
+          outcome: expect.stringMatching(/offer|acceptance/),
+        }),
+      })
+    )
+    const timeline = () =>
+      conversationTimeline([], store.getState().game.liveSeason!.conversationEntries!, actor.id)
+    expect(timeline()).toHaveLength(3)
+    expect(timeline()[2]).toMatchObject({
+      role: 'assistant',
+      text: 'My offer still stands. Tell me what support you need.',
+    })
+    await act(async () => deliver('I’ll stand by my offer. Tell me where you need me.'))
+    expect(timeline()).toHaveLength(3)
+    expect(timeline()[2]).toMatchObject({
+      role: 'assistant',
+      text: 'I’ll stand by my offer. Tell me where you need me.',
+    })
+    expect(store.getState().social.incomingInteractions[0]).toBe(resolved)
+  })
+
   it('shows an AI group invitation in Incoming after member approval and accepts it there', async () => {
     const store = makeStore()
     const game = store.getState().game

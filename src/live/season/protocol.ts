@@ -19,6 +19,15 @@ export const LIVE_SEASON_TEST_POLICY = Object.freeze({
   requestsPerMinute: 15,
 })
 
+export const LIVE_VIP_REPLIES_PER_UTC_DAY = 90
+export const LIVE_REPLY_AD_REWARD = 3
+
+export function getVipGameDayReplyLimit(activeHousemates: number) {
+  if (activeHousemates >= 8) return 22
+  if (activeHousemates >= 5) return 18
+  return 15
+}
+
 export interface LiveSeasonCastMember {
   id: string
   name: string
@@ -229,7 +238,19 @@ export interface LiveSeasonStatus {
     deliveredReplies: number
     remainingReplies: number
     socialEnergy?: { freeRepliesRemaining: number }
-    confessionalPower?: { daily: number; remaining: number }
+    vipReplies?: {
+      gameDayRemaining: number
+      utcDayRemaining: number
+      utcDayResetsAt: number
+      canEarnAdReward?: boolean
+    }
+    confessionalPower?: {
+      daily: number
+      remaining: number
+      period?: 'day' | 'season'
+      available?: boolean
+      reason?: string
+    }
     seasonRequests: number
     seasonRequestLimit: number
     committedMicroEur: number
@@ -238,6 +259,7 @@ export interface LiveSeasonStatus {
     globalLimitMicroEur: number
   }
   cooldownUntil?: number
+  budgetResetsAt?: number
 }
 
 export interface LiveSeasonChatRequest {
@@ -263,6 +285,7 @@ export interface LiveSeasonConfessionalRequest {
     day: number
     phase: string
     playerName: string
+    activeHousemates?: number
     history: Array<{ role: 'user' | 'bb'; text: string }>
     facts: string[]
   }
@@ -270,6 +293,24 @@ export interface LiveSeasonConfessionalRequest {
 
 export type LiveSeasonConfessionalResponse = Omit<LiveSeasonChatResponse, 'receipt'> & {
   confessionalReply?: string
+}
+
+/** Voice a quick choice that has already been resolved by the game's rules. */
+export interface LiveSeasonIncomingReplyRequest {
+  requestId: string
+  kind: 'incoming_reply'
+  text: string
+  context: {
+    seasonId: string
+    day: number
+    phase: string
+    language: 'bg' | 'en'
+    activeHousemates?: number
+    actorId: string
+    actorName: string
+    opening: string
+    outcome: string
+  }
 }
 
 /** Dialogue follows ordinary Social availability; actions retain their phase-specific gates. */

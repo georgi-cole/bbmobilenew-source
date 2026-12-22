@@ -44,6 +44,18 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-22 reviewed the VIP Live reply allowances and optional ad recharge.
+  The included game-day allowance follows the remaining cast, with a 90-reply
+  UTC ceiling. After five free Social turns, Live Social replies cost one Energy.
+  A verified ad can top up the game-day allowance within the UTC ceiling. The
+  Marketplace catalog, purchase prices and native product IDs match the offer.
+
+- 2026-12-22 reviewed the managed Confessional and Live Chat recovery. Verified
+  VIP uses the existing season AI allowance in the Confessional beyond five
+  turns. Standard still has five per game day. Incoming reply narration uses
+  the existing Live budget and the choice's recorded outcome. Purchase access,
+  prices, and catalog descriptions still match the offer.
+
 - 2026-12-21 reviewed the optional Social Energy recharge. Up to five completed
   ads per UTC calendar day grant three temporary Energy each. Unused ad Energy
   expires at the next in-game day. Checkout and VIP benefits still match the

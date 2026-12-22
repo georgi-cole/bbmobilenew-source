@@ -17,7 +17,7 @@ export function useRewardedAd() {
     }
   }, [])
   const request = useCallback(
-    (placement: AdPlacement): Promise<boolean> => {
+    (placement: AdPlacement, verification?: { customData: string }): Promise<boolean> => {
       if (active.current || !context) return Promise.resolve(false)
       active.current = placement
       setPending(true)
@@ -32,7 +32,7 @@ export function useRewardedAd() {
           context.store.getState() as RootState,
           context.store.dispatch as AppDispatch,
           () => finish(true),
-          { onDismissed: () => finish(false) }
+          { onDismissed: () => finish(false), ...(verification ? { verification } : {}) }
         )
         if (!started) finish(false)
       })

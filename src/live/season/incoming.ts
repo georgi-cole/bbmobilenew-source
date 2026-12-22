@@ -18,8 +18,12 @@ import type { IncomingInteraction } from '../../social/types'
 import { claimPresentationEvent } from '../../store/gameSlice'
 import type { AppDispatch, RootState } from '../../store/store'
 import type { GameState } from '../../types'
-import { liveSeasonFallbackReason, type LiveSeasonClientState } from './client'
-import { liveIncomingEntryId, recordLiveConversationEntry } from './conversationState'
+import { liveSeasonClient, liveSeasonFallbackReason, type LiveSeasonClientState } from './client'
+import {
+  liveIncomingEntryId,
+  recordLiveConversationEntry,
+  voiceLiveIncomingEntry,
+} from './conversationState'
 import { isLiveSeasonChatPhase, type LiveSeasonMessage } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
 
@@ -226,7 +230,7 @@ export function finishLiveIncoming(id: string, choice: 'open' | 'ignore', bg: bo
 }
 
 /** Quick replies use the standard incoming rules and also continue the private transcript. */
-export function replyToLiveIncoming(id: string, choiceId: string, label: string) {
+export function replyToLiveIncoming(id: string, choiceId: string, label: string, bg: boolean) {
   return (dispatch: AppDispatch, getState: () => RootState) => {
     const state = getState()
     const { game } = state
@@ -248,9 +252,8 @@ export function replyToLiveIncoming(id: string, choiceId: string, label: string)
     const actor = game.players.find((player) => player.id === updated.fromId)
     if (!actor || actor.isUser || ['evicted', 'jury'].includes(actor.status)) return
 
-    dispatch(
-      recordLiveIncomingOpener(game, id, actor.id, incomingConversationText(game, interaction))
-    )
+    const opening = incomingConversationText(game, interaction)
+    dispatch(recordLiveIncomingOpener(game, id, actor.id, opening))
     const housemateReply =
       updated.resolved || updated.dialogue !== interaction.dialogue
         ? getIncomingHousemateReply(updated)
@@ -259,7 +262,27 @@ export function replyToLiveIncoming(id: string, choiceId: string, label: string)
       updated.resolved || updated.outcomeText !== interaction.outcomeText
         ? (updated.receipt?.text ?? updated.outcomeText)
         : undefined
-    const reply = housemateReply ?? outcome
+    const actionReaction = Boolean(
+      updated.resolved && updated.reactionText?.startsWith(`${actor.name} reacts: `)
+    )
+    const reassuredAboutProtection =
+      actionReaction &&
+      updated.payload?.originActionId === 'protect' &&
+      (updated.resolvedWith === 'positive' || updated.resolvedWith === 'accept')
+    const userText =
+      reassuredAboutProtection && label === 'Reassure them'
+        ? bg
+          ? 'Искам да сме на една страна.'
+          : 'I want us to be on the same side.'
+        : label
+    const spoken = reassuredAboutProtection
+      ? bg
+        ? 'Държа на предложението си. Кажи ми от каква подкрепа имаш нужда.'
+        : 'My offer still stands. Tell me what support you need.'
+      : actionReaction
+        ? undefined
+        : housemateReply
+    const reply = spoken ?? outcome ?? housemateReply
     if (!reply) return
     const requestId = `${liveIncomingEntryId(id)}:${updated.resolved ? 'response' : choiceId}`
     dispatch(
@@ -273,12 +296,43 @@ export function replyToLiveIncoming(id: string, choiceId: string, label: string)
           phase: game.phase,
           createdAt: Date.now(),
           source: 'incoming',
-          userText: label,
+          userText,
           reply,
-          replySpeaker: housemateReply ? 'housemate' : 'system',
+          replySpeaker: spoken ? 'housemate' : 'system',
           status: updated.resolved ? 'completed' : 'pending',
         },
       })
     )
+    if (!actionReaction || !housemateReply || updated.receipt?.kind === 'gameplay') return
+    void liveSeasonClient
+      .voiceIncomingReply({
+        requestId,
+        kind: 'incoming_reply',
+        text: userText.slice(0, 160),
+        context: {
+          seasonId: game.gameId,
+          day: game.week,
+          phase: game.phase,
+          language: bg ? 'bg' : 'en',
+          activeHousemates: game.players.filter(
+            ({ status }) => status !== 'evicted' && status !== 'jury'
+          ).length,
+          actorId: actor.id,
+          actorName: actor.name.slice(0, 80),
+          opening: opening.slice(0, 420),
+          outcome: housemateReply.slice(0, 520),
+        },
+      })
+      .then((voiced) => {
+        if (voiced)
+          dispatch(
+            voiceLiveIncomingEntry({
+              seasonId: game.gameId,
+              requestId,
+              originalReply: reply,
+              reply: voiced,
+            })
+          )
+      })
   }
 }

@@ -3,6 +3,7 @@ import { LIVE_SEASON_WEB_ORIGIN, LIVE_SEASON_WEB_PATH } from './hostedOrigins'
 import { getBackendConfig, isPlayerSignInConfigured } from '../../services/backend/config'
 import { withBackendAuthLock } from '../../services/backend/supabaseTransport'
 import { isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
+import type { LiveVipPurchaseProof } from '../../vip/vipPurchaseService'
 
 const origin = import.meta.env.VITE_LIVE_SEASON_PILOT_ORIGIN
 const platform = Capacitor.getPlatform()
@@ -57,5 +58,14 @@ export async function fetchLiveSeasonPilot(path: string, init?: RequestInit): Pr
     headers,
     credentials: 'omit',
     redirect: 'error',
+  })
+}
+
+export function syncLiveSeasonVip(proof: LiveVipPurchaseProof, signal: AbortSignal) {
+  return fetchLiveSeasonPilot('/live-season/vip', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(proof),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
   })
 }

@@ -44,8 +44,26 @@ export function createHostedSeasonStore(projectUrl: string, key: string): Hosted
         throw new Error('Invalid Live moderation decision')
       return result
     },
-    read: (owner, seasonId) =>
-      rpc<HostedLiveState | null>('live_chat_read', { p_owner: owner, p_season: seasonId }),
+    read: (owner, seasonId, day, utcDay) =>
+      rpc<HostedLiveState | null>('live_chat_read_allowance', {
+        p_owner: owner,
+        p_season: seasonId,
+        p_game_day: day,
+        p_utc_day: utcDay,
+      }),
+    beginReplyAd: (owner, seasonId, day, adUnit) =>
+      rpc<string | null>('live_chat_begin_reply_ad', {
+        p_owner: owner,
+        p_season: seasonId,
+        p_game_day: day,
+        p_ad_unit: adUnit,
+      }),
+    confirmReplyAd: (claim, transactionId, adUnit) =>
+      rpc<void>('live_chat_confirm_reply_ad', {
+        p_claim: claim,
+        p_transaction: transactionId,
+        p_ad_unit: adUnit,
+      }),
     commit: (owner, seasonId, revision, global, season) =>
       rpc<boolean>('live_chat_commit', {
         p_owner: owner,

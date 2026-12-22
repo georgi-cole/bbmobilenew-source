@@ -162,7 +162,8 @@ export function summarizeLiveBudget(state: LiveBudgetState): {
 
 export function reserveLiveBudget(
   state: LiveBudgetState,
-  request: LiveBudgetRequest
+  request: LiveBudgetRequest,
+  enforceSeasonCap = true
 ): LiveBudgetReservationResult {
   if (!validRequest(request)) return { status: 'denied', state, reason: 'invalid_request' }
   const existing = state.reservations.find((item) => item.request.requestId === request.requestId)
@@ -202,7 +203,7 @@ export function reserveLiveBudget(
   const poolTotals = summary.pools[pool]
   const poolLimit = LIVE_BUDGET_POLICY.pools[pool]
   // Subtraction avoids unsafe addition for otherwise-valid very large requests.
-  if (request.maxCostMicroEur > poolLimit - poolTotals.committedMicroEur) {
+  if (enforceSeasonCap && request.maxCostMicroEur > poolLimit - poolTotals.committedMicroEur) {
     return {
       status: 'denied',
       state,
@@ -215,8 +216,8 @@ export function reserveLiveBudget(
     }
   }
   if (
-    request.maxCostMicroEur >
-    LIVE_BUDGET_POLICY.aiLimitMicroEur - summary.total.committedMicroEur
+    enforceSeasonCap &&
+    request.maxCostMicroEur > LIVE_BUDGET_POLICY.aiLimitMicroEur - summary.total.committedMicroEur
   ) {
     return {
       status: 'denied',
