@@ -1,0 +1,79 @@
+name: Check Live Chat provider access
+
+on:
+  push:
+    branches: [diagnostics/live-chat-provider-credit-check-20261222]
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read provider plan and configuration metadata
+        env:
+          CF_ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SUPABASE_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          ROUTER_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
+          REPORT_KEY: MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA4w0fj2RUralfOl5FUAKbPTaGTQsthNFZgMJVpu3RfQQPP2IE9DvP2veyPy1omgNPsU5ysG/0K/meIx4GBIzyRbwmkXa2u9M8UWnQNLhhcRQ+yEI9j5O6Q8KPbKC0RjRPqutI6GjBUEevLRWgWf25sP97BYGxSFn9M9vT8BPJ03GEQeF5Tj3fr+wO11BLlnwRoGtuj8eli3cmbTahKipSTU7dBcZlzjw3BvcEJp2Ja73GAj7DJzDvzn8MP4hwNBGYm62QPNmyo/vcW3LvkufLqe6w/VylPuivRsPfstAiLuwS/R1tDK0ksJKXOm/6Oa7EF8lD7olyyPHS+s8LGZo/MNVNsZ7UGCBl6PamgFUtUPFTDLZYo83XCL4r6awXJu3Of/a73b10RJ+KDgkO5F8YSnL9jACNuED7q1J5GpHlRHmL6UmVak88EbU5UvIauX2m5zvW7/39AUcp/ebQrN8caKBEiEoOC8VA68J8PXo4vKVeyTrlN62BtzozO1o29NedAgMBAAE=
+        run: |
+          node --input-type=module <<'JS'
+          import { constants, publicEncrypt } from 'node:crypto'
+
+          async function read(url, token) {
+            if (!token || !url) return { status: 0 }
+            try {
+              const response = await fetch(url, {
+                headers: { authorization: 'Bearer ' + token },
+                redirect: 'error',
+                signal: AbortSignal.timeout(8000),
+              })
+              return { status: response.status, data: response.ok ? await response.json() : null }
+            } catch {
+              return { status: -1 }
+            }
+          }
+
+          const cf = /^[a-f0-9]{32}$/i.test(process.env.CF_ACCOUNT ?? '')
+            ? 'https://api.cloudflare.com/client/v4/accounts/' + process.env.CF_ACCOUNT
+            : null
+          const [subs, models, scripts, secrets, router] = await Promise.all([
+            read(cf && cf + '/subscriptions?per_page=50', process.env.CF_TOKEN),
+            read(cf && cf + '/ai/models/search?per_page=1', process.env.CF_TOKEN),
+            read(cf && cf + '/workers/scripts', process.env.CF_TOKEN),
+            read('https://api.supabase.com/v1/projects/iihlkqozqvannvmkfryn/secrets', process.env.SUPABASE_TOKEN),
+            read('https://openrouter.ai/api/v1/key', process.env.ROUTER_TOKEN),
+          ])
+
+          const plans = (subs.data?.result ?? [])
+            .flatMap(({ rate_plan, state }) => {
+              const plan = String(rate_plan?.id ?? '') + ' ' + String(rate_plan?.public_name ?? '')
+              if (!/workers|workers ai|ai gateway/i.test(plan)) return []
+              return [{ free: /free/i.test(plan), paid: /paid|enterprise/i.test(plan), active: /paid|active/i.test(state) }]
+            })
+            .slice(0, 3)
+          const names = new Set(Array.isArray(secrets.data) ? secrets.data.map(({ name }) => name) : [])
+          const report = {
+            endpoints: [subs.status, models.status, scripts.status, secrets.status, router.status],
+            plans,
+            worker: scripts.data?.result?.some(({ id }) => id === 'big-eye-vip-confessional') ?? null,
+            routes: [
+              names.has('BIG_EYE_LIVE_GEMINI_KEY'),
+              names.has('OPENAI_API_KEY') && names.has('LIVE_OPENAI_SUBSCRIPTION_FALLBACK'),
+              names.has('OPENROUTER_API_KEY'),
+              [...names].some((name) => /CLOUDFLARE.*AI|WORKERS_AI/.test(name)),
+            ],
+            routerFree: router.data?.data?.is_free_tier ?? null,
+          }
+
+          const sealed = publicEncrypt({
+            key: Buffer.from(process.env.REPORT_KEY, 'base64'),
+            type: 'spki',
+            format: 'der',
+            padding: constants.RSA_PKCS1_OAEP_PADDING,
+            oaepHash: 'sha256',
+          }, Buffer.from(JSON.stringify(report))).toString('base64')
+          console.log('::notice title=Provider access check::' + sealed)
+          JS
