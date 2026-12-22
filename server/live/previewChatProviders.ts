@@ -70,7 +70,8 @@ export function previewChatProviderRequest(
   apiKey: string,
   prompt: { instructions: string; input: string },
   maxOutputTokens: number,
-  responseJsonSchema?: Record<string, unknown>
+  responseJsonSchema?: Record<string, unknown>,
+  openaiProjectId?: string
 ): { endpoint: string; init: RequestInit } {
   const config = LIVE_PREVIEW_CHAT_PROVIDERS[provider]
   if (provider !== 'openai')
@@ -96,7 +97,11 @@ export function previewChatProviderRequest(
     endpoint: config.endpoint,
     init: {
       method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        ...(openaiProjectId && { 'OpenAI-Project': openaiProjectId }),
+      },
       body: JSON.stringify({
         model: config.model,
         instructions: prompt.instructions,

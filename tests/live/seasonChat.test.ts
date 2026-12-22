@@ -799,7 +799,8 @@ describe('hosted Supabase LIVE pilot', () => {
       })
     )
     const grant = { startedAt: clock - 1000, expiresAt: clock + 5000, limit: 600_000, committed: 0 }
-    const store = hostedStore({ committed: 581_182, promoGrant: grant })
+    const projectId = 'proj_livechattest'
+    const store = hostedStore({ committed: 581_182, promoGrant: { ...grant, projectId } })
     const options = {
       store,
       authenticateTester,
@@ -817,6 +818,15 @@ describe('hosted Supabase LIVE pilot', () => {
     expect(
       await (await createHostedSeasonChat(options)(post('confessional', confessional()))).json()
     ).toMatchObject({ reason: 'promo_credit_limit' })
+    const unpinned = createHostedSeasonChat({
+      ...options,
+      openaiKey: keyForCredits,
+      store: hostedStore({ promoGrant: grant }),
+    })
+    expect(await (await unpinned(post('confessional', confessional()))).json()).toMatchObject({
+      reason: 'promo_credit_limit',
+    })
+    expect(fetchProvider).not.toHaveBeenCalled()
     const handle = createHostedSeasonChat({ ...options, openaiKey: keyForCredits })
     expect(await (await handle(post('confessional', confessional()))).json()).toMatchObject({
       status: 'ok',
@@ -824,6 +834,9 @@ describe('hosted Supabase LIVE pilot', () => {
       chat: { provider: 'openai' },
     })
     expect(String(fetchProvider.mock.calls[0][0])).toBe('https://api.openai.com/v1/responses')
+    expect(new Headers(fetchProvider.mock.calls[0][1]?.headers).get('OpenAI-Project')).toBe(
+      projectId
+    )
     expect(
       (await store.read('tester', 'test-season'))!.global.promoGrant?.committed
     ).toBeGreaterThan(0)
@@ -846,7 +859,8 @@ describe('hosted Supabase LIVE pilot', () => {
       limit: 600_000,
       committed: 0,
     }
-    const store = hostedStore({ promoGrant: grant, geminiPromoGrant: grant })
+    const openaiGrant = { ...grant, projectId: 'proj_livechattest' }
+    const store = hostedStore({ promoGrant: openaiGrant, geminiPromoGrant: grant })
     const handle = createHostedSeasonChat({
       store,
       authenticateTester,
@@ -869,7 +883,7 @@ describe('hosted Supabase LIVE pilot', () => {
     ])
 
     const onlyOpenAi = createHostedSeasonChat({
-      store: hostedStore({ promoGrant: grant }),
+      store: hostedStore({ promoGrant: openaiGrant }),
       authenticateTester,
       fetchProvider,
       promoOnly: true,

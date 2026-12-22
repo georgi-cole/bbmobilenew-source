@@ -25,6 +25,10 @@ function createHandler(): (request: Request) => Response | Promise<Response> {
       .split(',')
       .map((unit) => unit.trim())
       .filter((unit) => /^\d{10}$/.test(unit))
+    const subscriptionKey =
+      Deno.env.get('LIVE_OPENAI_SUBSCRIPTION_FALLBACK') === 'true'
+        ? Deno.env.get('OPENAI_API_KEY')?.trim()
+        : undefined
     return createHostedSeasonChat({
       store,
       verifyVip: createLiveVipVerifier({
@@ -42,7 +46,7 @@ function createHandler(): (request: Request) => Response | Promise<Response> {
         ),
       }),
       promoOnly: true,
-      openaiKey: Deno.env.get('LIVE_OPENAI_PROMO_API_KEY')?.trim(),
+      openaiKey: Deno.env.get('LIVE_OPENAI_PROMO_API_KEY')?.trim() || subscriptionKey,
       geminiKey: Deno.env.get('LIVE_GEMINI_PROMO_API_KEY')?.trim(),
       geminiFallbacks: ['geminiFlashLite35', 'geminiFlashPreview'],
       replyAdUnits,

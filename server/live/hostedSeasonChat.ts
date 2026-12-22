@@ -75,6 +75,7 @@ interface PromoGrant {
   limit: number
   committed: number
   paused?: boolean
+  projectId?: string
 }
 
 type PromoHolds = Partial<Record<LiveSeasonProvider, { startedAt: number; held: number }>>
@@ -227,6 +228,13 @@ function grantCanReserve(
   )
 }
 
+function fundedPromoGrant(global: HostedLiveState['global'], provider: LiveSeasonProvider) {
+  const grant = global[grantField[provider]]
+  return provider === 'openai' && !/^proj_[A-Za-z0-9]+$/.test(grant?.projectId ?? '')
+    ? undefined
+    : grant
+}
+
 function fundingIssue(
   global: HostedLiveState['global'],
   now: number,
@@ -237,7 +245,7 @@ function fundingIssue(
   if (
     promoOnly &&
     !promoProviders.some((provider) =>
-      grantCanReserve(global[grantField[provider]], now, reservation)
+      grantCanReserve(fundedPromoGrant(global, provider), now, reservation)
     )
   )
     return 'promo_credit_limit'
@@ -365,7 +373,7 @@ function status(
   const cooldown = latestCooldown(state.global, now, hasBackups)
   const primary = promoOnly
     ? (promoProviders.find((provider) =>
-        grantCanReserve(state.global[grantField[provider]], now, 1)
+        grantCanReserve(fundedPromoGrant(state.global, provider), now, 1)
       ) ?? 'openai')
     : 'gemini'
   return {
@@ -582,7 +590,7 @@ export function createHostedSeasonChat({
     const plan: PromoPlan = { routes: [], holds: {}, total: 0 }
     for (const route of promoRoutes) {
       const family = providerFamily(route)
-      const grant = global[grantField[family]]
+      const grant = fundedPromoGrant(global, family)
       const routeCost = previewChatCost(route, input, output)
       const held = plan.holds[family]?.held ?? 0
       if (routeCost === null) continue
@@ -625,12 +633,20 @@ export function createHostedSeasonChat({
     prompt: { instructions: string; input: string },
     schema: Record<string, unknown>,
     outputTokens: number,
-    deadline: number
+    deadline: number,
+    openaiProjectId?: string
   ) {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const wire = previewChatProviderRequest(route, key, prompt, outputTokens, schema)
+      const wire = previewChatProviderRequest(
+        route,
+        key,
+        prompt,
+        outputTokens,
+        schema,
+        openaiProjectId
+      )
       const result = await Promise.race([
         (async () => {
           const received = await fetchProvider(wire.endpoint, {
@@ -704,7 +720,8 @@ export function createHostedSeasonChat({
           Math.min(
             timeoutMs,
             turn.kind === 'incoming_reply' ? 3500 : promoPlan.routes.length === 1 ? timeoutMs : 5000
-          )
+          ),
+          global.promoGrant?.projectId
         )
         if (!attempt) {
           promoCosts[family] = cost = null
