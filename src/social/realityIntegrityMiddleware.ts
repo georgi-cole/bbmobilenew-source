@@ -55,6 +55,14 @@ const POSITIVE_BOND_TAGS = new Set([
   'bromance',
 ])
 const PUBLIC_HOUSE_EVENT = /^HOUSE\s+(?:SHOCK|EXPOSED)\s*:/i
+const REPLACEMENT_ACTIONS = new Set([
+  'game/setReplacementNominee',
+  'game/selectMissionBackup',
+  'game/submitPovSaveTarget',
+  'game/submitDiamondReplacement',
+  'game/submitCoupReplacement',
+  'game/submitVipSecondSaveTarget',
+])
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -298,12 +306,17 @@ export const realityIntegrityMiddleware: Middleware = (api) => (next) => (action
   if (newlyAddedNominees.length === 0) return result
 
   const replacement =
-    before.game.phase === 'pos_ceremony_results' || after.game.phase === 'pos_ceremony_results'
+    before.game.phase === 'pos_ceremony_results' ||
+    after.game.phase === 'pos_ceremony_results' ||
+    REPLACEMENT_ACTIONS.has(typedAction.type)
   if (after.social.reality) {
+    const decisionGame = before.game as GameState
     const actorId =
-      replacement && ['diamond', 'coup'].includes(after.game.specialVeto?.activeType ?? '')
-        ? after.game.posWinnerId
-        : after.game.lohId
+      typedAction.type === 'game/selectMissionBackup'
+        ? (decisionGame.missionPowers?.backupChooserId ?? after.game.lohId)
+        : replacement && ['diamond', 'coup'].includes(decisionGame.specialVeto?.activeType ?? '')
+          ? (decisionGame.posWinnerId ?? after.game.posWinnerId)
+          : after.game.lohId
     recordSocialCeremony(api, 'NOMINATIONS_LOCKED', {
       actorId,
       targetIds: replacement ? newlyAddedNominees : after.game.nomineeIds,
@@ -312,7 +325,7 @@ export const realityIntegrityMiddleware: Middleware = (api) => (next) => (action
         ? 'A replacement nominee was selected.'
         : 'The nominations were made official.',
       tags: replacement ? ['replacement_nominee'] : undefined,
-      decisionGame: before.game as GameState,
+      decisionGame,
     })
     return result
   }

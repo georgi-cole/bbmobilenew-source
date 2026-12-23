@@ -1211,26 +1211,15 @@ function applyReplacementNomineeConsequences(
 ): void {
   if (!isDramaModeEnabled(api) || replacementIds.length === 0) return
   const state = api.getState() as StateWithGame
+  // Reality records the decision from the before/after game action in the
+  // integrity middleware, including the actual chooser and legal alternatives.
+  if (state.social?.reality) return
   const game = state.game
   const replacementActorId = ['diamond', 'coup'].includes(game.specialVeto?.activeType ?? '')
     ? holderId
     : lohId
   for (const replacementId of replacementIds) {
-    if (replacementActorId) {
-      recordCeremony(api, 'NOMINATIONS_LOCKED', {
-        actorId: replacementActorId,
-        targetIds: [replacementId],
-        reason: 'A replacement nominee was put on the block after Safety was used.',
-        tags: ['replacement_nominee'],
-        nominationStage: 'REPLACEMENT',
-      })
-    }
-    if (
-      !state.social?.reality &&
-      holderId &&
-      holderId !== replacementId &&
-      holderId !== replacementActorId
-    ) {
+    if (holderId && holderId !== replacementId && holderId !== replacementActorId) {
       api.dispatch(
         updateRelationship({
           source: replacementId,
@@ -1557,6 +1546,7 @@ function recordPhaseCeremony(
         ? 'The secret hubmate ballots were counted.'
         : 'The nominations were made official.',
       tags: voxPopuliActive ? ['secret_ballot'] : undefined,
+      decisionGame: previousGame as FullGameState | undefined,
     })
     if (!voxPopuliActive) {
       evaluateSocialCommitmentsForAction(api as unknown as CommitmentStore, 'game/commitNominees')

@@ -1,4 +1,5 @@
 import type { RealityAlliance, RealityDomainState, RealitySocialEvent } from './types'
+import { REPEATED_NOMINATION_BETRAYAL } from './relationshipForms'
 
 const LEGACY_ALLIANCE_REASON_PREFIXES = [
   'management',
@@ -234,6 +235,8 @@ export function allianceEventText(
     case 'ALLIANCE_ENDED':
     case 'ALLIANCE_DISSOLVED': {
       const reason = event.allianceSnapshot?.endReason ?? group?.endReason
+      if (reason === REPEATED_NOMINATION_BETRAYAL)
+        return `${name} broke up after a second member was put on the block by an ally.`
       if (reason === 'DISSOLVED_BY_LEADER') return `${actor} dissolved ${name}.`
       if (reason === 'ENDED_BY_PARTNER')
         return `${actor} ended the pact with ${names(

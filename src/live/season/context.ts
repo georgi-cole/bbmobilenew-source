@@ -6,6 +6,8 @@ import type { VipEntitlementStateLike } from '../../vip/effectiveEntitlements'
 import type { LanguagePreference } from '../../i18n/languages'
 import { resolveLanguagePreference } from '../../i18n/languages'
 import { visibleRealityEvents } from '../../social/reality/events'
+import { allianceEventText } from '../../social/reality/allianceHistory'
+import { REPEATED_NOMINATION_BETRAYAL } from '../../social/reality/relationshipForms'
 import type { RealitySocialEvent } from '../../social/reality/types'
 import { retrieveMemories } from '../../social/reality/memory'
 import { getSocialModuleAvailability } from '../../social/socialModuleAvailability'
@@ -22,6 +24,7 @@ import { hasLivePublicNominationResult, type LiveSeasonContext } from './protoco
 import { getLiveAllianceScope } from './groupScope'
 import { canManageAllianceInLiveChat } from './allianceConversation'
 import { buildLivePromises } from './agreements'
+import { projectLiveNominationDisclosures } from './nominationDisclosures'
 import { wasMisreadPersonalDisclosure } from './personalDisclosure'
 import {
   hasLiveInvitationTerms,
@@ -58,6 +61,15 @@ const publicResultKinds = new Set([
   'CEREMONY_SAFETY_DECLINED',
   'CEREMONY_VOTES_REVEALED',
   'CEREMONY_EVICTION',
+])
+
+const allianceFalloutKinds = new Set([
+  'ALLIANCE_BETRAYAL',
+  'ALLIANCE_BETRAYAL_REACTION',
+  'ALLIANCE_MEMBER_LEFT',
+  'ALLIANCE_MEMBER_EXPELLED',
+  'ALLIANCE_ENDED',
+  'ALLIANCE_DISSOLVED',
 ])
 
 function isPublicResult(event: RealitySocialEvent) {
@@ -161,8 +173,14 @@ export function buildLiveSeasonContext(
     (event) =>
       event.day <= game.week &&
       (event.day < game.week ||
-        event.type !== 'CEREMONY_NOMINATIONS_LOCKED' ||
-        hasLivePublicNominationResult(game.phase)) &&
+        hasLivePublicNominationResult(game.phase) ||
+        (event.type !== 'CEREMONY_NOMINATIONS_LOCKED' &&
+          event.allianceBetrayal?.kind !== 'NOMINATION' &&
+          event.type !== 'ALLIANCE_BETRAYAL_REACTION' &&
+          event.allianceSnapshot?.endReason !== REPEATED_NOMINATION_BETRAYAL)) &&
+      (!allianceFalloutKinds.has(event.type) ||
+        (event.participantIds.includes(human.id) &&
+          (!alliance || event.allianceId === alliance.id))) &&
       (!alliance ||
         ['HOUSE_PUBLIC', 'CEREMONY_PUBLIC'].includes(event.visibility) ||
         (event.visibility === 'GROUP_VISIBLE' &&
@@ -171,11 +189,24 @@ export function buildLiveSeasonContext(
   const recentResults = visibleEvents.filter(
     (event) => isPublicResult(event) && event.day >= game.week - 1
   )
+  const disclosures = projectLiveNominationDisclosures(
+    game,
+    recentResults,
+    human.id,
+    targetId,
+    alliance
+  )
+  const fallout = visibleEvents
+    .filter((event) => allianceFalloutKinds.has(event.type) && event.day >= game.week - 1)
+    .slice(-4)
   // Ordinary chats accumulate quickly. Keep the latest official results even
   // when they have already scrolled out of the selected housemate's recent events.
-  const eventIds = new Set(
-    [...recentResults.slice(-8), ...visibleEvents.slice(-6)].map((event) => event.id)
-  )
+  const eventIds = new Set([...recentResults.slice(-8), ...fallout].map((event) => event.id))
+  const capacity = 16 - disclosures.length
+  for (const event of visibleEvents.slice(-6).reverse()) {
+    if (eventIds.size >= capacity) break
+    eventIds.add(event.id)
+  }
   const conversationEvents = visibleEvents.filter((event) => eventIds.has(event.id))
   const eventsById = new Map(visibleEvents.map((event) => [event.id, event]))
   const knownCast = new Set(game.players.map((player) => player.id))
@@ -478,6 +509,14 @@ export function buildLiveSeasonContext(
     // Public events do not expose the engine's private reason for another actor's choice.
     const known =
       publicResultDetail(event) ??
+      (allianceFalloutKinds.has(event.type)
+        ? allianceEventText(
+            domain,
+            event,
+            human.id,
+            (id) => game.players.find((player) => player.id === id)?.name ?? id
+          )
+        : undefined) ??
       event.allianceConsultationSummary ??
       (event.type === 'LIVE_ALLIANCE_CONVERSATION' && event.participantIds.includes(human.id)
         ? event.reason
@@ -631,15 +670,18 @@ export function buildLiveSeasonContext(
       tasks,
       boundaries,
       objectives,
-      events: conversationEvents.map((event) => ({
-        day: event.day,
-        phase: clean(event.phase, 64),
-        kind: clean(event.type),
-        actorId: event.actorId ?? '',
-        targetIds: event.targetIds.slice(0, 8),
-        outcome: event.outcome,
-        ...detail(event),
-      })),
+      events: [
+        ...conversationEvents.map((event) => ({
+          day: event.day,
+          phase: clean(event.phase, 64),
+          kind: clean(event.type),
+          actorId: event.actorId ?? '',
+          targetIds: event.targetIds.slice(0, 8),
+          outcome: event.outcome,
+          ...detail(event),
+        })),
+        ...disclosures.map((entry) => ({ ...entry, detail: clean(entry.detail ?? '', 400) })),
+      ],
       memories: retrieveMemories(domain, targetId, {
         day: game.week,
         participantIds: [human.id, ...mentionedIds],

@@ -246,6 +246,119 @@ describe('LIVE actor context from the real game', () => {
     })
   })
 
+  it('remembers the slate Finn told his alliance and the real nominations that broke it up', () => {
+    const state = fixture()
+    const {
+      game,
+      social: { reality },
+    } = state
+    game.players = [
+      game.players[0],
+      ...['Finn', 'Quinn', 'Ash', 'Kai', 'Jax', 'Kian'].map((name) => ({
+        id: name.toLowerCase(),
+        name,
+        status: 'active' as const,
+        avatar: '',
+        sex: 'Male' as const,
+      })),
+    ]
+    const members = ['human', 'finn', 'quinn', 'ash']
+    createRealityAlliance(reality, {
+      id: 'group',
+      kind: 'GROUP',
+      founderIds: members,
+      memberIds: [],
+      purpose: 'Mutual protection',
+      name: 'The Watch',
+      at: { day: game.week, phase: 'social_1' },
+      leaderId: 'finn',
+    }).status = 'ACTIVE'
+    game.lohId = 'finn'
+    game.phase = 'nomination_results'
+    game.nomineeIds = ['ash', 'kian']
+    game.liveSeason!.conversationEntries = [
+      {
+        id: 'opening-line',
+        requestId: 'opening-line',
+        targetId: 'finn',
+        allianceId: 'group',
+        audienceIds: members,
+        day: game.week,
+        phase: 'social_1',
+        createdAt: 1,
+        source: 'ai',
+        reply: 'I’m planning to nominate Kai and Jax.',
+        status: 'completed',
+      },
+    ]
+    const witnessIds = game.players.map((player) => player.id)
+    recordRealityCeremonyOutcome(reality, {
+      kind: 'NOMINATIONS_LOCKED',
+      actorId: 'finn',
+      targetIds: game.nomineeIds,
+      day: game.week,
+      phase: game.phase,
+      witnessIds,
+      eligibleAlternativeIds: ['kai', 'jax'],
+      publicEligible: false,
+    })
+    const ash = buildLiveSeasonContext(state, 'ash', '', 'group')!.actor
+    expect(ash.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'ALLIANCE_BETRAYAL', actorId: 'finn', targetIds: ['ash'] }),
+        expect.objectContaining({
+          kind: 'LIVE_NOMINATION_PLAN_CHANGED',
+          actorId: 'finn',
+          targetIds: ['ash', 'kian'],
+          detail: expect.stringContaining('planned to nominate Kai and Jax'),
+        }),
+      ])
+    )
+    expect(
+      buildLiveSeasonContext(state, 'kai')!.actor.events.some(({ kind }) =>
+        ['LIVE_NOMINATION_PLAN_CHANGED', 'ALLIANCE_BETRAYAL'].includes(kind)
+      )
+    ).toBe(false)
+
+    recordRealityCeremonyOutcome(reality, {
+      kind: 'SAFETY_USED',
+      actorId: 'jax',
+      targetIds: ['kian'],
+      day: game.week,
+      phase: 'pos_ceremony_results',
+      witnessIds,
+      publicEligible: false,
+    })
+    game.nomineeIds = ['ash', 'quinn']
+    game.phase = 'social_2'
+    recordRealityCeremonyOutcome(reality, {
+      kind: 'NOMINATIONS_LOCKED',
+      actorId: 'finn',
+      targetIds: ['quinn'],
+      day: game.week,
+      phase: game.phase,
+      nominationStage: 'REPLACEMENT',
+      witnessIds,
+      eligibleAlternativeIds: ['kai'],
+      publicEligible: false,
+    })
+    expect(buildLiveSeasonContext(state, 'quinn', '', 'group')).toBeNull()
+    const quinn = buildLiveSeasonContext(state, 'quinn')!.actor
+    expect(quinn.sharedAlliances).toEqual([])
+    expect(quinn.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'ALLIANCE_ENDED',
+          detail: 'The Watch broke up after a second member was put on the block by an ally.',
+        }),
+        expect.objectContaining({
+          kind: 'LIVE_NOMINATION_PLAN_CHANGED',
+          targetIds: ['ash', 'kian'],
+        }),
+      ])
+    )
+  })
+
   it('projects only this actor’s memories, beliefs, promises and visible events', () => {
     const state = fixture()
     const ownEvent = addEvent(state, 'OWN_PRIVATE_CONVERSATION', ['lia', 'human'], 'PRIVATE')

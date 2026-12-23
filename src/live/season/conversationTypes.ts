@@ -116,6 +116,8 @@ export interface LiveConversationEntry {
   requiredResources?: { energy: number; influence: number; info: number }
   /** Canonical decision identity for free repeats of a completed plan inquiry. */
   decisionKey?: string
+  /** Opening slate the housemate actually told this audience about. */
+  disclosedNomineeIds?: string[]
 }
 
 /** Use the source of the response, including when older saves lack a speaker. */

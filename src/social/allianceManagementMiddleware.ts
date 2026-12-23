@@ -9,6 +9,11 @@ import {
 import { planAiAllianceProposal } from './aiAlliancePlanning'
 import { advanceAllianceRequests } from './reality/allianceManagement'
 import { isCurrentAlliance } from './reality/allianceIdentity'
+import { allianceEventText } from './reality/allianceHistory'
+import {
+  REPEATED_NOMINATION_BETRAYAL,
+  VOLUNTARY_ALLIED_NOMINATION,
+} from './reality/relationshipForms'
 import { commitRealityDomainUpdate, recordSocialAction } from './socialSlice'
 import { hasCanonicalLiveAlliance } from './relationshipSemantics'
 import { canSeeAllianceRequest } from './reality/allianceManagement'
@@ -108,16 +113,40 @@ export const allianceManagementMiddleware: Middleware = (api) => (next) => (acti
         })),
     })
     const oldEventIds = new Set(beforeState.social.reality.events.map((entry) => entry.id))
-    const membershipEvent = state.social.reality.events.some(
-      (entry) =>
-        !oldEventIds.has(entry.id) &&
-        [
-          'ALLIANCE_FORMED',
-          'ALLIANCE_MEMBER_RECRUITED',
-          'ALLIANCE_MEMBER_LEFT',
-          'ALLIANCE_MEMBER_EXPELLED',
-          'ALLIANCE_ENDED',
-        ].includes(entry.type)
+    const newEvents = state.social.reality.events.filter((entry) => !oldEventIds.has(entry.id))
+    if (type === 'social/recordRealityCeremony') {
+      const human = state.game.players.find((player) => player.isUser)
+      const playerName = (id: string) =>
+        state.game.players.find((player) => player.id === id)?.name ?? id
+      for (const event of newEvents) {
+        const ended = event.allianceSnapshot?.endReason === REPEATED_NOMINATION_BETRAYAL
+        if (
+          !human ||
+          !event.participantIds.includes(human.id) ||
+          (!ended && !event.tags.includes(VOLUNTARY_ALLIED_NOMINATION))
+        )
+          continue
+        const summary = allianceEventText(state.social.reality, event, human.id, playerName)
+        api.dispatch({
+          type: 'game/addTvEvent',
+          payload: {
+            text: summary,
+            type: 'social',
+            source: 'system',
+            channels: ['mainLog'],
+            meta: { week: event.day, phase: event.phase, dramaEvent: true },
+          },
+        })
+      }
+    }
+    const membershipEvent = newEvents.some((entry) =>
+      [
+        'ALLIANCE_FORMED',
+        'ALLIANCE_MEMBER_RECRUITED',
+        'ALLIANCE_MEMBER_LEFT',
+        'ALLIANCE_MEMBER_EXPELLED',
+        'ALLIANCE_ENDED',
+      ].includes(entry.type)
     )
     if (membershipEvent) {
       for (const human of state.game.players.filter((player) => player.isUser)) {

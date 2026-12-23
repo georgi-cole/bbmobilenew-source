@@ -162,6 +162,63 @@ function gameFixture(): GameState {
 }
 
 describe('alliance realism across commitments and decisions', () => {
+  it('fractures the group after an avoidable allied nomination and ends it when another ally goes up after Safety', () => {
+    const domain = fixture(true)
+    const opening = nominate(domain)
+    expect(domain.alliances.group.status).toBe('FRACTURED')
+    const replacement = {
+      kind: 'NOMINATIONS_LOCKED' as const,
+      actorId: 'ash',
+      targetIds: ['ali'],
+      day: 4,
+      phase: 'pos_ceremony_results',
+      nominationStage: 'REPLACEMENT' as const,
+      witnessIds: ids,
+      eligibleAlternativeIds: ['outsider'],
+      publicEligible: false,
+    }
+    const result = recordRealityCeremonyOutcome(domain, replacement)
+    expect(domain.alliances.group).toMatchObject({
+      status: 'DISSOLVED',
+      memberIds: [],
+      endReason: 'REPEATED_NOMINATION_BETRAYAL',
+    })
+    expect(domain.alliances.personal.status).toBe('ACTIVE')
+    expect(
+      domain.alliances.group.history?.filter((event) => event.type === 'ALLIANCE_BETRAYAL')
+    ).toEqual(
+      [opening, result].map((event) =>
+        expect.objectContaining({
+          allianceBetrayal: { kind: 'NOMINATION', sourceEventId: event.id },
+        })
+      )
+    )
+    expect(recordRealityCeremonyOutcome(domain, replacement).id).toBe(result.id)
+    expect(domain.events.filter((event) => event.type === 'ALLIANCE_ENDED')).toHaveLength(1)
+  })
+
+  it('does not count a compulsory replacement as a second allied betrayal', () => {
+    const domain = fixture()
+    nominate(domain)
+    recordRealityCeremonyOutcome(domain, {
+      kind: 'NOMINATIONS_LOCKED',
+      actorId: 'ash',
+      targetIds: ['ali'],
+      day: 4,
+      phase: 'pos_ceremony_results',
+      nominationStage: 'REPLACEMENT',
+      witnessIds: ids,
+      eligibleAlternativeIds: [],
+      publicEligible: false,
+    })
+    expect(domain.alliances.group.status).toBe('FRACTURED')
+    expect(
+      domain.events
+        .filter((event) => event.type === 'ALLIANCE_BETRAYAL')
+        .map((event) => event.targetIds)
+    ).toEqual([['human']])
+  })
+
   it('keeps Ali separate from Ash when a betrayed member leaves their group', () => {
     const domain = fixture(true)
     const trust = domain.relationships.ali.human.trust

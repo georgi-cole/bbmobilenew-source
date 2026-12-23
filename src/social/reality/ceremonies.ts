@@ -15,6 +15,7 @@ import { evaluateRelationshipViolation } from '../relationshipViolation'
 import { getActiveFacadeAgreement } from './facadeAgreements'
 import { getDecisionRelationshipTags } from './decisionRelationships'
 import { getRealityProtectionAlliances } from './relationshipFacts'
+import { allianceKind, isCurrentAlliance } from './allianceIdentity'
 import {
   adjustRealityAllianceCommitment,
   captureRealityReentryProfile,
@@ -408,7 +409,8 @@ function applyDecisionFallout(
   event: Pick<RealitySocialEvent, 'id' | 'actorId' | 'day' | 'phase'>,
   targetId: string,
   kind: 'NOMINATION' | 'SAFETY_ABANDON' | 'VOTE',
-  violation: ReturnType<typeof evaluateRelationshipViolation>
+  violation: ReturnType<typeof evaluateRelationshipViolation>,
+  voluntaryAlliedNomination = false
 ): void {
   if (!event.actorId || violation.classification === 'NONE') return
   if (violation.classification === 'BETRAYAL') {
@@ -418,6 +420,7 @@ function applyDecisionFallout(
       kind,
       at: { day: event.day, phase: event.phase },
       sourceEventId: event.id,
+      voluntaryAlliedNomination,
     })
     // The pact handler owns both commitment and relationship fallout. Romance
     // and promises without a shared pact still need one relationship consequence.
@@ -473,14 +476,49 @@ function applyCeremonyAftermath(
 
   if (kind === 'NOMINATIONS_LOCKED') {
     if (actorId) contestant(state, actorId).primaryGoalId = 'MANAGE_NOMINATION_FALLOUT'
+    // A fractured group is weaker in the decision scoring, but members still
+    // belong to it until someone leaves or it ends. They can still be betrayed.
+    const groupAllies = new Set(
+      Object.values(state.alliances)
+        .filter(
+          (group) =>
+            actorId &&
+            isCurrentAlliance(group) &&
+            allianceKind(group) === 'GROUP' &&
+            ['ACTIVE', 'PROBATIONARY', 'FRACTURED'].includes(group.status) &&
+            group.memberIds.includes(actorId)
+        )
+        .flatMap((group) => group.memberIds)
+    )
+    const nominationTags = (id: string) => {
+      if (!actorId) return []
+      const tags = getDecisionRelationshipTags(
+        state,
+        actorId,
+        id,
+        input.relationshipTagsByTarget?.[id]
+      )
+      return groupAllies.has(id) && !tags.includes('alliance') ? [...tags, 'alliance'] : tags
+    }
+    // Capture the legal reads before applying fallout to any member on this slate.
+    const alternatives = input.eligibleAlternativeIds?.map((id) => ({
+      id,
+      relationshipTags: nominationTags(id),
+    }))
+    const hasOutsiderChoice =
+      alternatives?.some(
+        ({ id, relationshipTags }) =>
+          !groupAllies.has(id) &&
+          !relationshipTags.some((tag) =>
+            ['alliance', 'primary_alliance', 'ride_or_die', 'romance', 'bromance'].includes(tag)
+          )
+      ) === true
     for (const targetId of event.targetIds) {
       const nominee = contestant(state, targetId)
       nominee.stress = clamp(nominee.stress + 24, 0, 100)
       nominee.emotions.fear = clamp(nominee.emotions.fear + 20, 0, 100)
       nominee.primaryGoalId = 'SURVIVE_THE_VOTE'
       if (!actorId || input.automaticTargetIds?.includes(targetId)) continue
-      const tags = (id: string) =>
-        getDecisionRelationshipTags(state, actorId, id, input.relationshipTagsByTarget?.[id])
       const consent = getActiveFacadeAgreement(
         state,
         actorId,
@@ -492,11 +530,8 @@ function applyCeremonyAftermath(
         actorId,
         targetId,
         actionType: 'NOMINATION',
-        relationshipTags: tags(targetId),
-        eligibleAlternatives: input.eligibleAlternativeIds?.map((id) => ({
-          id,
-          relationshipTags: tags(id),
-        })),
+        relationshipTags: nominationTags(targetId),
+        eligibleAlternatives: alternatives,
         facadeAgreement: consent,
         promiseBroken:
           hasAcceptedProtectionPromise(state, actorId, targetId, ['protect']) ||
@@ -504,7 +539,14 @@ function applyCeremonyAftermath(
       })
       if (violation.consentProtected) event.tags.push(`consented_nominee:${targetId}`)
       if (violation.forcedChoice) event.tags.push(`forced_nominee:${targetId}`)
-      applyDecisionFallout(state, event, targetId, 'NOMINATION', violation)
+      applyDecisionFallout(
+        state,
+        event,
+        targetId,
+        'NOMINATION',
+        violation,
+        hasOutsiderChoice && groupAllies.has(targetId) && !violation.forcedChoice
+      )
     }
   }
 

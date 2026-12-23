@@ -604,6 +604,9 @@ export function createLiveSeasonChat(options: {
             kind: request.kind,
             text: reply.text,
             effect: reply.effect,
+            ...(reply.disclosedNomineeIds
+              ? { disclosedNomineeIds: reply.disclosedNomineeIds }
+              : {}),
             ...(reply.intent ? { intent: reply.intent } : {}),
             ...(c.alliance
               ? { allianceId: c.alliance.id, audienceIds: [...c.alliance.memberIds] }

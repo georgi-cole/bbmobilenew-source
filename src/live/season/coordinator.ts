@@ -197,6 +197,12 @@ export function applyLiveConversationReceipt(
       : boundedConversationEffect(state, receipt)
   if (!applyLiveSeasonReplyEffect(dispatch, getState, { ...receipt, effect })) return null
   spendChatEnergy()
+  const savedNominees = context.actor.ownNominationPlan?.nomineeIds
+  if (
+    receipt.disclosedNomineeIds?.length &&
+    JSON.stringify(receipt.disclosedNomineeIds) === JSON.stringify(savedNominees)
+  )
+    entry.disclosedNomineeIds = [...receipt.disclosedNomineeIds]
   const human = state.game.players.find((player) => player.isUser)!
   // Greetings/empty responses and unsolicited NPC openers do not replace a
   // player's meaningful participation. Private chats never grant public credit.

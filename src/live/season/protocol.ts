@@ -201,6 +201,8 @@ export interface LiveSeasonReplyReceipt {
   effect: LiveSeasonReplyEffect
   /** Hosted VIP turn charged through the game's Social Energy wallet on delivery. */
   socialEnergyCost?: 1
+  /** Opening slate explicitly disclosed by the game to this turn's audience. */
+  disclosedNomineeIds?: string[]
   intent?: LiveConversationIntent
   allianceId?: string
   audienceIds?: string[]

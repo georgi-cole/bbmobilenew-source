@@ -3618,6 +3618,7 @@ describe('bounded alliance group dialogue', () => {
     expect(prepareLiveSeasonReply(request, reply)).toEqual({
       text: 'I’m planning to nominate Blue and Remy.',
       effect: ZERO,
+      disclosedNomineeIds: ['nova', 'rae'],
     })
     request.text = 'Who would you put up as a replacement if Safety is used?'
     expect(prepareLiveSeasonReply(request, reply)).toEqual({

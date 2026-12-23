@@ -768,6 +768,52 @@ export type RealityAllianceBetrayalKind = NonNullable<
   RealitySocialEvent['allianceBetrayal']
 >['kind']
 
+export const REPEATED_NOMINATION_BETRAYAL = 'REPEATED_NOMINATION_BETRAYAL'
+export const VOLUNTARY_ALLIED_NOMINATION = 'VOLUNTARY_ALLIED_NOMINATION'
+
+export function endRealityAlliance(
+  state: RealityDomainState,
+  alliance: RealityAlliance,
+  actorId: string,
+  at: RealityClock,
+  reason: string
+): void {
+  rememberAllianceRoster(alliance)
+  appendRealityEvent(state, {
+    ...at,
+    type: 'ALLIANCE_ENDED',
+    allianceId: alliance.id,
+    actorId,
+    targetIds: [],
+    participantIds: [...alliance.memberIds],
+    witnessIds: [],
+    visibility: 'GROUP_VISIBLE',
+    outcome: 'SUCCESS',
+    reason: `management:${alliance.id}`,
+    tags: ['ALLIANCE', 'MANAGEMENT'],
+    relatedFactIds: [],
+    relatedPromiseIds: [],
+    relatedThreadIds: [],
+    allianceSnapshot: {
+      id: alliance.id,
+      kind: allianceKind(alliance),
+      ...(alliance.name ? { name: alliance.name } : {}),
+      memberIds: [...alliance.memberIds],
+      endReason: reason,
+    },
+    publicEligible: false,
+    juryEligible: true,
+  })
+  alliance.status = 'DISSOLVED'
+  alliance.endedAt = { ...at }
+  alliance.endReason = reason
+  alliance.memberIds = []
+  alliance.currentTargetIds = []
+  alliance.fallbackTargetIds = []
+  alliance.rosterRevision = (alliance.rosterRevision ?? 0) + 1
+  synchronizeAllianceOfficers(alliance)
+}
+
 export function recordRealityAllianceBetrayal(
   state: RealityDomainState,
   input: {
@@ -777,9 +823,11 @@ export function recordRealityAllianceBetrayal(
     at: RealityClock
     sourceEventId: string
     allianceId?: string
+    voluntaryAlliedNomination?: boolean
   }
 ): RealityAlliance[] {
   const affected: RealityAlliance[] = []
+  const ending: RealityAlliance[] = []
   let pairConsequenceRecorded = state.events.some(
     (event) =>
       event.type === 'ALLIANCE_BETRAYAL' &&
@@ -842,6 +890,23 @@ export function recordRealityAllianceBetrayal(
       baseSeverity + (actorWasCore ? 0.06 : 0) + (targetWasCore ? 0.05 : 0) + pairSeverity
     )
     const wasFractured = alliance.status === 'FRACTURED'
+    const voluntaryNomination =
+      input.kind === 'NOMINATION' &&
+      input.voluntaryAlliedNomination &&
+      isCurrentAlliance(alliance) &&
+      allianceKind(alliance) === 'GROUP'
+    if (
+      voluntaryNomination &&
+      (alliance.history ?? state.events).some(
+        (event) =>
+          event.allianceId === alliance.id &&
+          event.day === input.at.day &&
+          event.type === 'ALLIANCE_BETRAYAL' &&
+          event.tags.includes(VOLUNTARY_ALLIED_NOMINATION) &&
+          !event.targetIds.includes(input.targetId)
+      )
+    )
+      ending.push(alliance)
 
     alliance.memberCommitment[input.actorId] = clamp01(
       (alliance.memberCommitment[input.actorId] ?? 0.5) - severity
@@ -869,7 +934,12 @@ export function recordRealityAllianceBetrayal(
       visibility: 'GROUP_VISIBLE',
       outcome: 'SUCCESS',
       reason: eventReason,
-      tags: ['ALLIANCE', 'BETRAYAL', input.kind],
+      tags: [
+        'ALLIANCE',
+        'BETRAYAL',
+        input.kind,
+        ...(voluntaryNomination ? [VOLUNTARY_ALLIED_NOMINATION] : []),
+      ],
       relatedFactIds: [],
       relatedPromiseIds: [...alliance.sharedPromiseIds],
       relatedThreadIds: [],
@@ -936,7 +1006,12 @@ export function recordRealityAllianceBetrayal(
 
     const repeatedSevereBreach =
       wasFractured && (severity >= 0.28 || (alliance.memberCommitment[input.actorId] ?? 0) <= 0.12)
-    if (repeatedSevereBreach || severity >= 0.38 || alliance.fractureRisk >= 0.72) {
+    if (
+      voluntaryNomination ||
+      repeatedSevereBreach ||
+      severity >= 0.38 ||
+      alliance.fractureRisk >= 0.72
+    ) {
       alliance.status = 'FRACTURED'
     } else {
       refreshRealityAllianceLifecycle(alliance)
@@ -1007,6 +1082,8 @@ export function recordRealityAllianceBetrayal(
         deltas: { warmth: 2, trust: 2, gratitude: 3 },
       })
   }
+  for (const alliance of ending)
+    endRealityAlliance(state, alliance, input.actorId, input.at, REPEATED_NOMINATION_BETRAYAL)
   if (affected.length > 0) refreshRealityAllianceOverlaps(state)
   return affected
 }

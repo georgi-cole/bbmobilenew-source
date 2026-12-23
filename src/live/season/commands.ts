@@ -5,7 +5,8 @@ import {
   buildLohConsultationSummary,
   executeHumanRealityAction,
 } from '../../social/reality/humanFlow'
-import { getLohDialogueCandidateIds } from '../../store/gameSlice'
+import { getEligibleNominationTargets, getLohDialogueCandidateIds } from '../../store/gameSlice'
+import { isCanonicalPlanningDay } from '../../ai/lohNominationPlan'
 import { getLohDecisionKey, getLohDecisionStage } from '../../social/lohReplacementWindow'
 import { getRuntimeSocialActionById } from '../../social/socialActionManager'
 import { validateSocialExecution } from '../../social/socialExecutionGuard'
@@ -65,6 +66,7 @@ import {
 } from './conversationTypes'
 import { scheduleLiveConversationInvestigation } from './tasks'
 import { reconsiderLiveNominationTarget } from './strategy'
+import { formatLohNominationPlanCopy } from '../../social/lohNominationPlanCopy'
 import { isLiveSeasonRuntime } from './runtime'
 import {
   canManageAllianceInLiveChat,
@@ -285,6 +287,15 @@ function socialAvailability(
       reason: 'Use a named group alliance proposal to agree a group roster.',
       costs: zeroCost,
     }
+  if (
+    actionId === 'pitch_target' &&
+    (!isCanonicalPlanningDay(state.game) ||
+      state.game.lohNominationPlan?.status !== 'planned' ||
+      state.game.lohNominationPlan.week !== state.game.week ||
+      state.game.lohNominationPlan.lohId !== targetId ||
+      !getEligibleNominationTargets(state.game, targetId).some(({ id }) => id === intent.subjectId))
+  )
+    return { reason: 'That opening nomination decision is no longer available.', costs: zeroCost }
   const drama = getEffectiveSocialMode(state) === 'drama'
   const eligibility = validateSocialExecution(state, {
     action,
@@ -599,11 +610,12 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
         !['pact', 'found', 'renew'].includes(command.intent.actionId ?? '') &&
         !command.intent.leaveAllianceId &&
         (command.intent.allianceId ?? request?.allianceId) === group.id
-      const groupConsultation =
+      const groupStrategy =
         command.intent.kind === 'social' &&
-        command.intent.actionId === 'consult_alliance' &&
+        (command.intent.actionId === 'consult_alliance' ||
+          (command.intent.actionId === 'pitch_target' && command.targetId === state.game.lohId)) &&
         (!command.intent.allianceId || command.intent.allianceId === group.id)
-      if (!groupAction && !groupConsultation)
+      if (!groupAction && !groupStrategy)
         return rejectGroup(
           'unavailable',
           'Use a private conversation for that request. This group thread supports its own alliance management and group strategy consultations.'
@@ -670,6 +682,9 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
             subjectId: intent.subjectId,
             consultationAllianceId: intent.allianceId,
             consultationScope: group ? 'alliance' : 'selected',
+            ...(group && intent.actionId === 'pitch_target'
+              ? { coordinationAllianceId: group.id }
+              : {}),
           })
         )
         outcome = {
@@ -686,21 +701,36 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
           ...(group && intent.actionId === 'consult_alliance' ? { replySpeaker: 'system' } : {}),
         }
         if (result.success && intent.actionId === 'pitch_target' && intent.subjectId) {
-          const revision = dispatch(
-            reconsiderLiveNominationTarget({
-              lohId: command.targetId,
-              subjectId: intent.subjectId,
-              requesterId: human.id,
-            })
-          )
+          // A successful Reality response already weighed this actor's loyalties.
+          // Reuse it for the actual slate rather than rolling a second decision.
+          const revision =
+            result.resolution && result.resolution.outcome !== 'SUCCESS'
+              ? { changed: false, accepted: false, reply: result.summary }
+              : dispatch(
+                  reconsiderLiveNominationTarget({
+                    lohId: command.targetId,
+                    subjectId: intent.subjectId,
+                    requesterId: human.id,
+                    acceptedPitch: result.resolution?.outcome === 'SUCCESS',
+                  })
+                )
+          const revisedSlate = getState().game.lohNominationPlan?.initialNomineeIds ?? []
+          const withholdsGroupSlate =
+            revision.changed && group && revisedSlate.some((id) => group.memberIds.includes(id))
+          const subjectName = state.game.players.find(
+            (player) => player.id === intent.subjectId
+          )?.name
           outcome = {
             status:
               revision.changed || ('accepted' in revision && revision.accepted === true)
                 ? 'completed'
                 : 'declined',
-            reply: revision.reply,
+            reply:
+              withholdsGroupSlate && subjectName
+                ? `You convinced me to target ${subjectName}. I’m keeping the rest of the slate private.`
+                : revision.reply,
           }
-          if (revision.changed)
+          if (revision.changed && !withholdsGroupSlate)
             disclosedDecisionKey = inquiryDecisionKey(
               getState(),
               command.targetId,
@@ -825,6 +855,24 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
         : undefined)
     const completed = { ...entry, ...outcome, ...(decisionKey ? { decisionKey } : {}) }
     completed.reply = liveConversationReply(completed)
+    const game = getState().game
+    const plan = game.lohNominationPlan
+    if (
+      completed.status === 'completed' &&
+      intent.kind === 'social' &&
+      plan?.status === 'planned' &&
+      plan.week === command.day &&
+      plan.lohId === command.targetId &&
+      ((intent.actionId === 'pitch_target' && disclosedDecisionKey) ||
+        (intent.actionId === 'ask_loh_target' &&
+          completed.reply ===
+            formatLohNominationPlanCopy(
+              plan,
+              (id) => game.players.find((player) => player.id === id)?.name ?? id,
+              { listenerId: human.id }
+            )))
+    )
+      completed.disclosedNomineeIds = [...plan.initialNomineeIds]
     dispatch(recordLiveConversationEntry({ seasonId: command.seasonId, entry: completed }))
     return completed
   }
@@ -852,6 +900,32 @@ export function getLiveConversationChoices(
       intent,
       group.id
     )
+    const pitches: LiveConversationChoice[] =
+      state.game.lohId === targetId &&
+      state.game.lohNominationPlan?.status === 'planned' &&
+      getLohDecisionStage(state.game) === 'opening'
+        ? getEligibleNominationTargets(state.game, targetId).flatMap((subject) => {
+            const pitch: LiveConversationIntent = {
+              kind: 'social',
+              actionId: 'pitch_target',
+              allianceId: group.id,
+              subjectId: subject.id,
+            }
+            const availability = socialAvailability(state, targetId, pitch, group.id)
+            if (availability.reason && !availability.resourceShortfall) return []
+            return [
+              {
+                id: `social:pitch_target:${subject.id}`,
+                label: `Pitch target: ${subject.name}`,
+                intent: pitch,
+                costs: availability.costs,
+                disabled: Boolean(availability.reason),
+                resourceShortfall: availability.resourceShortfall,
+                ...(availability.reason ? { reason: availability.reason } : {}),
+              },
+            ]
+          })
+        : []
     return [
       {
         id: `social:consult_alliance:${group.id}`,
@@ -862,6 +936,7 @@ export function getLiveConversationChoices(
         resourceShortfall,
         ...(reason ? { reason } : {}),
       },
+      ...pitches,
       ...choices.filter(
         (choice) =>
           choice.intent.allianceId === group.id &&

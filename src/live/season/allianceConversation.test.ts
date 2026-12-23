@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { hydrateGame } from '../../store/gameSlice'
+import { advance, hydrateGame } from '../../store/gameSlice'
 import { replaceRealityDomain } from '../../social/socialSlice'
 import { createRealityAlliance } from '../../social/reality/relationshipForms'
 import { executeAllianceManagementCommand } from '../../social/allianceManagementActions'
@@ -429,6 +429,39 @@ describe('complete LIVE alliance management', () => {
 })
 
 describe('group-scoped LIVE actions', () => {
+  it('carries a target accepted in alliance chat into the actual nomination ceremony', () => {
+    const fixture = createConversationFixture(
+      { phase: 'nominations', publicModeEnabled: false },
+      20,
+      { planning: true }
+    )
+    seedAgreement(fixture, { members: ['human', 'dex', 'finn', 'lia'] })
+    const domain = structuredClone(fixture.state().social.reality)
+    domain.relationships.dex.human.trust = 100
+    domain.relationships.dex.human.loyalty = 100
+    domain.relationships.dex.kai.trust = -70
+    domain.relationships.dex.kai.loyalty = -70
+    fixture.dispatch(replaceRealityDomain(domain))
+    const scope = getLiveAllianceScope(fixture.state(), 'watch', 'dex')!
+    const pitch = getLiveConversationChoices(fixture.state(), 'dex', scope.id).find(
+      (choice) => choice.intent.actionId === 'pitch_target' && choice.intent.subjectId === 'kai'
+    )
+    expect(pitch?.disabled).toBe(false)
+    const result = fixture.dispatch(
+      executeLiveConversationCommand(
+        fixture.command(pitch!.intent, 'dex', {
+          allianceId: scope.id,
+          audienceIds: scope.memberIds,
+        })
+      )
+    )
+    expect(result.status, result.reply).toBe('completed')
+    const revised = fixture.state().game.lohNominationPlan!
+    expect(revised.targetId).toBe('kai')
+    fixture.dispatch(advance())
+    expect(fixture.state().game.nomineeIds).toEqual(revised.initialNomineeIds)
+  })
+
   it('only exposes same-group management and consultations, and rejects private or cross-group commands', () => {
     const fixture = createConversationFixture()
     seedAgreement(fixture, { members: ['human', 'dex', 'finn', 'lia'] })

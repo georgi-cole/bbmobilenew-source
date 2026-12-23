@@ -1,10 +1,85 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RootState } from '../../store/store'
 import { createInitialRealityDomainState } from '../reality/state'
+import { createRealityAlliance } from '../reality/relationshipForms'
 import { allianceManagementMiddleware } from '../allianceManagementMiddleware'
-import socialReducer, { commitRealityDomainUpdate } from '../socialSlice'
+import socialReducer, {
+  commitRealityDomainUpdate,
+  recordRealityCeremony,
+  replaceRealityDomain,
+} from '../socialSlice'
 
 describe('alliance management middleware', () => {
+  it.each([
+    ['quinn', true],
+    ['kai', false],
+  ])(
+    'reports the betrayal and breakup to %s only if they belong to the alliance',
+    (viewer, receivesNews) => {
+      const reality = createInitialRealityDomainState()
+      const members = ['finn', 'ash', 'quinn']
+      const players = [...members, 'kai', 'jax'].map((id) => ({
+        id,
+        name: id,
+        isUser: id === viewer,
+        status: 'active',
+      }))
+      createRealityAlliance(reality, {
+        id: 'group',
+        name: 'The Watch',
+        purpose: 'Mutual protection',
+        kind: 'GROUP',
+        founderIds: members,
+        memberIds: [],
+        at: { day: 2, phase: 'social_1' },
+      }).status = 'ACTIVE'
+      let social = socialReducer(undefined, replaceRealityDomain(reality))
+      const getState = () =>
+        ({ game: { players, week: 2, phase: 'social_2' }, social }) as unknown as RootState
+      const dispatch = vi.fn()
+      const handle = allianceManagementMiddleware({ getState, dispatch } as never)((action) => {
+        social = socialReducer(social, action as never)
+        return action
+      })
+      const nomination = {
+        kind: 'NOMINATIONS_LOCKED' as const,
+        actorId: 'finn',
+        day: 2,
+        witnessIds: players.map((player) => player.id),
+        eligibleAlternativeIds: ['kai', 'jax'],
+        publicEligible: false,
+      }
+      handle(
+        recordRealityCeremony({
+          ...nomination,
+          targetIds: ['ash'],
+          phase: 'nomination_results',
+        })
+      )
+      handle(
+        recordRealityCeremony({
+          ...nomination,
+          targetIds: ['quinn'],
+          phase: 'pos_ceremony_results',
+          nominationStage: 'REPLACEMENT',
+        })
+      )
+      const news = dispatch.mock.calls
+        .map(([action]) => action)
+        .filter(({ type }) => type === 'game/addTvEvent')
+      expect(social.reality.alliances.group.status).toBe('DISSOLVED')
+      if (receivesNews) {
+        expect(news.map(({ payload }) => payload.text)).toEqual([
+          'finn put ash on the block, breaking an alliance commitment in The Watch.',
+          'finn put you on the block, breaking an alliance commitment in The Watch.',
+          'The Watch broke up after a second member was put on the block by an ally.',
+        ])
+      } else {
+        expect(news).toEqual([])
+      }
+    }
+  )
+
   it('commits phase autonomy with copy-on-write and skips the completed phase', () => {
     const reality = createInitialRealityDomainState()
     reality.memoriesByOwner.ava = []

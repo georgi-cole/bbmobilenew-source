@@ -517,6 +517,7 @@ function prepareOutcome(
           kind: turn.kind,
           text: reply.text,
           effect: reply.effect,
+          ...(reply.disclosedNomineeIds ? { disclosedNomineeIds: reply.disclosedNomineeIds } : {}),
           ...(reply.intent ? { intent: reply.intent } : {}),
           ...(alliance ? { allianceId: alliance.id, audienceIds: [...alliance.memberIds] } : {}),
         },
