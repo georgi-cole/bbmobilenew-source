@@ -72,6 +72,64 @@ const active = [
   'PENDING_DEVELOPER_RELEASE',
   'PENDING_APPLE_RELEASE',
 ]
+const withdrawalVersion = process.env.WITHDRAW_APP_STORE_VERSION
+if (withdrawalVersion && withdrawalVersion !== '2.0.0')
+  throw new Error('Only the approved withdrawal of iOS 2.0.0 is supported.')
+const previous = versions.find((entry) => entry.attributes.versionString === withdrawalVersion)
+if (
+  !version &&
+  previous &&
+  ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'DEVELOPER_REJECTED'].includes(versionStatus(previous))
+) {
+  if (versions.some((entry) => entry.id !== previous.id && active.includes(versionStatus(entry))))
+    throw new Error('Another iOS submission is active. The previous submission was not changed.')
+  let editable = previous
+  if (versionStatus(previous) !== 'DEVELOPER_REJECTED') {
+    const path = `/v1/apps/${appId}/reviewSubmissions?filter[platform]=IOS&include=appStoreVersionForReview&limit=50`
+    const { data: reviews } = await api('GET', path)
+    const matches = reviews.filter(
+      (entry) =>
+        ['WAITING_FOR_REVIEW', 'IN_REVIEW'].includes(entry.attributes.state) &&
+        entry.relationships?.appStoreVersionForReview?.data?.id === previous.id
+    )
+    if (matches.length !== 1)
+      throw new Error('Could not uniquely verify the active App Review submission for 2.0.0.')
+    const [review] = matches
+    const { data: items } = await api(
+      'GET',
+      `/v1/reviewSubmissions/${review.id}/items?include=appStoreVersion`
+    )
+    if (items.length !== 1 || items[0].relationships?.appStoreVersion?.data?.id !== previous.id)
+      throw new Error(
+        'The previous submission contains other items and requires a separate decision.'
+      )
+    await api('PATCH', `/v1/reviewSubmissions/${review.id}`, {
+      data: { type: 'reviewSubmissions', id: review.id, attributes: { canceled: true } },
+    })
+    for (let attempt = 0; attempt < 18; attempt++) {
+      editable = (await api('GET', `/v1/appStoreVersions/${previous.id}`)).data
+      if (versionStatus(editable) === 'DEVELOPER_REJECTED') break
+      await new Promise((resolve) => setTimeout(resolve, 5000))
+    }
+    if (versionStatus(editable) !== 'DEVELOPER_REJECTED')
+      throw new Error('Apple is still processing the withdrawal of iOS 2.0.0.')
+    console.log('::notice::Apple confirmed withdrawal of iOS 2.0.0.')
+  }
+  const buildPath = `/v1/appStoreVersions/${editable.id}/relationships/build`
+  const { data: oldBuild } = await api('GET', buildPath)
+  if (oldBuild) await api('PATCH', buildPath, { data: null })
+  version = (
+    await api('PATCH', `/v1/appStoreVersions/${editable.id}`, {
+      data: {
+        type: 'appStoreVersions',
+        id: editable.id,
+        attributes: { versionString, releaseType: 'AFTER_APPROVAL' },
+      },
+    })
+  ).data
+  if (version.id !== editable.id || version.attributes.versionString !== versionString)
+    throw new Error('Apple did not confirm the requested version update.')
+}
 if (versions.some((entry) => entry.id !== version?.id && active.includes(versionStatus(entry))))
   throw new Error('App Store Connect already has another iOS release in progress.')
 if (!version) {
@@ -115,20 +173,30 @@ if (!attached.data)
   )
 console.log(`::notice::Attached iOS ${versionString} (${buildNumber}) to the App Store version.`)
 
-const localizations = (
-  await api('GET', `/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations?limit=50`)
-).data
-const releaseNotes =
-  'Live Chat now remembers nomination commitments and reflects the fallout from alliance betrayals. You can invite and remove alliance members, leave, or dissolve an alliance in chat. This update also improves reply reliability and fixes an Ambush playback issue.'
-for (const locale of localizations.filter((entry) => entry.attributes.locale.startsWith('en-'))) {
-  if (locale.attributes.whatsNew === releaseNotes) continue
-  await api('PATCH', `/v1/appStoreVersionLocalizations/${locale.id}`, {
-    data: {
-      type: 'appStoreVersionLocalizations',
-      id: locale.id,
-      attributes: { whatsNew: releaseNotes },
-    },
-  })
+if (
+  versions.some(
+    (entry) =>
+      entry.id !== version.id &&
+      ['READY_FOR_DISTRIBUTION', 'READY_FOR_SALE', 'REPLACED_WITH_NEW_VERSION'].includes(
+        versionStatus(entry)
+      )
+  )
+) {
+  const localizations = (
+    await api('GET', `/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations?limit=50`)
+  ).data
+  const releaseNotes =
+    'Live Chat now remembers nomination commitments and reflects the fallout from alliance betrayals. You can invite and remove alliance members, leave, or dissolve an alliance in chat. This update also improves reply reliability and fixes an Ambush playback issue.'
+  for (const locale of localizations.filter((entry) => entry.attributes.locale.startsWith('en-'))) {
+    if (locale.attributes.whatsNew === releaseNotes) continue
+    await api('PATCH', `/v1/appStoreVersionLocalizations/${locale.id}`, {
+      data: {
+        type: 'appStoreVersionLocalizations',
+        id: locale.id,
+        attributes: { whatsNew: releaseNotes },
+      },
+    })
+  }
 }
 if (version.attributes.releaseType !== 'AFTER_APPROVAL') {
   await api('PATCH', `/v1/appStoreVersions/${version.id}`, {
