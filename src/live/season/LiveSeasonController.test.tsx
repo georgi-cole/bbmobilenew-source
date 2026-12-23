@@ -25,6 +25,8 @@ const mocked = vi.hoisted(() => ({
   pilotOrigin: null as string | null,
   adultAgeConfirmed: true,
   checkAccess: vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(),
+  getVipProof: vi.fn(),
+  syncVip: vi.fn(),
   storeListeners: new Set<() => void>(),
 }))
 
@@ -62,7 +64,9 @@ vi.mock('./pilotTransport', () => ({
     return mocked.pilotOrigin
   },
   fetchLiveSeasonPilot: mocked.checkAccess,
+  syncLiveSeasonVip: mocked.syncVip,
 }))
+vi.mock('../../vip/vipPurchaseService', () => ({ getLiveVipPurchaseProof: mocked.getVipProof }))
 vi.mock('../../safety/playerSafety', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../safety/playerSafety')>()),
   canUseAdultServices: () => mocked.adultAgeConfirmed,
@@ -152,6 +156,38 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+})
+
+it('refreshes shared availability at the stated reset while the same season stays open', async () => {
+  mocked.client.session!.available = false
+  mocked.client.session!.reason = 'global_budget_limit'
+  mocked.client.session!.budgetResetsAt = Date.now() + 4000
+  render(<LiveSeasonController />)
+  expect(mocked.refresh).toHaveBeenCalledOnce()
+  await act(async () => vi.advanceTimersByTimeAsync(3999))
+  expect(mocked.refresh).toHaveBeenCalledOnce()
+  await act(async () => vi.advanceTimersByTimeAsync(1))
+  expect(mocked.refresh).toHaveBeenCalledTimes(2)
+  expect(mocked.send).not.toHaveBeenCalled()
+  expect(mocked.setScope).toHaveBeenCalledExactlyOnceWith('live-run', 2)
+})
+
+it('refreshes the gateway entitlement from the Confessional route', async () => {
+  mocked.pilotOrigin = 'https://test.supabase.co/functions/v1'
+  mocked.state.profiles = { isGuest: false, activeProfileId: 'player' } as RootState['profiles']
+  mocked.state.vip = { isActive: true } as RootState['vip']
+  mocked.client.session!.managedConnection = true
+  mocked.client.session!.limit = {} as NonNullable<LiveSeasonClientState['session']>['limit']
+  mocked.getVipProof.mockResolvedValueOnce({ platform: 'ios', productId: 'vip', proof: 'fixture' })
+  mocked.syncVip.mockResolvedValueOnce(new Response(null, { status: 200 }))
+  render(<LiveSeasonController active={false} confessionalActive />)
+  await act(async () => Promise.resolve())
+  expect(mocked.syncVip).toHaveBeenCalledWith(
+    { platform: 'ios', productId: 'vip', proof: 'fixture' },
+    expect.any(AbortSignal)
+  )
+  expect(mocked.refresh).toHaveBeenCalledTimes(2)
+  expect(mocked.send).not.toHaveBeenCalled()
 })
 
 describe('normal-season LIVE controller', () => {
@@ -283,6 +319,35 @@ describe('normal-season LIVE controller', () => {
     act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS))
     expect(mocked.send).toHaveBeenCalledTimes(2)
     expect(mocked.send.mock.calls[1][3]).toBe('initiative:live-run:3')
+  })
+
+  it('uses the existing daily opener for a housemate whose shared agreement comes due', () => {
+    mocked.state.game.players.push({
+      ...mocked.state.game.players[1],
+      id: 'rae',
+      name: 'Rae',
+      status: 'active',
+    })
+    mocked.state.social.commitments = [
+      {
+        id: 'lia-vote-commitment',
+        interactionId: 'lia-deal',
+        promisorId: 'human',
+        beneficiaryId: 'lia',
+        kind: 'vote_to_keep',
+        createdWeek: 1,
+        dueWeek: 2,
+        status: 'pending',
+      },
+    ]
+    render(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS))
+    expect(mocked.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ day: 2, actor: { id: 'lia' } }),
+      '',
+      'initiative',
+      'initiative:live-run:2'
+    )
   })
 
   it('keeps the saved initiative available for Incoming without requesting another', () => {

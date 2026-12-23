@@ -2034,7 +2034,7 @@ function formatRealityResponse(
 }
 
 export function executeHumanRealityAction(input: HumanRealityActionInput) {
-  return (dispatch: AppDispatch, getState: () => RootState): ExecuteActionResult => {
+  return (dispatch: AppDispatch, getState: () => RootState): HumanActionResult => {
     const beforeState = getState()
     const previousIds = new Set((beforeState.social.sessionLogs ?? []).map((entry) => entry.id))
     const relationshipBefore = getDisplayedRelationshipScores(beforeState, input.actorId)

@@ -19,6 +19,7 @@ import { appendRealityEvent } from './events'
 import { reconcileConvergedAllianceRosters } from './allianceRosterConvergence'
 import {
   createRealityAlliance,
+  endRealityAlliance,
   refreshRealityAllianceOverlaps,
   refreshRealityAllianceDynamics,
   refreshRealityAllianceLifecycle,
@@ -126,8 +127,7 @@ function event(
   actorId: string,
   type: string,
   at: RealityClock,
-  targetIds: string[] = [],
-  options: { endReason?: string } = {}
+  targetIds: string[] = []
 ) {
   return appendRealityEvent(state, {
     ...at,
@@ -144,39 +144,9 @@ function event(
     relatedFactIds: [],
     relatedPromiseIds: [],
     relatedThreadIds: [],
-    ...(type === 'ALLIANCE_ENDED'
-      ? {
-          allianceSnapshot: {
-            id: alliance.id,
-            kind: allianceKind(alliance),
-            ...(alliance.name ? { name: alliance.name } : {}),
-            memberIds: [...alliance.memberIds],
-            ...(options.endReason ? { endReason: options.endReason } : {}),
-          },
-        }
-      : {}),
     publicEligible: false,
     juryEligible: true,
   })
-}
-
-function endAlliance(
-  state: RealityDomainState,
-  alliance: RealityAlliance,
-  actorId: string,
-  at: RealityClock,
-  reason: string
-): void {
-  rememberAllianceRoster(alliance)
-  event(state, alliance, actorId, 'ALLIANCE_ENDED', at, [], { endReason: reason })
-  alliance.status = 'DISSOLVED'
-  alliance.endedAt = { ...at }
-  alliance.endReason = reason
-  alliance.memberIds = []
-  alliance.currentTargetIds = []
-  alliance.fallbackTargetIds = []
-  alliance.rosterRevision = (alliance.rosterRevision ?? 0) + 1
-  synchronizeAllianceOfficers(alliance)
 }
 
 function capacityProblem(
@@ -392,7 +362,7 @@ function finalize(
       // Starting a wider group does not revoke an independently accepted pact.
       if (kind === 'PACT') {
         created.predecessorIds = [base.id]
-        endAlliance(state, base, request.proposerId, context.at, 'RECONCILED')
+        endRealityAlliance(state, base, request.proposerId, context.at, 'RECONCILED')
         base.supersededById = created.id
       }
     }
@@ -1654,7 +1624,7 @@ export function manageAlliance(
       }
     } else if (command.type === 'LEAVE') {
       if (allianceKind(alliance) === 'PACT')
-        endAlliance(state, alliance, command.actorId, context.at, 'ENDED_BY_PARTNER')
+        endRealityAlliance(state, alliance, command.actorId, context.at, 'ENDED_BY_PARTNER')
       else
         removeRealityAllianceMember(state, {
           allianceId: alliance.id,
@@ -1702,7 +1672,7 @@ export function manageAlliance(
       if (allianceKind(alliance) !== 'GROUP' || alliance.leaderId !== command.actorId)
         result = reject('Only the group leader may dissolve the group.')
       else {
-        endAlliance(state, alliance, command.actorId, context.at, 'DISSOLVED_BY_LEADER')
+        endRealityAlliance(state, alliance, command.actorId, context.at, 'DISSOLVED_BY_LEADER')
         result = {
           status: 'APPLIED',
           reason: 'The group has ended for every member.',

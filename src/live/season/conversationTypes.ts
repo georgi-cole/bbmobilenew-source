@@ -112,8 +112,12 @@ export interface LiveConversationEntry {
   likedByHousemate?: true
   status: 'completed' | 'declined' | 'pending' | 'unavailable' | 'stale'
   intent?: LiveConversationIntent
+  /** Canonical price for an action that can be retried after a recharge. */
+  requiredResources?: { energy: number; influence: number; info: number }
   /** Canonical decision identity for free repeats of a completed plan inquiry. */
   decisionKey?: string
+  /** Opening slate the housemate actually told this audience about. */
+  disclosedNomineeIds?: string[]
 }
 
 /** Use the source of the response, including when older saves lack a speaker. */

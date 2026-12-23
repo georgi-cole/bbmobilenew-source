@@ -16,6 +16,8 @@ export function reconsiderLiveNominationTarget(input: {
   lohId: string
   subjectId: string
   requesterId: string
+  /** The normal Reality action already resolved this pitch as accepted. */
+  acceptedPitch?: boolean
 }) {
   return (dispatch: AppDispatch, getState: () => RootState) => {
     const state = getState()
@@ -65,17 +67,21 @@ export function reconsiderLiveNominationTarget(input: {
       0.02,
       Math.min(0.92, 0.32 + trust / 180 + loyalty / 350 + preference - allyResistance)
     )
-    const draw = seededUnit(
-      game.seed,
-      `live-pitch:${game.week}:${input.lohId}:${input.requesterId}:${candidate.id}:${plan.revision ?? 1}`
+    if (
+      !input.acceptedPitch &&
+      seededUnit(
+        game.seed,
+        `live-pitch:${game.week}:${input.lohId}:${input.requesterId}:${candidate.id}:${plan.revision ?? 1}`
+      ) >= chance
     )
-    if (draw >= chance)
       return unchanged(
         `I heard your case against ${name}, but I am keeping my current nomination plan.`
       )
     dispatch(
       adoptLiveConversationNominationTarget({
-        ...input,
+        lohId: input.lohId,
+        subjectId: input.subjectId,
+        requesterId: input.requesterId,
         seasonId: game.gameId,
         day: game.week,
         expectedRevision: plan.revision ?? 1,

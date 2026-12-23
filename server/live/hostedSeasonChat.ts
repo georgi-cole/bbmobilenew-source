@@ -11,11 +11,16 @@ import {
 } from '../../src/live/budget'
 import {
   getLiveSeasonContextKey,
+  getVipGameDayReplyLimit,
   isLiveSeasonChatPhase,
+  LIVE_REPLY_AD_REWARD,
   LIVE_SEASON_TEST_POLICY as LIMIT,
+  LIVE_VIP_REPLIES_PER_UTC_DAY,
   type LiveSeasonChatRequest,
   type LiveSeasonConfessionalRequest,
+  type LiveSeasonIncomingReplyRequest,
   type LiveSeasonMessage,
+  type LiveSeasonProvider,
   type LiveSeasonReplyReceipt,
   type LiveSeasonStatus,
 } from '../../src/live/season/protocol'
@@ -31,23 +36,28 @@ import {
 } from './previewChatProviders'
 import {
   buildLiveConfessionalInput,
+  buildLiveIncomingReplyInput,
   buildLiveSeasonChatInput,
+  isActiveHousemateCount,
   isLiveSeasonDay,
   isLiveSeasonId,
   LIVE_CONFESSIONAL_REPLY_SCHEMA,
   LIVE_SEASON_REPLY_SCHEMA,
   parseLiveConfessionalReply,
   parseLiveConfessionalRequest,
+  parseLiveIncomingReplyRequest,
   parseLiveSeasonChatRequest,
   resolveLiveSeasonReply,
 } from './seasonChatContext'
 import { boundedJson, fingerprint } from './seasonChatWire'
+import { isRepeatedLiveChat, type LiveChatSafetyTurn } from './liveChatSafety'
 
-type Turn = LiveSeasonChatRequest | LiveSeasonConfessionalRequest
+type Turn = LiveSeasonChatRequest | LiveSeasonConfessionalRequest | LiveSeasonIncomingReplyRequest
 type Outcome =
   | { status: 'fallback'; reason: string }
   | { status: 'ok'; receipt: LiveSeasonReplyReceipt }
   | { status: 'ok'; confessionalReply: string }
+  | { status: 'ok'; incomingReply: string }
 
 interface Receipt {
   id: string
@@ -55,7 +65,30 @@ interface Receipt {
   kind: Turn['kind']
   day: number
   createdAt: number
+  promoHolds?: PromoHolds
   outcome?: Outcome
+}
+
+interface PromoGrant {
+  startedAt: number
+  expiresAt: number
+  limit: number
+  committed: number
+  paused?: boolean
+  projectId?: string
+}
+
+type PromoHolds = Partial<Record<LiveSeasonProvider, { startedAt: number; held: number }>>
+interface PromoPlan {
+  routes: LiveHostedChatProvider[]
+  recoveryRoute?: LiveHostedChatProvider
+  holds: PromoHolds
+  total: number
+}
+const grantField = { openai: 'promoGrant', gemini: 'geminiPromoGrant' } as const
+
+function providerFamily(route: LiveHostedChatProvider): LiveSeasonProvider {
+  return route === 'openai' ? 'openai' : 'gemini'
 }
 
 interface Season {
@@ -63,12 +96,15 @@ interface Season {
   requests: Receipt[]
   messages: LiveSeasonMessage[]
   pendingUntil: number
+  activeHousemates?: number
 }
 
 export interface HostedLiveState {
   revision: number
   global: {
     committed: number
+    dailyLimit?: number
+    dailyBudget?: { day: number; committed: number }
     frozen: boolean
     cooldown: number
     recentRequests: number[]
@@ -76,20 +112,32 @@ export interface HostedLiveState {
     geminiQuotaKey?: string
     geminiQuotaUntil?: Partial<Record<LiveGeminiProvider, number>>
     openaiCooldown?: number
+    promoGrant?: PromoGrant
+    geminiPromoGrant?: PromoGrant
   }
   season: Season | null
   ownerPending: boolean
   seasonLimit: boolean
+  allowance?: { utcDay: number; used: number; adRewards: number; adsRemaining: number }
 }
 
 export interface HostedLiveStore {
   hasVip?(owner: string): Promise<boolean>
   recordVip?(owner: string, purchaseHash: string): Promise<boolean>
-  moderate?(
+  moderate?(owner: string, turn?: LiveChatSafetyTurn): Promise<number>
+  read(
     owner: string,
-    turn?: { seasonId: string; requestId: string; text: string; conversation?: string }
-  ): Promise<number>
-  read(owner: string, seasonId: string): Promise<HostedLiveState | null>
+    seasonId: string,
+    day?: number,
+    utcDay?: number
+  ): Promise<HostedLiveState | null>
+  beginReplyAd?(
+    owner: string,
+    seasonId: string,
+    day: number,
+    adUnit: string
+  ): Promise<string | null>
+  confirmReplyAd?(claim: string, transactionId: string, adUnit: string): Promise<void>
   commit(
     owner: string,
     seasonId: string,
@@ -101,11 +149,20 @@ export interface HostedLiveStore {
 
 const unknownReply: Outcome = { status: 'fallback', reason: 'provider_result_unknown' }
 const reservationLeaseMs = 45_000
+const utcDayMs = 86_400_000
+const vipSeasonRequests = 1500
 const appOrigins = new Set(['capacitor://localhost', 'https://localhost', LIVE_SEASON_WEB_ORIGIN])
 const outputTokenLimit: Record<Turn['kind'], number> = {
   chat: LIMIT.maxOutputTokens,
   initiative: 160,
   confessional: 144,
+  incoming_reply: 144,
+}
+const replyRecoveryInstructions =
+  '\nReturn only one complete JSON object matching the schema. Keep the reply brief. Use exact move IDs and null for intent when you are only talking or need clarification.'
+
+function isDialogueTurn(turn: Turn): turn is LiveSeasonChatRequest {
+  return turn.kind === 'chat' || turn.kind === 'initiative'
 }
 
 function counts(season: Season | null, day: number) {
@@ -114,18 +171,90 @@ function counts(season: Season | null, day: number) {
     delivered: today.filter(
       ({ kind, outcome }) => kind !== 'initiative' && outcome?.status === 'ok'
     ).length,
+    reserved: today.filter(({ kind, outcome }) => kind !== 'initiative' && !outcome).length,
     chatDelivered: today.filter(({ kind, outcome }) => kind === 'chat' && outcome?.status === 'ok')
       .length,
     chatReserved: today.filter(({ kind, outcome }) => kind === 'chat' && !outcome).length,
     initiatives: today.filter(({ kind }) => kind === 'initiative').length,
+    incomingReplies: today.filter(({ kind }) => kind === 'incoming_reply').length,
     confessionalCommitted: today.filter(
       ({ kind, outcome }) => kind === 'confessional' && (!outcome || outcome.status === 'ok')
     ).length,
   }
 }
 
+function vipAllowance(state: HostedLiveState, day: number, now: number, activeHousemates?: number) {
+  const gameLimit =
+    getVipGameDayReplyLimit(activeHousemates ?? state.season?.activeHousemates ?? 8) +
+    (state.allowance?.adRewards ?? 0) * LIVE_REPLY_AD_REWARD
+  const today = counts(state.season, day)
+  const utcDay = Math.floor(now / utcDayMs)
+  const utcUsed = state.allowance?.utcDay === utcDay ? state.allowance.used : 0
+  return {
+    gameLimit,
+    gameDayRemaining: Math.max(0, gameLimit - today.delivered - today.reserved),
+    utcDayRemaining: Math.max(0, LIVE_VIP_REPLIES_PER_UTC_DAY - utcUsed),
+    utcDayResetsAt: (utcDay + 1) * utcDayMs,
+  }
+}
+
 function freeChatRepliesRemaining(daily: ReturnType<typeof counts>) {
   return Math.max(0, LIMIT.freeChatInteractions - daily.chatDelivered - daily.chatReserved)
+}
+
+function serviceBudget(global: HostedLiveState['global'], now: number, promoOnly: boolean) {
+  const day = Math.floor(now / utcDayMs)
+  const committed = global.dailyBudget?.day === day ? global.dailyBudget.committed : 0
+  return global.dailyLimit === undefined
+    ? promoOnly
+      ? {
+          day,
+          committed:
+            (global.promoGrant?.committed ?? 0) + (global.geminiPromoGrant?.committed ?? 0),
+          limit: (global.promoGrant?.limit ?? 0) + (global.geminiPromoGrant?.limit ?? 0),
+        }
+      : { day, committed: global.committed, limit: LIMIT.globalLimitMicroEur }
+    : { day, committed, limit: global.dailyLimit, resetsAt: (day + 1) * utcDayMs }
+}
+
+function grantCanReserve(
+  grant: PromoGrant | undefined,
+  now: number,
+  amount: number
+): grant is PromoGrant {
+  return (
+    !!grant &&
+    !grant.paused &&
+    now < grant.expiresAt &&
+    now >= grant.startedAt &&
+    grant.committed + amount <= grant.limit
+  )
+}
+
+function fundedPromoGrant(global: HostedLiveState['global'], provider: LiveSeasonProvider) {
+  const grant = global[grantField[provider]]
+  return provider === 'openai' && !/^proj_[A-Za-z0-9]+$/.test(grant?.projectId ?? '')
+    ? undefined
+    : grant
+}
+
+function fundingIssue(
+  global: HostedLiveState['global'],
+  now: number,
+  reservation: number,
+  promoOnly: boolean,
+  promoProviders: readonly LiveSeasonProvider[]
+) {
+  if (
+    promoOnly &&
+    !promoProviders.some((provider) =>
+      grantCanReserve(fundedPromoGrant(global, provider), now, reservation)
+    )
+  )
+    return 'promo_credit_limit'
+  const shared = serviceBudget(global, now, promoOnly)
+  if (shared.committed + reservation > shared.limit) return 'global_budget_limit'
+  return undefined
 }
 
 function latestCooldown(global: HostedLiveState['global'], now: number, hasBackups: boolean) {
@@ -143,22 +272,44 @@ function unavailable(
   keyId: string,
   now: number,
   hasBackups: boolean,
-  vip: boolean
+  vip: boolean,
+  promoOnly: boolean,
+  activeHousemates?: number,
+  promoProviders: readonly LiveSeasonProvider[] = []
 ) {
+  if (promoOnly && !keyId) return 'promo_credit_unavailable'
   if (state.global.rejectedKey === keyId) return 'provider_auth_error'
   if (state.global.frozen) return 'accounting_frozen'
   if (state.ownerPending) return 'chat_in_flight'
   if (latestCooldown(state.global, now, hasBackups) > now) return 'rate_limited'
-  if (state.seasonLimit || (state.season?.requests.length ?? 0) >= LIMIT.seasonRequests)
+  if (
+    state.seasonLimit ||
+    (state.season?.requests.length ?? 0) >= (vip ? vipSeasonRequests : LIMIT.seasonRequests)
+  )
     return 'season_limit'
+  const funding = fundingIssue(
+    state.global,
+    now,
+    promoOnly ? 1 : LIMIT.reservationMicroEur,
+    promoOnly,
+    promoProviders
+  )
+  if (funding) return funding
   const daily = counts(state.season, day)
+  const allowance = vipAllowance(state, day, now, activeHousemates)
+  if (kind !== 'initiative' && !allowance.utcDayRemaining) return 'vip_utc_day_limit'
   if (kind === 'initiative' && daily.initiatives >= LIMIT.dailyInitiatives)
     return 'initiative_limit'
+  if (!vip && kind === 'incoming_reply' && daily.incomingReplies >= LIMIT.dailyReplies)
+    return 'daily_limit'
   if (kind === 'chat' && !vip && freeChatRepliesRemaining(daily) === 0) return 'vip_required'
-  if (kind === 'confessional' && daily.confessionalCommitted >= LIMIT.dailyConfessionalReplies)
+  if (
+    kind === 'confessional' &&
+    !vip &&
+    daily.confessionalCommitted >= LIMIT.dailyConfessionalReplies
+  )
     return 'confessional_daily_limit'
-  if (state.global.committed + LIMIT.reservationMicroEur > LIMIT.globalLimitMicroEur)
-    return 'global_budget_limit'
+  if (vip && kind !== 'initiative' && !allowance.gameDayRemaining) return 'vip_game_day_limit'
   return undefined
 }
 
@@ -169,56 +320,138 @@ function status(
   keyId: string,
   now: number,
   hasBackups: boolean,
-  vip: boolean
+  vip: boolean,
+  promoOnly: boolean,
+  activeHousemates?: number,
+  replyAdsEnabled = false,
+  promoProviders: readonly LiveSeasonProvider[] = []
 ): LiveSeasonStatus {
   const daily = counts(state.season, day)
   const seasonRequests = state.season?.requests.length ?? 0
-  const seasonRemaining = Math.max(0, LIMIT.seasonRequests - seasonRequests)
+  const seasonRequestLimit = vip ? vipSeasonRequests : LIMIT.seasonRequests
+  const seasonRemaining = Math.max(0, seasonRequestLimit - seasonRequests)
   const budget = summarizeLiveBudget(state.season?.budget ?? createLiveBudget())
+  const shared = serviceBudget(state.global, now, promoOnly)
+  const allowance = vipAllowance(state, day, now, activeHousemates)
+  const vipRemaining = Math.min(
+    allowance.gameDayRemaining,
+    allowance.utcDayRemaining,
+    seasonRemaining
+  )
   const pool = budget.pools.chat
-  const reason =
-    unavailable(state, day, 'chat', keyId, now, hasBackups, vip) ??
-    (budget.total.committedMicroEur + LIMIT.reservationMicroEur >
-      LIVE_BUDGET_POLICY.aiLimitMicroEur ||
-    pool.committedMicroEur + LIMIT.reservationMicroEur > LIVE_BUDGET_POLICY.pools.chat
+  const poolReason = budget.frozen
+    ? 'accounting_frozen'
+    : !vip &&
+        (budget.total.committedMicroEur + LIMIT.reservationMicroEur >
+          LIVE_BUDGET_POLICY.aiLimitMicroEur ||
+          pool.committedMicroEur + LIMIT.reservationMicroEur > LIVE_BUDGET_POLICY.pools.chat)
       ? 'season_budget_limit'
-      : undefined)
+      : undefined
+  const reason =
+    unavailable(
+      state,
+      day,
+      'chat',
+      keyId,
+      now,
+      hasBackups,
+      vip,
+      promoOnly,
+      activeHousemates,
+      promoProviders
+    ) ?? poolReason
+  const confessionalReason =
+    unavailable(
+      state,
+      day,
+      'confessional',
+      keyId,
+      now,
+      hasBackups,
+      vip,
+      promoOnly,
+      activeHousemates,
+      promoProviders
+    ) ?? poolReason
   const cooldown = latestCooldown(state.global, now, hasBackups)
+  const primary = promoOnly
+    ? (promoProviders.find((provider) =>
+        grantCanReserve(fundedPromoGrant(state.global, provider), now, 1)
+      ) ?? 'openai')
+    : 'gemini'
   return {
     seasonId,
     csrfToken: 'bearer',
     available: !reason,
     ...(reason ? { reason } : {}),
-    provider: 'gemini',
-    model: LIVE_PREVIEW_CHAT_PROVIDERS.gemini.model,
+    provider: primary,
+    model: LIVE_PREVIEW_CHAT_PROVIDERS[primary].model,
     configured: true,
     managedConnection: true,
     verified: state.season?.requests.some(({ outcome }) => outcome?.status === 'ok') ?? false,
     messages: state.season?.messages ?? [],
     limit: {
-      // Older clients use these counters for their battery. VIP chat now uses
-      // Social Energy, with the seasonal request ceiling still enforced here.
-      dailyReplies: vip ? LIMIT.seasonRequests : LIMIT.freeChatInteractions,
+      dailyReplies: vip ? allowance.gameLimit : LIMIT.freeChatInteractions,
       deliveredReplies: daily.delivered,
       remainingReplies: vip
-        ? seasonRemaining
+        ? vipRemaining
         : Math.min(seasonRemaining, freeChatRepliesRemaining(daily)),
-      ...(vip ? { socialEnergy: { freeRepliesRemaining: freeChatRepliesRemaining(daily) } } : {}),
+      ...(vip
+        ? {
+            socialEnergy: { freeRepliesRemaining: freeChatRepliesRemaining(daily) },
+            vipReplies: {
+              gameDayRemaining: allowance.gameDayRemaining,
+              utcDayRemaining: allowance.utcDayRemaining,
+              utcDayResetsAt: allowance.utcDayResetsAt,
+              canEarnAdReward:
+                replyAdsEnabled &&
+                reason === 'vip_game_day_limit' &&
+                !poolReason &&
+                allowance.utcDayRemaining >= LIVE_REPLY_AD_REWARD &&
+                (state.allowance?.adsRemaining ?? 0) > 0,
+            },
+          }
+        : {}),
       confessionalPower: {
-        daily: LIMIT.dailyConfessionalReplies,
-        remaining: Math.max(
-          0,
-          Math.min(LIMIT.dailyConfessionalReplies - daily.confessionalCommitted, seasonRemaining)
-        ),
+        daily: vip ? allowance.gameLimit : LIMIT.dailyConfessionalReplies,
+        remaining: vip
+          ? vipRemaining
+          : Math.max(
+              0,
+              Math.min(
+                LIMIT.dailyConfessionalReplies - daily.confessionalCommitted,
+                seasonRemaining
+              )
+            ),
+        period: 'day',
+        available: !confessionalReason,
+        ...(confessionalReason ? { reason: confessionalReason } : {}),
       },
       seasonRequests,
-      seasonRequestLimit: LIMIT.seasonRequests,
+      seasonRequestLimit,
       committedMicroEur: budget.total.committedMicroEur,
       seasonLimitMicroEur: LIVE_BUDGET_POLICY.aiLimitMicroEur,
-      globalCommittedMicroEur: state.global.committed,
-      globalLimitMicroEur: LIMIT.globalLimitMicroEur,
+      globalCommittedMicroEur: shared.committed,
+      globalLimitMicroEur: shared.limit,
     },
+    ...(shared.resetsAt !== undefined ? { budgetResetsAt: shared.resetsAt } : {}),
     ...(cooldown > now ? { cooldownUntil: cooldown } : {}),
+  }
+}
+
+function suspended(status: LiveSeasonStatus): LiveSeasonStatus {
+  return {
+    ...status,
+    available: false,
+    reason: 'live_chat_revoked',
+    limit: {
+      ...status.limit,
+      confessionalPower: status.limit.confessionalPower && {
+        ...status.limit.confessionalPower,
+        available: false,
+        reason: 'live_chat_revoked',
+      },
+    },
   }
 }
 
@@ -261,7 +494,12 @@ function prepareOutcome(
     const reply = parseLiveConfessionalReply(replyText)
     if (reply) return { status: 'ok', confessionalReply: reply }
   }
-  if (turn.kind !== 'confessional') {
+  if (replyText && turn.kind === 'incoming_reply') {
+    const reply = parseLiveConfessionalReply(replyText)
+    if (reply && (turn.context.language === 'bg' || /\b(?:i|me|my|we|us|our)\b/i.test(reply)))
+      return { status: 'ok', incomingReply: reply }
+  }
+  if (isDialogueTurn(turn)) {
     const reply = resolveLiveSeasonReply(turn, replyText, history)
     if (reply?.unavailableMove)
       return { status: 'fallback', reason: 'conversation_move_unavailable' }
@@ -279,6 +517,7 @@ function prepareOutcome(
           kind: turn.kind,
           text: reply.text,
           effect: reply.effect,
+          ...(reply.disclosedNomineeIds ? { disclosedNomineeIds: reply.disclosedNomineeIds } : {}),
           ...(reply.intent ? { intent: reply.intent } : {}),
           ...(alliance ? { allianceId: alliance.id, audienceIds: [...alliance.memberIds] } : {}),
         },
@@ -292,9 +531,13 @@ export function createHostedSeasonChat({
   store,
   authenticateTester,
   verifyVip,
-  geminiKey,
+  geminiKey = '',
   geminiFallbacks = [],
   openaiKey,
+  promoOnly = false,
+  replyAdUnits = [],
+  verifyReplyAd,
+  reportServiceIssue,
   fetchProvider = fetch,
   now = Date.now,
   timeoutMs = 20_000,
@@ -302,23 +545,77 @@ export function createHostedSeasonChat({
   store: HostedLiveStore
   authenticateTester: (request: Request) => Promise<string | null>
   verifyVip?: (owner: string, input: unknown) => Promise<string | null>
-  geminiKey: string
+  geminiKey?: string
   geminiFallbacks?: readonly Exclude<LiveGeminiProvider, 'gemini'>[]
   openaiKey?: string
+  promoOnly?: boolean
+  replyAdUnits?: readonly string[]
+  verifyReplyAd?: (
+    url: URL
+  ) => Promise<{ claim: string; transactionId: string; adUnit: string } | null>
+  reportServiceIssue?: (operation: Turn['kind'] | 'request', reason: string) => void
   fetchProvider?: typeof fetch
   now?: () => number
   timeoutMs?: number
 }) {
-  if (!validPreviewChatKey('gemini', geminiKey)) throw new Error('Invalid managed LIVE key')
-  const keyId = fingerprint(geminiKey)
-  const routes: readonly LiveGeminiProvider[] = ['gemini', ...geminiFallbacks]
   const subscriptionKey = validPreviewChatKey('openai', openaiKey) ? openaiKey : undefined
-  const hasBackups = geminiFallbacks.length > 0 || !!subscriptionKey
+  const geminiConfigured = validPreviewChatKey('gemini', geminiKey)
+  if (!promoOnly && !geminiConfigured) throw new Error('Invalid managed LIVE key')
+  const keyId = promoOnly
+    ? subscriptionKey || geminiConfigured
+      ? fingerprint([subscriptionKey, geminiKey])
+      : ''
+    : fingerprint(geminiKey)
+  const routes: readonly LiveGeminiProvider[] = promoOnly ? [] : ['gemini', ...geminiFallbacks]
+  const promoProviders: LiveSeasonProvider[] = []
+  const promoRoutes: LiveHostedChatProvider[] = []
+  if (subscriptionKey) {
+    promoProviders.push('openai')
+    promoRoutes.push('openai')
+  }
+  if (geminiConfigured) {
+    promoProviders.push('gemini')
+    promoRoutes.push('gemini', ...geminiFallbacks)
+  }
+  const hasBackups = !promoOnly && (geminiFallbacks.length > 0 || !!subscriptionKey)
   const backupCooldowns = new Map<LiveGeminiProvider, number>()
+  const replyAdsEnabled = Boolean(
+    replyAdUnits.length && store.beginReplyAd && store.confirmReplyAd && verifyReplyAd
+  )
 
-  async function snapshot(owner: string, seasonId: string): Promise<HostedLiveState> {
+  function planPromoReply(
+    global: HostedLiveState['global'],
+    time: number,
+    input: number,
+    kind: Turn['kind']
+  ): PromoPlan {
+    const shared = serviceBudget(global, time, true)
+    const totalRemaining = shared.limit - shared.committed
+    const plan: PromoPlan = { routes: [], holds: {}, total: 0 }
+    const output = outputTokenLimit[kind] * 2
+    function reserveRoute(route: LiveHostedChatProvider, extraInput = 0): boolean {
+      const family = providerFamily(route)
+      const grant = fundedPromoGrant(global, family)
+      const routeCost = previewChatCost(route, input + extraInput, output)
+      const held = plan.holds[family]?.held ?? 0
+      if (routeCost === null) return false
+      const next = held + routeCost
+      if (plan.total + routeCost > totalRemaining || !grantCanReserve(grant, time, next))
+        return false
+      plan.holds[family] = { startedAt: grant.startedAt, held: next }
+      plan.total += routeCost
+      return true
+    }
+    plan.routes = promoRoutes.filter((route) => reserveRoute(route))
+    const primary = plan.routes[0]
+    if (kind === 'chat' && primary && reserveRoute(primary, replyRecoveryInstructions.length))
+      plan.recoveryRoute = primary
+    return plan
+  }
+
+  async function snapshot(owner: string, seasonId: string, day: number): Promise<HostedLiveState> {
     for (let attempt = 0; attempt < 8; attempt++) {
-      const read = await store.read(owner, seasonId)
+      const read = await store.read(owner, seasonId, day, Math.floor(now() / utcDayMs))
       if (!read) throw new Error('invalid_session')
       const season = read.season
       const stale = season && season.pendingUntil > 0 && season.pendingUntil <= now()
@@ -346,12 +643,20 @@ export function createHostedSeasonChat({
     prompt: { instructions: string; input: string },
     schema: Record<string, unknown>,
     outputTokens: number,
-    deadline: number
+    deadline: number,
+    openaiProjectId?: string
   ) {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const wire = previewChatProviderRequest(route, key, prompt, outputTokens, schema)
+      const wire = previewChatProviderRequest(
+        route,
+        key,
+        prompt,
+        outputTokens,
+        schema,
+        openaiProjectId
+      )
       const result = await Promise.race([
         (async () => {
           const received = await fetchProvider(wire.endpoint, {
@@ -391,7 +696,8 @@ export function createHostedSeasonChat({
     history: LiveSeasonMessage[],
     prompt: { instructions: string; input: string },
     schema: Record<string, unknown>,
-    global: HostedLiveState['global']
+    global: HostedLiveState['global'],
+    promoPlan: PromoPlan | null
   ) {
     let outcome: Outcome = unknownReply
     let cost: number | null = 0
@@ -400,6 +706,8 @@ export function createHostedSeasonChat({
     let openaiCooldown = 0
     const geminiQuotaUntil = { ...(global.geminiQuotaKey === keyId && global.geminiQuotaUntil) }
     const outputTokens = outputTokenLimit[turn.kind]
+    const promoCosts: Partial<Record<LiveSeasonProvider, number | null>> = {}
+    const promoBlocked = new Set<LiveSeasonProvider>()
 
     function recordAttempt(parsed: ReturnType<typeof previewChatProviderResult>) {
       cost = cost === null || parsed.costMicroEur === null ? null : cost + parsed.costMicroEur
@@ -409,6 +717,103 @@ export function createHostedSeasonChat({
           : prepareOutcome(turn, parsed.reply, parsed.reason, history)
     }
 
+    if (promoPlan) {
+      let canRecover = false
+      let dispatched = false
+      const attempts = promoPlan.routes.map((route) => ({ route, recovery: false }))
+      if (promoPlan.recoveryRoute) attempts.push({ route: promoPlan.recoveryRoute, recovery: true })
+      for (const { route, recovery } of attempts) {
+        const family = providerFamily(route)
+        if (promoBlocked.has(family)) continue
+        if ((fundedPromoGrant(global, family)?.expiresAt ?? 0) <= now()) continue
+        if (recovery && !canRecover) continue
+        dispatched = true
+        const attempt = await requestProvider(
+          route,
+          route === 'openai' ? subscriptionKey! : geminiKey,
+          recovery
+            ? { ...prompt, instructions: prompt.instructions + replyRecoveryInstructions }
+            : prompt,
+          schema,
+          recovery ? outputTokens * 2 : outputTokens,
+          Math.min(
+            timeoutMs,
+            turn.kind === 'incoming_reply'
+              ? 3500
+              : recovery
+                ? 10_000
+                : promoPlan.routes.length === 1
+                  ? timeoutMs
+                  : 5000
+          ),
+          global.promoGrant?.projectId
+        )
+        if (!attempt) {
+          promoCosts[family] = cost = null
+          outcome = unknownReply
+          continue
+        }
+        const { result, parsed } = attempt
+        const knownRejection = [401, 402, 403, 429].includes(result.status)
+        const recorded = knownRejection ? { ...parsed, costMicroEur: 0 } : parsed
+        recordAttempt(
+          parsed.stop === 'filtered'
+            ? { ...recorded, reason: 'provider_result_incomplete' }
+            : recorded
+        )
+        const previous = promoCosts[family]
+        promoCosts[family] =
+          previous === null || recorded.costMicroEur === null
+            ? null
+            : (previous ?? 0) + recorded.costMicroEur
+        if (parsed.invalidateKey || parsed.reason === 'provider_billing_required')
+          promoBlocked.add(family)
+        if (result.status === 429 && !promoBlocked.has(family)) {
+          if (promoPlan.recoveryRoute && providerFamily(promoPlan.recoveryRoute) === family)
+            canRecover = false
+          cooldown = Math.max(
+            cooldown,
+            now() + Math.min(3600, Math.max(60, result.retrySeconds)) * 1000
+          )
+        }
+        if (outcome.status === 'ok' || outcome.reason === 'conversation_move_unavailable') {
+          cooldown = 0
+          break
+        }
+        if (parsed.stop === 'filtered') {
+          reportServiceIssue?.(turn.kind, 'provider_reply_filtered')
+          break
+        }
+        if (
+          result.ok &&
+          parsed.costMicroEur !== null &&
+          outcome.reason === 'provider_result_incomplete'
+        ) {
+          reportServiceIssue?.(
+            turn.kind,
+            parsed.stop === 'output_limit'
+              ? 'provider_reply_output_limit'
+              : parsed.reply
+                ? 'provider_reply_invalid_contract'
+                : 'provider_reply_missing'
+          )
+          if (!recovery && route === promoPlan.recoveryRoute) canRecover = true
+        }
+      }
+      return {
+        outcome: dispatched
+          ? outcome
+          : { status: 'fallback' as const, reason: 'promo_credit_limit' },
+        cost,
+        rejectedKey,
+        cooldown,
+        geminiQuotaUntil,
+        openaiCooldown,
+        promoCosts,
+        promoBlocked,
+      }
+    }
+
     for (const route of routes) {
       const gemini = route === 'gemini'
       const currentTime = now()
@@ -416,7 +821,12 @@ export function createHostedSeasonChat({
       if (Math.max(backupCooldowns.get(route) ?? 0, geminiQuotaUntil[route] ?? 0) > currentTime)
         continue
 
-      const deadline = hasBackups ? Math.min(timeoutMs, gemini ? 8000 : 5000) : timeoutMs
+      const deadline =
+        turn.kind === 'incoming_reply'
+          ? Math.min(3500, timeoutMs)
+          : hasBackups
+            ? Math.min(timeoutMs, gemini ? 8000 : 5000)
+            : timeoutMs
       const attempt = await requestProvider(
         route,
         geminiKey,
@@ -474,11 +884,38 @@ export function createHostedSeasonChat({
       }
     }
 
-    return { outcome, cost, rejectedKey, cooldown, geminiQuotaUntil, openaiCooldown }
+    return {
+      outcome,
+      cost,
+      rejectedKey,
+      cooldown,
+      geminiQuotaUntil,
+      openaiCooldown,
+      promoCosts,
+      promoBlocked,
+    }
   }
 
-  const currentStatus = (state: HostedLiveState, seasonId: string, day: number, vip: boolean) =>
-    status(state, seasonId, day, keyId, now(), hasBackups, vip)
+  const currentStatus = (
+    state: HostedLiveState,
+    seasonId: string,
+    day: number,
+    vip: boolean,
+    activeHousemates?: number
+  ) =>
+    status(
+      state,
+      seasonId,
+      day,
+      keyId,
+      now(),
+      hasBackups,
+      vip,
+      promoOnly,
+      activeHousemates,
+      replyAdsEnabled,
+      promoProviders
+    )
   const json = (body: unknown, code = 200) =>
     Response.json(body, { status: code, headers: responseHeaders })
   const responseHeaders = {
@@ -491,37 +928,70 @@ export function createHostedSeasonChat({
 
   async function send(owner: string, turn: Turn, checkOnly: boolean) {
     const { seasonId, day } = turn.context
+    const activeHousemates = isDialogueTurn(turn)
+      ? turn.context.activeIds.length
+      : turn.context.activeHousemates
     const digest = fingerprint(turn)
     const vip = (await store.hasVip?.(owner)) === true
-    const chatStatus = (state: HostedLiveState, revoked = false): LiveSeasonStatus => ({
-      ...currentStatus(state, seasonId, day, vip),
-      ...(revoked ? { available: false, reason: 'live_chat_revoked' } : {}),
-    })
-    const render = (state: HostedLiveState, outcome: Outcome) =>
-      json({ ...outcome, chat: chatStatus(state) })
-    const reject = (state: HostedLiveState, reason: string, code = 409) =>
-      json(
-        { status: 'rejected', reason, chat: chatStatus(state, reason === 'live_chat_revoked') },
+    const chatStatus = (state: HostedLiveState) =>
+      currentStatus(state, seasonId, day, vip, activeHousemates)
+    const render = (state: HostedLiveState, outcome: Outcome, revoked = false) => {
+      const current = chatStatus(state)
+      return json({ ...outcome, chat: revoked ? suspended(current) : current })
+    }
+    const reject = (state: HostedLiveState, reason: string, code = 409) => {
+      if (
+        [
+          'global_budget_limit',
+          'season_budget_limit',
+          'accounting_frozen',
+          'provider_auth_error',
+          'promo_credit_limit',
+          'promo_credit_unavailable',
+        ].includes(reason)
+      )
+        reportServiceIssue?.(turn.kind, reason)
+      return json(
+        {
+          status: 'rejected',
+          reason,
+          chat: reason === 'live_chat_revoked' ? suspended(chatStatus(state)) : chatStatus(state),
+        },
         code
       )
+    }
 
     for (let attempt = 0; attempt < 8; attempt++) {
-      const state = await snapshot(owner, seasonId)
+      const state = await snapshot(owner, seasonId, day)
       const { season, global } = state
-      if ((await store.moderate?.(owner)) === 3) return reject(state, 'live_chat_revoked', 403)
+      const revoked = (await store.moderate?.(owner)) === 3
       const previous = season?.requests.find(({ id }) => id === turn.requestId)
       if (previous) {
         if (previous.fingerprint !== digest) return reject(state, 'idempotency_conflict')
-        return previous.outcome ? render(state, previous.outcome) : reject(state, 'chat_in_flight')
+        return previous.outcome
+          ? render(state, previous.outcome, revoked)
+          : reject(state, 'chat_in_flight')
       }
+      if (revoked) return reject(state, 'live_chat_revoked', 403)
       if (checkOnly) return reject(state, 'request_not_received', 404)
       if (!season) return reject(state, 'season_limit')
-      const reason = unavailable(state, day, turn.kind, keyId, now(), hasBackups, vip)
+      const reason = unavailable(
+        state,
+        day,
+        turn.kind,
+        keyId,
+        now(),
+        hasBackups,
+        vip,
+        promoOnly,
+        activeHousemates,
+        promoProviders
+      )
       if (reason) return reject(state, reason)
       const costsSocialEnergy =
         turn.kind === 'chat' && vip && freeChatRepliesRemaining(counts(season, day)) === 0
       let history: LiveSeasonMessage[] = []
-      if (turn.kind !== 'confessional') {
+      if (isDialogueTurn(turn)) {
         const context = turn.context
         if (
           !context.humanActive ||
@@ -543,21 +1013,24 @@ export function createHostedSeasonChat({
           requestId: turn.requestId,
           text: turn.text,
           conversation: turn.context.alliance?.id ?? turn.context.actor.id,
+          repeated: isRepeatedLiveChat(season.messages, turn, now()),
         })
         if (safety === 1) return reject(state, 'live_chat_warning', 422)
         if (safety === 2) return reject(state, 'live_chat_final_warning', 422)
         if (safety === 3) return reject(state, 'live_chat_revoked', 403)
         if (safety === 4) return reject(state, 'idempotency_conflict')
       }
-      const schema =
-        turn.kind === 'confessional' ? LIVE_CONFESSIONAL_REPLY_SCHEMA : LIVE_SEASON_REPLY_SCHEMA
+      const schema = isDialogueTurn(turn)
+        ? LIVE_SEASON_REPLY_SCHEMA
+        : LIVE_CONFESSIONAL_REPLY_SCHEMA
       let prompt
       try {
         const limit = LIMIT.maxInputBytes - Buffer.byteLength(JSON.stringify(schema), 'utf8')
-        prompt =
-          turn.kind === 'confessional'
+        prompt = isDialogueTurn(turn)
+          ? buildLiveSeasonChatInput(turn, history, limit)
+          : turn.kind === 'confessional'
             ? buildLiveConfessionalInput(turn)
-            : buildLiveSeasonChatInput(turn, history, limit)
+            : buildLiveIncomingReplyInput(turn)
         if (Buffer.byteLength(JSON.stringify(prompt), 'utf8') > limit)
           return reject(state, 'context_limit', 422)
       } catch {
@@ -576,43 +1049,92 @@ export function createHostedSeasonChat({
             0
           )
         : 0
-      const reservation = Math.max(LIMIT.reservationMicroEur, chainCost)
-      if (global.committed + reservation > LIMIT.globalLimitMicroEur)
-        return reject(state, 'global_budget_limit')
-      const reserved = reserveLiveBudget(season.budget, {
-        requestId: turn.requestId,
-        purpose: turn.kind === 'initiative' ? 'npc' : 'chat',
-        maxCostMicroEur: reservation,
-      })
-      if (reserved.status !== 'reserved') return reject(state, 'season_budget_limit')
       const createdAt = now()
+      const shared = serviceBudget(global, createdAt, promoOnly)
+      if (state.allowance && state.allowance.utcDay !== shared.day) continue
+      const promotion = promoOnly ? planPromoReply(global, createdAt, inputBound, turn.kind) : null
+      const reservation = promotion
+        ? promotion.total
+        : Math.max(LIMIT.reservationMicroEur, chainCost)
+      if (promotion && !reservation)
+        return reject(
+          state,
+          shared.limit - shared.committed < LIMIT.reservationMicroEur &&
+            global.dailyLimit !== undefined
+            ? 'global_budget_limit'
+            : 'promo_credit_limit'
+        )
+      if (!promotion) {
+        const funding = fundingIssue(global, createdAt, reservation, false, promoProviders)
+        if (funding) return reject(state, funding)
+      }
+      const reserved = reserveLiveBudget(
+        season.budget,
+        {
+          requestId: turn.requestId,
+          purpose: turn.kind === 'initiative' ? 'npc' : 'chat',
+          maxCostMicroEur: reservation,
+        },
+        !vip
+      )
+      if (reserved.status !== 'reserved')
+        return reject(
+          state,
+          reserved.status === 'denied' && reserved.reason === 'accounting_frozen'
+            ? 'accounting_frozen'
+            : 'season_budget_limit'
+        )
       const admitted: Season = {
         ...season,
         budget: reserved.state,
         requests: [
           ...season.requests,
-          { id: turn.requestId, fingerprint: digest, kind: turn.kind, day, createdAt },
+          {
+            id: turn.requestId,
+            fingerprint: digest,
+            kind: turn.kind,
+            day,
+            createdAt,
+            ...(promotion ? { promoHolds: promotion.holds } : {}),
+          },
         ],
         pendingUntil: createdAt + reservationLeaseMs,
+        ...(activeHousemates ? { activeHousemates } : {}),
       }
       const account = {
         ...global,
         committed: global.committed + reservation,
+        ...(global.dailyBudget && {
+          dailyBudget: {
+            day: shared.day,
+            committed:
+              (global.dailyBudget.day === shared.day ? global.dailyBudget.committed : 0) +
+              reservation,
+          },
+        }),
         recentRequests: [
           ...global.recentRequests.filter((timestamp) => timestamp + 60_000 > createdAt),
           createdAt,
         ],
       }
+      for (const family of promoProviders) {
+        const hold = promotion?.holds[family]
+        const field = grantField[family]
+        const grant = global[field]
+        if (hold && grant) account[field] = { ...grant, committed: grant.committed + hold.held }
+      }
       if (!(await store.commit(owner, seasonId, state.revision, account, admitted))) continue
 
       // Only the request that committed the reservation can contact the providers.
-      const result = await generateReply(turn, history, prompt, schema, global)
+      const result = await generateReply(turn, history, prompt, schema, global, promotion)
+      if (result.outcome.status === 'fallback' && result.outcome.reason.startsWith('provider_'))
+        reportServiceIssue?.(turn.kind, result.outcome.reason)
       const outcome: Outcome =
         costsSocialEnergy && result.outcome.status === 'ok' && 'receipt' in result.outcome
           ? { status: 'ok', receipt: { ...result.outcome.receipt, socialEnergyCost: 1 } }
           : result.outcome
       for (let settling = 0; settling < 8; settling++) {
-        const fresh = await snapshot(owner, seasonId)
+        const fresh = await snapshot(owner, seasonId, day)
         const current = fresh.season
         const record = current?.requests.find(({ id }) => id === turn.requestId)
         if (!current || !record) throw new Error('Missing LIVE receipt')
@@ -626,7 +1148,8 @@ export function createHostedSeasonChat({
                 outcome: outcome.status === 'ok' ? 'delivered' : 'failed',
               })
         if (budget.status === 'denied') throw new Error('Missing LIVE reservation')
-        const committed = fresh.global.committed + (result.cost ?? reservation) - reservation
+        const costDelta = (result.cost ?? reservation) - reservation
+        const committed = fresh.global.committed + costDelta
         const quotaNow = now()
         const geminiQuotaUntil: Partial<Record<LiveGeminiProvider, number>> = {}
         if (subscriptionKey) {
@@ -642,10 +1165,13 @@ export function createHostedSeasonChat({
         const settledGlobal = {
           ...fresh.global,
           committed,
-          frozen:
-            fresh.global.frozen ||
-            budget.status === 'overrun' ||
-            committed > LIMIT.globalLimitMicroEur,
+          ...(fresh.global.dailyBudget?.day === Math.floor(record.createdAt / utcDayMs) && {
+            dailyBudget: {
+              day: fresh.global.dailyBudget.day,
+              committed: fresh.global.dailyBudget.committed + costDelta,
+            },
+          }),
+          frozen: fresh.global.frozen || budget.status === 'overrun',
           cooldown: Math.max(fresh.global.cooldown, result.cooldown),
           ...(subscriptionKey && {
             geminiQuotaKey: keyId,
@@ -654,18 +1180,33 @@ export function createHostedSeasonChat({
           }),
           ...(result.rejectedKey ? { rejectedKey: keyId } : {}),
         }
+        for (const family of promoProviders) {
+          const field = grantField[family]
+          const grant = fresh.global[field]
+          const hold = record.promoHolds?.[family]
+          if (!hold || !grant || grant.startedAt !== hold.startedAt) continue
+          const charge =
+            result.promoCosts[family] === null ? hold.held : (result.promoCosts[family] ?? 0)
+          settledGlobal[field] = {
+            ...grant,
+            committed: grant.committed + charge - hold.held,
+            ...(result.promoBlocked.has(family) && { paused: true }),
+          }
+          if (charge > hold.held) settledGlobal.frozen = true
+        }
         const lines =
-          turn.kind !== 'confessional' && outcome.status === 'ok' && 'receipt' in outcome
+          isDialogueTurn(turn) && outcome.status === 'ok' && 'receipt' in outcome
             ? replyMessages(turn, outcome.receipt, record.createdAt)
             : []
         const settled: Season = {
+          ...current,
           budget: budget.state,
           pendingUntil: 0,
           requests: current.requests.map((item) => (item === record ? { ...item, outcome } : item)),
           messages: [...current.messages, ...lines],
         }
         if (await store.commit(owner, seasonId, fresh.revision, settledGlobal, settled))
-          return render(await snapshot(owner, seasonId), outcome)
+          return render(await snapshot(owner, seasonId, day), outcome)
       }
       throw new Error('Live database contention')
     }
@@ -681,8 +1222,29 @@ export function createHostedSeasonChat({
       const chat = path === '/live-season/chat'
       const checkReply = path === '/live-season/check-reply'
       const confessional = path === '/live-season/confessional'
+      const incomingReply = path === '/live-season/incoming-reply'
       const vipSync = path === '/live-season/vip'
-      if (!access && !session && !chat && !checkReply && !confessional && !vipSync)
+      const startReplyAd = path === '/live-season/reply-ad'
+      if (path === '/live-season/admob-reward' && request.method === 'GET') {
+        if (!replyAdsEnabled) return json({ status: 'unavailable' }, 503)
+        if (!url.searchParams.get('custom_data')?.startsWith('live:'))
+          return json({ status: 'ignored' })
+        const reward = await verifyReplyAd!(url)
+        if (!reward || !replyAdUnits.includes(reward.adUnit))
+          return json({ status: 'rejected' }, 403)
+        await store.confirmReplyAd!(reward.claim, reward.transactionId, reward.adUnit)
+        return json({ status: 'ok' })
+      }
+      if (
+        !access &&
+        !session &&
+        !chat &&
+        !checkReply &&
+        !confessional &&
+        !incomingReply &&
+        !vipSync &&
+        !startReplyAd
+      )
         return json({ status: 'rejected', reason: 'not_found' }, 404)
       if (request.method !== (access || session ? 'GET' : 'POST'))
         return json({ status: 'rejected', reason: 'method_not_allowed' }, 405)
@@ -694,23 +1256,23 @@ export function createHostedSeasonChat({
         const seasonId = url.searchParams.get('seasonId')
         const rawDay = url.searchParams.get('day') ?? ''
         const day = Number(rawDay)
+        const activeHousemates = url.searchParams.has('activeHousemates')
+          ? Number(url.searchParams.get('activeHousemates'))
+          : undefined
         if (
-          entries.length !== 2 ||
+          entries.length !== (activeHousemates === undefined ? 2 : 3) ||
+          (activeHousemates !== undefined && !isActiveHousemateCount(activeHousemates)) ||
           !/^\d+$/.test(rawDay) ||
           !isLiveSeasonId(seasonId) ||
           !isLiveSeasonDay(day)
         )
           return json({ status: 'rejected', reason: 'invalid_command' }, 422)
         const [snapshotState, hasVip] = await Promise.all([
-          snapshot(tester, seasonId),
+          snapshot(tester, seasonId, day),
           store.hasVip?.(tester),
         ])
-        const state = currentStatus(snapshotState, seasonId, day, hasVip === true)
-        return json(
-          (await store.moderate?.(tester)) === 3
-            ? { ...state, available: false, reason: 'live_chat_revoked' }
-            : state
-        )
+        const state = currentStatus(snapshotState, seasonId, day, hasVip === true, activeHousemates)
+        return json((await store.moderate?.(tester)) === 3 ? suspended(state) : state)
       }
       if (url.search) return json({ status: 'rejected', reason: 'not_found' }, 404)
       if (
@@ -724,6 +1286,34 @@ export function createHostedSeasonChat({
       } catch {
         return json({ status: 'rejected', reason: 'invalid_command' }, 422)
       }
+      if (startReplyAd) {
+        const ad = body as {
+          seasonId?: unknown
+          day?: unknown
+          activeHousemates?: unknown
+          adUnit?: unknown
+        } | null
+        if (
+          !replyAdsEnabled ||
+          !ad ||
+          !isLiveSeasonId(ad.seasonId) ||
+          !isLiveSeasonDay(ad.day) ||
+          !isActiveHousemateCount(ad.activeHousemates) ||
+          typeof ad.adUnit !== 'string' ||
+          !replyAdUnits.includes(ad.adUnit)
+        )
+          return json({ status: 'unavailable' }, 422)
+        const [state, vip, moderation] = await Promise.all([
+          snapshot(tester, ad.seasonId, ad.day),
+          store.hasVip?.(tester),
+          store.moderate?.(tester),
+        ])
+        const chat = currentStatus(state, ad.seasonId, ad.day, vip === true, ad.activeHousemates)
+        if (moderation === 3 || !chat.limit.vipReplies?.canEarnAdReward)
+          return json({ status: 'unavailable' }, 409)
+        const claim = await store.beginReplyAd!(tester, ad.seasonId, ad.day, ad.adUnit)
+        return claim ? json({ status: 'ok', claim }) : json({ status: 'unavailable' }, 409)
+      }
       if (vipSync) {
         if (await store.hasVip?.(tester)) return json({ active: true })
         const purchaseHash = await verifyVip?.(tester, body)
@@ -734,11 +1324,14 @@ export function createHostedSeasonChat({
       }
       const turn = confessional
         ? parseLiveConfessionalRequest(body)
-        : parseLiveSeasonChatRequest(body)
+        : incomingReply
+          ? parseLiveIncomingReplyRequest(body)
+          : parseLiveSeasonChatRequest(body)
       if (!turn) return json({ status: 'rejected', reason: 'invalid_command' }, 422)
       return await send(tester, turn, checkReply)
     } catch (error) {
       const invalid = error instanceof Error && error.message === 'invalid_session'
+      if (!invalid) reportServiceIssue?.('request', 'service_unavailable')
       return json(
         { status: 'rejected', reason: invalid ? 'invalid_session' : 'service_unavailable' },
         invalid ? 403 : 503

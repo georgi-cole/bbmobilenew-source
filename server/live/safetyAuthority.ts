@@ -900,9 +900,7 @@ function commitReplacement(
     actorId: game.lohId,
     targetIds: [chosenId],
     witnessIds: [...authority.context.activeActorIds],
-    reason: human
-      ? 'A replacement nominee was put on the block after Safety was used.'
-      : 'A replacement nominee was selected.',
+    reason: 'A replacement nominee was selected.',
     tags: ['replacement_nominee'],
     eligibleAlternativeIds: legal.filter((id) => id !== chosenId),
     automaticTargetIds: [],

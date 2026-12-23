@@ -13,6 +13,13 @@ export const recordLiveConversationEntry = createAction<{
   entry: LiveConversationEntry
 }>('game/recordLiveConversationEntry')
 
+export const voiceLiveIncomingEntry = createAction<{
+  seasonId: string
+  requestId: string
+  originalReply: string
+  reply: string
+}>('game/voiceLiveIncomingEntry')
+
 export const setLiveReplyLike = createAction<{
   seasonId: string
   requestId: string

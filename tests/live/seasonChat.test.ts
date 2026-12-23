@@ -25,6 +25,7 @@ import {
   type LiveSeasonChatResponse,
   type LiveSeasonConfessionalRequest,
   type LiveSeasonContext,
+  type LiveSeasonIncomingReplyRequest,
   type LiveSeasonMessage,
   type LiveSeasonStatus,
 } from '../../src/live/season/protocol'
@@ -192,17 +193,18 @@ async function connected(fetchImpl?: ReturnType<typeof vi.fn<typeof fetch>>) {
   return app
 }
 
-function hostedStore() {
+function hostedStore(initialGlobal: Partial<HostedLiveState['global']> = {}) {
   let revision = 0
   let global: HostedLiveState['global'] = {
     committed: 0,
     frozen: false,
     cooldown: 0,
     recentRequests: [],
+    ...initialGlobal,
   }
   const saved = new Map<string, { owner: string; season: NonNullable<HostedLiveState['season']> }>()
   const store: HostedLiveStore = {
-    async read(owner, seasonId) {
+    async read(owner, seasonId, _day, utcDay = Math.floor(clock / 86_400_000)) {
       const local = saved.get(seasonId)
       const owned = [...saved.values()].filter((row) => row.owner === owner)
       if (local && local.owner !== owner) return null
@@ -212,6 +214,19 @@ function hostedStore() {
         season: local?.season ?? null,
         ownerPending: owned.some(({ season }) => season.pendingUntil > clock),
         seasonLimit: !local && owned.length >= 512,
+        allowance: {
+          utcDay,
+          used: owned
+            .flatMap(({ season }) => season.requests)
+            .filter(
+              ({ kind, outcome, createdAt }) =>
+                kind !== 'initiative' &&
+                (!outcome || outcome.status === 'ok') &&
+                Math.floor(createdAt / 86_400_000) === utcDay
+            ).length,
+          adRewards: 0,
+          adsRemaining: 5,
+        },
       })
     },
     async commit(owner, seasonId, expectedRevision, nextGlobal, season) {
@@ -235,7 +250,7 @@ describe('hosted Supabase LIVE pilot', () => {
     testers[request.headers.get('authorization') ?? ''] ?? null
   const post = (
     endpoint: string,
-    body: LiveSeasonChatRequest | LiveSeasonConfessionalRequest,
+    body: LiveSeasonChatRequest | LiveSeasonConfessionalRequest | LiveSeasonIncomingReplyRequest,
     headers = auth
   ) =>
     new Request(hostedOrigin + endpoint, {
@@ -316,6 +331,42 @@ describe('hosted Supabase LIVE pilot', () => {
     const restored = await handle(post('chat', command('back', other, 'I support your vote.')))
     expect(await restored.json()).toMatchObject({ status: 'ok' })
     expect(fetchProvider).toHaveBeenCalledOnce()
+  })
+
+  it('ignores repeated failed messages and still moderates repeated delivered chat', async () => {
+    const text = 'u r not on my radar'
+    let providerOnline = false
+    const store = hostedStore()
+    const handle = createHostedSeasonChat({
+      store: {
+        ...store,
+        async moderate(owner, turn) {
+          if (!turn) return 0
+          return (await liveChatSafetyParams(owner, turn)).p_violation ? 1 : 0
+        },
+      },
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider: async () =>
+        providerOnline ? providerResponse() : Response.json({}, { status: 503 }),
+    })
+    for (let attempt = 0; attempt < 7; attempt++) {
+      expect(
+        await (await handle(post('chat', command(`failed-${attempt}`, {}, text)))).json()
+      ).toMatchObject({ status: 'fallback', chat: { messages: [] } })
+    }
+    providerOnline = true
+    for (const id of ['delivered-one', 'delivered-two']) {
+      expect(await (await handle(post('chat', command(id, {}, text)))).json()).toMatchObject({
+        status: 'ok',
+      })
+    }
+    expect(
+      await (await handle(post('chat', command('delivered-two', {}, text)))).json()
+    ).toMatchObject({ status: 'ok' })
+    expect(
+      await (await handle(post('chat', command('another-repeat', {}, text)))).json()
+    ).toMatchObject({ reason: 'live_chat_warning' })
   })
 
   it('only accepts yes in the private chat that asked for a vote promise', async () => {
@@ -531,7 +582,125 @@ describe('hosted Supabase LIVE pilot', () => {
     expect(fetchProvider).toHaveBeenCalledTimes(budget + 1)
   })
 
-  it('keeps hosted VIP chat paid beyond the old shared daily quota', async () => {
+  it('keeps an existing game and transcript when shared capacity renews', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+    const limit = LIVE_SEASON_TEST_POLICY.globalLimitMicroEur
+    const store = hostedStore({ committed: 575_000 })
+    const handle = createHostedSeasonChat({
+      store,
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const before = command('before-cap')
+    expect(await (await handle(post('chat', before))).json()).toMatchObject({ status: 'ok' })
+    const read = (await store.read('tester', before.context.seasonId))!
+    await store.commit(
+      'tester',
+      before.context.seasonId,
+      read.revision,
+      {
+        ...read.global,
+        committed: 581_182,
+        dailyLimit: limit,
+        dailyBudget: { day: Math.floor(clock / 86_400_000), committed: 581_182 },
+      },
+      read.season!
+    )
+    const after = command('after-cap', { ...before.context, day: 2 })
+    expect(await (await handle(post('chat', after))).json()).toMatchObject({
+      reason: 'global_budget_limit',
+    })
+    expect(fetchProvider).toHaveBeenCalledOnce()
+
+    clock += 86_400_000
+    const recovered = await (await handle(post('chat', after))).json()
+    expect(recovered).toMatchObject({ status: 'ok', chat: { available: true } })
+    expect(recovered.chat.messages.map(({ requestId }: LiveSeasonMessage) => requestId)).toEqual([
+      'before-cap',
+      'before-cap',
+      'after-cap',
+      'after-cap',
+    ])
+    expect((await store.read('tester', before.context.seasonId))!.global.committed).toBeGreaterThan(
+      581_182
+    )
+  })
+
+  it('settles a reservation across UTC midnight without refunding the new day', async () => {
+    clock = 86_400_000 * Math.ceil(clock / 86_400_000) - 1000
+    const day = Math.floor(clock / 86_400_000)
+    const store = hostedStore({ dailyLimit: 600_000, dailyBudget: { day, committed: 0 } })
+    let finish!: (response: Response) => void
+    const response = new Promise<Response>((resolve) => {
+      finish = resolve
+    })
+    const fetchProvider = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(() => response)
+      .mockImplementation(async () => providerResponse())
+    const handle = createHostedSeasonChat({
+      store,
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const before = handle(post('chat', command('before-midnight')))
+    await vi.waitFor(() => expect(fetchProvider).toHaveBeenCalledOnce())
+    clock += 1000
+    const second = command('after-midnight', { seasonId: 'independent-season' })
+    expect(
+      await (await handle(post('chat', second, { authorization: 'Bearer another' }))).json()
+    ).toMatchObject({ status: 'ok' })
+    const charged = (await store.read('another', second.context.seasonId))!.global.dailyBudget
+    expect(charged).toMatchObject({ day: day + 1, committed: expect.any(Number) })
+    expect(charged!.committed).toBeGreaterThan(0)
+    finish(providerResponse())
+    expect(await (await before).json()).toMatchObject({ status: 'ok' })
+    expect((await store.read('another', second.context.seasonId))!.global.dailyBudget).toEqual(
+      charged
+    )
+  })
+
+  it('voices a settled Incoming choice without creating another move or using free chat turns', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async () =>
+      providerResponse(
+        JSON.stringify({ reply: 'I’ll stand by my offer. Tell me where you need me.' })
+      )
+    )
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const request: LiveSeasonIncomingReplyRequest = {
+      requestId: 'live-incoming:kai-protection:response',
+      kind: 'incoming_reply',
+      text: 'I want us to be on the same side.',
+      context: {
+        seasonId: 'test-season',
+        phase: 'social_1',
+        day: 1,
+        language: 'en',
+        actorId: 'kai',
+        actorName: 'Kai',
+        opening: 'I can put my vote or power behind you when it matters.',
+        outcome: 'They agree to stand by the protection offer and ask what support you need.',
+      },
+    }
+    const reply = await (await handle(post('incoming-reply', request))).json()
+    expect(reply).toMatchObject({
+      status: 'ok',
+      incomingReply: 'I’ll stand by my offer. Tell me where you need me.',
+      chat: { messages: [], limit: { remainingReplies: 5 } },
+    })
+    expect(reply.receipt).toBeUndefined()
+    expect(await (await handle(post('incoming-reply', request))).json()).toEqual(reply)
+    expect(fetchProvider).toHaveBeenCalledOnce()
+  })
+
+  it('shares the VIP 22/18/15 game-day allowance while keeping Social Energy after five', async () => {
     const fetchProvider = vi.fn<typeof fetch>(async (_url, init) =>
       JSON.parse(String(init?.body)).generationConfig.responseJsonSchema.required.length === 1
         ? providerResponse('{"reply":"I am listening."}')
@@ -549,7 +718,7 @@ describe('hosted Supabase LIVE pilot', () => {
       ).json()
       expect(result.status).toBe('ok')
     }
-    for (let turn = 0; turn <= LIVE_SEASON_TEST_POLICY.dailyReplies; turn++) {
+    for (let turn = 0; turn < 17; turn++) {
       clock += 60_000
       const result = await (await handle(post('chat', command(`vip-social-${turn}`)))).json()
       expect(result.status).toBe('ok')
@@ -560,9 +729,306 @@ describe('hosted Supabase LIVE pilot', () => {
     expect(
       await (await handle(post('confessional', confessional('diary-extra')))).json()
     ).toMatchObject({
-      reason: 'confessional_daily_limit',
+      reason: 'vip_game_day_limit',
+      chat: { limit: { dailyReplies: 22, remainingReplies: 0 } },
     })
+    for (const [day, activeHousemates, limit] of [
+      [2, 6, 18],
+      [3, 4, 15],
+    ]) {
+      const request = confessional(`new-day-${day}`)
+      Object.assign(request.context, { day, activeHousemates })
+      expect(await (await handle(post('confessional', request))).json()).toMatchObject({
+        status: 'ok',
+        chat: { limit: { dailyReplies: limit, remainingReplies: limit - 1 } },
+      })
+      const refreshed = await handle(
+        new Request(`${ORIGIN}/live-season/session?seasonId=test-season&day=${day}`, {
+          headers: { authorization: 'Bearer tester' },
+        })
+      )
+      expect(await refreshed.json()).toMatchObject({
+        limit: { dailyReplies: limit, remainingReplies: limit - 1 },
+      })
+    }
   })
+
+  it('enforces 90 delivered replies across game days and seasons, including a retry after the cap', async () => {
+    clock = 86_400_000 * Math.floor(clock / 86_400_000) + 60_000
+    const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+    const handle = createHostedSeasonChat({
+      store: { ...hostedStore(), hasVip: async () => true },
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    for (let turn = 0; turn < 90; turn++) {
+      clock += 4500
+      const seasonId = turn < 44 ? 'first-season' : 'second-season'
+      const response = await (
+        await handle(
+          post('chat', command(`reach-${turn}`, { seasonId, day: Math.floor(turn / 22) + 1 }))
+        )
+      ).json()
+      expect(response.status).toBe('ok')
+    }
+    const refused = command('after-cap', { seasonId: 'another-game', day: 1 })
+    expect(await (await handle(post('chat', refused))).json()).toMatchObject({
+      reason: 'vip_utc_day_limit',
+    })
+    const replay = command('reach-89', { seasonId: 'second-season', day: 5 })
+    expect(await (await handle(post('check-reply', replay))).json()).toMatchObject({ status: 'ok' })
+    expect(fetchProvider).toHaveBeenCalledTimes(90)
+    clock += 86_400_000
+    expect(await (await handle(post('chat', refused))).json()).toMatchObject({ status: 'ok' })
+  })
+
+  it('uses only the explicitly configured promotional OpenAI route and stops at grant expiry', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        status: 'completed',
+        model: 'gpt-5.4-mini-2026-03-17',
+        usage: { input_tokens: 100, output_tokens: 20 },
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: '{"reply":"I’m listening."}' }],
+          },
+        ],
+      })
+    )
+    const grant = { startedAt: clock - 1000, expiresAt: clock + 5000, limit: 600_000, committed: 0 }
+    const projectId = 'proj_livechattest'
+    const store = hostedStore({ committed: 581_182, promoGrant: { ...grant, projectId } })
+    const options = {
+      store,
+      authenticateTester,
+      fetchProvider,
+      promoOnly: true,
+      geminiKey: TEST_KEY,
+    }
+    expect(
+      await (
+        await createHostedSeasonChat({ ...options, geminiKey: '' })(
+          post('confessional', confessional())
+        )
+      ).json()
+    ).toMatchObject({ reason: 'promo_credit_unavailable' })
+    expect(
+      await (await createHostedSeasonChat(options)(post('confessional', confessional()))).json()
+    ).toMatchObject({ reason: 'promo_credit_limit' })
+    const unpinned = createHostedSeasonChat({
+      ...options,
+      openaiKey: keyForCredits,
+      store: hostedStore({ promoGrant: grant }),
+    })
+    expect(await (await unpinned(post('confessional', confessional()))).json()).toMatchObject({
+      reason: 'promo_credit_limit',
+    })
+    expect(fetchProvider).not.toHaveBeenCalled()
+    const handle = createHostedSeasonChat({ ...options, openaiKey: keyForCredits })
+    expect(await (await handle(post('confessional', confessional()))).json()).toMatchObject({
+      status: 'ok',
+      confessionalReply: 'I’m listening.',
+      chat: { provider: 'openai' },
+    })
+    expect(String(fetchProvider.mock.calls[0][0])).toBe('https://api.openai.com/v1/responses')
+    expect(new Headers(fetchProvider.mock.calls[0][1]?.headers).get('OpenAI-Project')).toBe(
+      projectId
+    )
+    expect(
+      (await store.read('tester', 'test-season'))!.global.promoGrant?.committed
+    ).toBeGreaterThan(0)
+    clock = grant.expiresAt
+    expect(
+      await (await handle(post('confessional', confessional('expired')))).json()
+    ).toMatchObject({ reason: 'promo_credit_limit' })
+    expect(fetchProvider).toHaveBeenCalledOnce()
+  })
+
+  it('switches providers only when the alternative has its own available credit grant', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async (url) =>
+      new URL(String(url)).hostname === 'api.openai.com'
+        ? Response.json({ error: { code: 'credit_balance_exhausted' } }, { status: 429 })
+        : providerResponse('{"reply":"I’m listening."}')
+    )
+    const grant = {
+      startedAt: clock - 1000,
+      expiresAt: clock + 10_000,
+      limit: 600_000,
+      committed: 0,
+    }
+    const openaiGrant = { ...grant, projectId: 'proj_livechattest' }
+    const store = hostedStore({ promoGrant: openaiGrant, geminiPromoGrant: grant })
+    const handle = createHostedSeasonChat({
+      store,
+      authenticateTester,
+      fetchProvider,
+      promoOnly: true,
+      geminiKey: TEST_KEY,
+      openaiKey: keyForCredits,
+    })
+    expect(await (await handle(post('confessional', confessional()))).json()).toMatchObject({
+      status: 'ok',
+      confessionalReply: 'I’m listening.',
+      chat: { provider: 'gemini' },
+    })
+    const { global } = (await store.read('tester', 'test-season'))!
+    expect(global.promoGrant).toMatchObject({ committed: 0, paused: true })
+    expect(global.geminiPromoGrant!.committed).toBeGreaterThan(0)
+    expect(fetchProvider.mock.calls.map(([url]) => new URL(String(url)).hostname)).toEqual([
+      'api.openai.com',
+      'generativelanguage.googleapis.com',
+    ])
+
+    const onlyOpenAi = createHostedSeasonChat({
+      store: hostedStore({ promoGrant: openaiGrant }),
+      authenticateTester,
+      fetchProvider,
+      promoOnly: true,
+      geminiKey: TEST_KEY,
+      openaiKey: keyForCredits,
+    })
+    expect(await (await onlyOpenAi(post('confessional', confessional()))).json()).toMatchObject({
+      reason: 'provider_billing_required',
+    })
+    expect(fetchProvider).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(['truncated', 'invalid intent'] as const)(
+    'recovers a %s pact reply within one funded send and settles only one turn',
+    async (failure) => {
+      const openAi = (status: string, text: string, outputTokens: number) =>
+        Response.json({
+          status,
+          model: 'gpt-5.4-mini-2026-03-17',
+          usage: { input_tokens: 100, output_tokens: outputTokens },
+          ...(status === 'incomplete' && {
+            incomplete_details: { reason: 'max_output_tokens' },
+          }),
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [{ type: 'output_text', text }],
+            },
+          ],
+        })
+      const fetchProvider = vi
+        .fn<typeof fetch>()
+        .mockImplementationOnce(async () =>
+          failure === 'truncated'
+            ? openAi('incomplete', '{"reply":"All right. I can', 480)
+            : openAi(
+                'completed',
+                JSON.stringify({
+                  reply: 'All right.',
+                  effect: ZERO,
+                  intent: { kind: 'alliance', actionId: 'personal_pact' },
+                }),
+                40
+              )
+        )
+        .mockImplementation(async () =>
+          openAi(
+            'completed',
+            JSON.stringify({
+              reply: 'I can work with you. Let’s keep it between us for now.',
+              effect: ZERO,
+              intent: { kind: 'alliance', actionId: 'pact' },
+            }),
+            60
+          )
+        )
+      const store = hostedStore({
+        promoGrant: {
+          startedAt: clock - 1000,
+          expiresAt: clock + 10_000,
+          limit: 600_000,
+          committed: 0,
+          projectId: 'proj_livechattest',
+        },
+      })
+      const handle = createHostedSeasonChat({
+        store,
+        authenticateTester,
+        fetchProvider,
+        promoOnly: true,
+        openaiKey: keyForCredits,
+      })
+      const request = command(
+        'retry-pact-reply',
+        { language: 'en' },
+        'yes lets make it official and we can add more people when we have the receipts we can trust them'
+      )
+      const reply = await (await handle(post('chat', request))).json()
+      expect(reply).toMatchObject({
+        status: 'ok',
+        receipt: { intent: { kind: 'alliance', actionId: 'pact' } },
+        chat: { limit: { deliveredReplies: 1, seasonRequests: 1 } },
+      })
+      expect(fetchProvider).toHaveBeenCalledTimes(2)
+      const { global, season } = (await store.read('tester', 'test-season'))!
+      expect(season?.messages).toHaveLength(2)
+      expect(global.promoGrant?.committed).toBe(failure === 'truncated' ? 3226 : 751)
+      expect((await (await handle(post('check-reply', request))).json()).receipt).toEqual(
+        reply.receipt
+      )
+      expect(fetchProvider).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it.each(['expired grant', 'provider refusal'] as const)(
+    'leaves a failed chat turn unapplied after %s',
+    async (failure) => {
+      const expiresAt = clock + 1_000
+      const fetchProvider = vi.fn<typeof fetch>(async () => {
+        if (failure === 'expired grant') clock = expiresAt
+        return Response.json({
+          status: 'completed',
+          model: 'gpt-5.4-mini-2026-03-17',
+          usage: { input_tokens: 100, output_tokens: 20 },
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [
+                failure === 'provider refusal'
+                  ? { type: 'refusal', refusal: 'Unable to respond.' }
+                  : { type: 'output_text', text: '{"reply":"Missing effect."}' },
+              ],
+            },
+          ],
+        })
+      })
+      const grant = { startedAt: clock - 1000, expiresAt, limit: 600_000, committed: 0 }
+      const store = hostedStore({
+        promoGrant: { ...grant, projectId: 'proj_livechattest' },
+        geminiPromoGrant: grant,
+      })
+      const handle = createHostedSeasonChat({
+        store,
+        authenticateTester,
+        fetchProvider,
+        promoOnly: true,
+        openaiKey: keyForCredits,
+        geminiKey: TEST_KEY,
+      })
+      const reply = await (await handle(post('chat', command()))).json()
+      expect(reply).toMatchObject({
+        status: 'fallback',
+        reason: 'provider_result_incomplete',
+        chat: { messages: [], limit: { deliveredReplies: 0, seasonRequests: 1 } },
+      })
+      expect(reply.receipt).toBeUndefined()
+      expect(fetchProvider).toHaveBeenCalledOnce()
+      expect((await store.read('tester', 'test-season'))!.global).toMatchObject({
+        promoGrant: { committed: 207 },
+        geminiPromoGrant: { committed: 0 },
+      })
+    }
+  )
 
   it('accepts any signed-in player and keeps receipts private across workers', async () => {
     const primary = { authorization: 'Bearer 00000000-0000-0000-0000-000000000001' }
@@ -731,6 +1197,18 @@ describe('hosted Supabase LIVE pilot', () => {
         text: 'Who would you vote out?',
         reply: 'If Rae and Finn were up, I’d vote Rae out.',
         intent: { kind: 'vote_commitment', subjectId: 'rae' },
+        language: 'en',
+      },
+      {
+        text: 'r u gonna vote me off?',
+        reply: 'I haven’t decided. I want to hear where you stand first.',
+        intent: { kind: 'social', actionId: 'ask_player_opinion', subjectId: 'human' },
+        language: 'en',
+      },
+      {
+        text: 'can i count on your vote',
+        reply: 'You have a case, but I’m not making a promise yet.',
+        intent: { kind: 'social', actionId: 'rally_votes_against', subjectId: 'rae' },
         language: 'en',
       },
       {
@@ -1105,6 +1583,41 @@ function groupNominationQuestion() {
 }
 
 describe('free-text alliance invitations', () => {
+  it.each([
+    { kind: 'social', actionId: 'consult_alliance' },
+    { kind: 'alliance', actionId: 'admit', subjectId: 'finn' },
+  ])(
+    'keeps possible recruitment as the selected member’s opinion when given $actionId',
+    async (intent) => {
+      const reply = 'Finn could help. I’d want to know what he expects from us first.'
+      const app = await connected(
+        vi.fn<typeof fetch>(async () =>
+          providerResponse(JSON.stringify({ reply, effect: ZERO, intent }))
+        )
+      )
+      const request = groupCommand('discuss-finn', 'ali')
+      request.context.language = 'en'
+      request.context.phase = 'social_2'
+      request.context.nomineeIds = ['nova', 'rae']
+      request.text = 'should we try to invite Finn to join us'
+      const response = await app.chat(request)
+      expect(response.receipt).toMatchObject({ text: reply, targetId: 'ali', allianceId: 'circle' })
+      expect(response.receipt?.intent).toBeUndefined()
+
+      const invitation = await app.chat({
+        ...request,
+        requestId: 'invite-finn',
+        text: 'Please invite Finn to join us',
+      })
+      expect(invitation.receipt?.intent).toEqual({
+        kind: 'alliance',
+        actionId: 'admit',
+        allianceId: 'circle',
+        subjectId: 'finn',
+      })
+    }
+  )
+
   it('grounds a private invitation in the named group without extra terms', async () => {
     const app = await connected(
       vi.fn<typeof fetch>(async () =>
@@ -3105,6 +3618,7 @@ describe('bounded alliance group dialogue', () => {
     expect(prepareLiveSeasonReply(request, reply)).toEqual({
       text: 'I’m planning to nominate Blue and Remy.',
       effect: ZERO,
+      disclosedNomineeIds: ['nova', 'rae'],
     })
     request.text = 'Who would you put up as a replacement if Safety is used?'
     expect(prepareLiveSeasonReply(request, reply)).toEqual({
@@ -3173,4 +3687,25 @@ describe('bounded alliance group dialogue', () => {
       })
     }
   )
+
+  it('lets a housemate answer a general offer to work together without executing a move', () => {
+    const request = command('work-together', { language: 'en' }, 'i wanna work with u')
+    const reply = { text: 'I’m open to that. What did you have in mind?', effect: ZERO }
+    expect(
+      prepareLiveSeasonReply(request, {
+        ...reply,
+        intent: { kind: 'social', actionId: 'whisper' },
+      })
+    ).toEqual(reply)
+    const pact = { kind: 'alliance' as const, actionId: 'pact' }
+    expect(
+      prepareLiveSeasonReply(
+        { ...request, text: 'can we make a pact' },
+        {
+          ...reply,
+          intent: pact,
+        }
+      ).intent
+    ).toEqual(pact)
+  })
 })

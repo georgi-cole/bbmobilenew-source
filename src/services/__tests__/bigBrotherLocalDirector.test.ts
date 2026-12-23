@@ -54,6 +54,28 @@ describe('free local Big Eye conversation', () => {
     expect(liveReply).toHaveBeenCalledTimes(2)
   })
 
+  it('answers what The Big Eye thinks about Rune without assigning the distrust to the player', async () => {
+    const base = {
+      playerName: 'Lia',
+      world: { ...world, remainingHousemates: [...world.remainingHousemates, 'Rune'] },
+      state: createInitialBigEyeState(),
+    }
+    const first = await generateBigBrotherReply({ ...base, diaryText: 'u distrust rune?' })
+    expect(first.text).toMatch(/open mind about Rune/)
+    const followup = await generateBigBrotherReply({
+      ...base,
+      state: first.nextState,
+      memorySummary: first.memorySummary,
+      history: [
+        { role: 'user', text: 'u distrust rune?' },
+        { role: 'bb', text: first.text },
+      ],
+      diaryText: 'no i wanted you to tell me why u dont trust him',
+    })
+    expect(followup.text).toMatch(/seen enough to call Rune untrustworthy/)
+    expect(followup.memorySummary).not.toMatch(/distrusts Rune/i)
+  })
+
   it('handles duplicate, flood, prompt-trick, and threat turns locally without writing memory', async () => {
     const state = createInitialBigEyeState()
     const memorySummary = 'Topic — Day 4; topic: strategy'

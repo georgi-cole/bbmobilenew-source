@@ -16,9 +16,13 @@ export function bindLiveConversationMove(
     if (!actionId || untilDay !== undefined || !Object.hasOwn(moves.social, actionId)) return null
     const subjects = moves.social[actionId]
     if (subjects && (!subjectId || !subjects.includes(subjectId))) return null
-    if (actionId === 'consult_alliance' && alliance && allianceId && allianceId !== alliance.id)
-      return null
-    const groupId = actionId === 'consult_alliance' ? (alliance?.id ?? allianceId) : undefined
+    if (alliance && allianceId && allianceId !== alliance.id) return null
+    const groupId =
+      actionId === 'consult_alliance'
+        ? (alliance?.id ?? allianceId)
+        : actionId === 'pitch_target'
+          ? alliance?.id
+          : undefined
     if (
       groupId &&
       groupId !== alliance?.id &&

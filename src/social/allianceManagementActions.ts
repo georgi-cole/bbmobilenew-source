@@ -218,6 +218,7 @@ export function executeAllianceManagementCommand(
         return {
           ...result,
           status: 'REJECTED' as const,
+          requiredResources: price,
           reason: `Insufficient resources — this proposal needs ${shortfalls.join(', ')}; nothing was spent.`,
         }
       }

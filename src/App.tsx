@@ -168,7 +168,10 @@ export default function App() {
           </div>
         )}
         <LiveOpsController />
-        <LiveSeasonController active={/^#\/game(?:[/?]|$)/.test(hash)} />
+        <LiveSeasonController
+          active={/^#\/game(?:[/?]|$)/.test(hash)}
+          confessionalActive={/^#\/diary-room(?:[/?]|$)/.test(hash)}
+        />
         <FauxTvProgrammingController />
         <WeatherController />
         <WeatherBulletinOverlay />

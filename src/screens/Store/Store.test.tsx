@@ -376,7 +376,9 @@ describe('Store product presentation', () => {
     expect(reconnect).toBeEnabled()
     fireEvent.click(reconnect)
     await waitFor(() => expect(store.getState().vip.billingAvailable).toBe(true))
-    expect(screen.getByText('Store connected. Available purchases are ready.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Store connected. Available purchases are ready.')
+    ).toBeInTheDocument()
     platform.native = false
   })
 

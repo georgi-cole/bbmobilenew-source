@@ -6,6 +6,7 @@ import {
   type LiveSeasonConfessionalRequest,
   type LiveSeasonConfessionalResponse,
   type LiveSeasonContext,
+  type LiveSeasonIncomingReplyRequest,
   type LiveSeasonProvider,
   type LiveSeasonReplyReceipt,
   type LiveSeasonRequestKind,
@@ -77,6 +78,7 @@ export class LiveSeasonClient {
   private readonly storage?: PendingStorage
   private readonly enabled: () => boolean
   private scopeEpoch = 0
+  private scopeHousemates?: number
   private refreshSequence = 0
   private mutationSequence = 0
   private accountEpoch = 0
@@ -130,9 +132,15 @@ export class LiveSeasonClient {
     for (const listener of this.listeners) listener()
   }
 
-  setScope(seasonId: string | null, day: number): void {
+  setScope(seasonId: string | null, day: number, activeHousemates?: number): void {
     const nextId = this.enabled() ? seasonId : null
-    if (this.state.seasonId === nextId && this.state.day === day) return
+    if (
+      this.state.seasonId === nextId &&
+      this.state.day === day &&
+      this.scopeHousemates === activeHousemates
+    )
+      return
+    this.scopeHousemates = activeHousemates
     this.scopeEpoch += 1
     if (nextId && this.state.pending && this.state.pending.context.seasonId !== nextId)
       this.keepPending(null)
@@ -164,9 +172,10 @@ export class LiveSeasonClient {
     this.accountRequests.abort()
     this.accountRequests = new AbortController()
     const { seasonId, day } = this.state
+    const activeHousemates = this.scopeHousemates
     this.keepPending(null)
     this.setScope(null, day)
-    this.setScope(seasonId, day)
+    this.setScope(seasonId, day, activeHousemates)
     void this.refresh()
   }
 
@@ -252,9 +261,25 @@ export class LiveSeasonClient {
     this.refreshInFlight = flight
     this.update({ loading: true })
     try {
-      const session = await this.request<LiveSeasonStatus>(
-        `/live-season/session?seasonId=${encodeURIComponent(seasonId)}&day=${day}`
-      )
+      const path = `/live-season/session?seasonId=${encodeURIComponent(seasonId)}&day=${day}`
+      const roster = this.scopeHousemates
+        ? `${path}&activeHousemates=${this.scopeHousemates}`
+        : null
+      const firstPath = roster && this.state.session?.limit.vipReplies ? roster : path
+      let session = await this.request<LiveSeasonStatus>(firstPath).catch((error: unknown) => {
+        if (
+          firstPath !== path &&
+          epoch === this.scopeEpoch &&
+          error instanceof LiveSeasonPreflightRejection &&
+          error.message === 'invalid_command'
+        )
+          return this.request<LiveSeasonStatus>(path)
+        throw error
+      })
+      // Older shared gateways reject unknown query fields. Probe only after the server
+      // advertises VIP reply allowances, while still using the current roster on new gateways.
+      if (firstPath === path && roster && session.limit?.vipReplies && epoch === this.scopeEpoch)
+        session = await this.request<LiveSeasonStatus>(roster)
       if (!this.validSession(session, seasonId)) {
         const rejection = session as { reason?: unknown }
         throw new Error(
@@ -404,29 +429,37 @@ export class LiveSeasonClient {
     if (!this.enabled() || this.state.seasonId !== seasonId || this.state.day !== day) return null
     const epoch = this.scopeEpoch
     const session = this.state.session
+    const power = session?.limit.confessionalPower
     if (
       !session ||
       this.state.loading ||
-      session.reason === 'chat_in_flight' ||
-      (session.cooldownUntil !== undefined && session.cooldownUntil <= Date.now())
+      (power?.reason ?? session.reason) === 'chat_in_flight' ||
+      (session.cooldownUntil !== undefined && session.cooldownUntil <= Date.now()) ||
+      (power?.reason === 'global_budget_limit' &&
+        (session.budgetResetsAt ?? Infinity) <= Date.now())
     )
       await this.refresh()
+    const refreshed = this.state.session
     if (
       epoch !== this.scopeEpoch ||
       this.state.busy ||
       this.state.pending ||
-      !this.state.session?.configured ||
-      !this.state.session.available ||
-      this.state.session.limit.confessionalPower?.remaining === 0
+      !refreshed?.configured ||
+      !(refreshed.limit.confessionalPower?.available ?? refreshed.available) ||
+      refreshed.limit.confessionalPower?.remaining === 0
     )
       return null
 
     this.mutationSequence += 1
     this.update({ busy: true })
     try {
+      const { activeHousemates, ...context } = request.context
       const result = await this.request<LiveSeasonConfessionalResponse>(
         '/live-season/confessional',
-        request
+        {
+          ...request,
+          context: refreshed.limit.vipReplies && activeHousemates ? request.context : context,
+        }
       )
       if (epoch !== this.scopeEpoch || !this.validSession(result.chat, seasonId)) return null
       this.update({ session: result.chat })
@@ -445,6 +478,66 @@ export class LiveSeasonClient {
       this.mutationSequence += 1
       this.update({ busy: false })
       if (epoch !== this.scopeEpoch) void this.refresh()
+    }
+  }
+
+  async beginReplyAd(adUnit: string): Promise<string | null> {
+    const { seasonId, day, session } = this.state
+    if (!session?.limit.vipReplies?.canEarnAdReward || !this.scopeHousemates) return null
+    const epoch = this.scopeEpoch
+    try {
+      const result = await this.request<{ status: string; claim?: string }>(
+        '/live-season/reply-ad',
+        {
+          seasonId,
+          day,
+          adUnit,
+          activeHousemates: this.scopeHousemates,
+        }
+      )
+      return epoch === this.scopeEpoch && result.status === 'ok' ? (result.claim ?? null) : null
+    } catch {
+      return null
+    }
+  }
+
+  async voiceIncomingReply(request: LiveSeasonIncomingReplyRequest): Promise<string | null> {
+    const { seasonId, day } = request.context
+    const { session } = this.state
+    if (
+      !liveSeasonPilotOrigin ||
+      !this.enabled() ||
+      this.state.seasonId !== seasonId ||
+      this.state.day !== day ||
+      this.state.busy ||
+      this.state.pending ||
+      !session?.managedConnection ||
+      (!session.available && session.reason !== 'vip_required')
+    )
+      return null
+    const epoch = this.accountEpoch
+    const scope = this.scopeEpoch
+    const mutation = this.mutationSequence
+    try {
+      const result = await this.request<{
+        status: string
+        incomingReply?: unknown
+        chat?: LiveSeasonStatus
+      }>('/live-season/incoming-reply', request)
+      if (epoch !== this.accountEpoch || this.state.seasonId !== seasonId) return null
+      if (
+        scope === this.scopeEpoch &&
+        mutation === this.mutationSequence &&
+        result.chat &&
+        this.validSession(result.chat, seasonId)
+      )
+        this.update({ session: result.chat })
+      return result.status === 'ok' && typeof result.incomingReply === 'string'
+        ? result.incomingReply.trim() || null
+        : null
+    } catch {
+      // The selected response and its canonical outcome are already in the game.
+      return null
     }
   }
 
@@ -598,6 +691,8 @@ export function liveSeasonFallbackReason(
       'provider_rate_limited',
       'provider_billing_required',
       'provider_auth_error',
+      'global_budget_limit',
+      'season_budget_limit',
       'invalid_api_key',
     ].includes(client.error)
   )
@@ -609,7 +704,11 @@ export function liveSeasonFallbackReason(
   return client.pending && !client.loading ? 'request_pending' : null
 }
 
-export function liveSeasonPlayerNotice(reason: string, bg: boolean): string {
+export function liveSeasonPlayerNotice(
+  reason: string,
+  bg: boolean,
+  budgetResetsAt?: number
+): string {
   if (reason === 'live_chat_warning')
     return bg
       ? 'Пази добрия тон. Обиди, неуместни съобщения и спам не са позволени. Промени съобщението си.'
@@ -628,18 +727,55 @@ export function liveSeasonPlayerNotice(reason: string, bg: boolean): string {
       : 'You used your five free Live Chat interactions for this game day. VIP unlocks more.'
   if (reason === 'daily_limit')
     return bg ? 'Силата се възстановява на следващия ден.' : 'Power returns on the next game day.'
+  if (reason === 'confessional_daily_limit')
+    return bg
+      ? 'Използва отговорите на живо в Изповедалнята за този игрови ден.'
+      : 'You used today’s live Confessional replies. More arrive on the next game day.'
+  if (reason === 'vip_game_day_limit')
+    return bg
+      ? 'Използва отговорите си на живо за този игрови ден. Ще получиш още на следващия ден.'
+      : 'You used your Live replies for this game day. More arrive on the next game day.'
+  if (reason === 'vip_utc_day_limit')
+    return bg
+      ? 'Достигна лимита от 90 отговора. Той се възстановява в полунощ UTC.'
+      : 'You reached your 90-reply daily limit. It resets at midnight UTC.'
+  if (reason === 'promo_credit_limit')
+    return bg
+      ? 'Няма налични общи AI кредити за чат на живо. Провери отново, когато са възстановени.'
+      : 'Live Chat is out of shared AI credits. Check again after credits are restored.'
+  if (reason === 'provider_billing_required')
+    return bg
+      ? 'Доставчикът не прие наличните кредити за чат на живо. Провери отново по-късно.'
+      : 'Live Chat’s provider could not use the available credits. Check again later.'
+  if (['promo_credit_unavailable', 'provider_unconfigured', 'provider_auth_error'].includes(reason))
+    return bg
+      ? 'Връзката с доставчик на чат на живо трябва да се възстанови. Провери отново по-късно.'
+      : 'Live Chat’s provider connection needs attention. Check again later.'
+  if (reason === 'provider_quota_exhausted')
+    return bg
+      ? 'Квотата на доставчика за чат на живо е изчерпана. Провери отново по-късно.'
+      : 'Live Chat’s provider reached its usage limit. Check again later.'
+  if (reason === 'accounting_frozen')
+    return bg
+      ? 'Чатът на живо изчаква проверка на използваните кредити. Провери отново по-късно.'
+      : 'Live Chat needs a credit usage review before it can reply. Check again later.'
   if (reason === 'season_limit')
     return bg ? 'Общата сила за сезона е изчерпана.' : 'Total Power is depleted for this season.'
+  if (reason === 'global_budget_limit')
+    return budgetResetsAt
+      ? bg
+        ? 'Чатът на живо достигна общия си дневен лимит. Той се възстановява в полунощ UTC.'
+        : 'Live Chat has reached its shared capacity for today. It resets at midnight UTC.'
+      : bg
+        ? 'Чатът на живо достигна общия си лимит. Можеш да провериш отново по-късно.'
+        : 'Live Chat has reached its shared capacity. You can check again later.'
+  if (reason === 'season_budget_limit')
+    return bg
+      ? 'Достигнат е лимитът за чат на живо за този сезон.'
+      : 'This season has reached its Live Chat capacity.'
   if (
     [
-      'provider_unconfigured',
-      'provider_auth_error',
-      'provider_billing_required',
-      'provider_quota_exhausted',
-      'season_budget_limit',
-      'global_budget_limit',
       'budget_limit',
-      'accounting_frozen',
       'invalid_api_key',
       'server_unavailable',
       'invalid_csrf',
@@ -652,6 +788,27 @@ export function liveSeasonPlayerNotice(reason: string, bg: boolean): string {
       ? 'Свободният чат в момента е недостъпен.'
       : 'Free-text chat is currently unavailable.'
   return liveSeasonReason(reason, bg)
+}
+
+export function canRecheckLiveSeason(reason: string | null) {
+  return (
+    reason !== null &&
+    [
+      'server_unavailable',
+      'service_unavailable',
+      'provider_unavailable',
+      'provider_auth_error',
+      'provider_billing_required',
+      'provider_quota_exhausted',
+      'provider_rate_limited',
+      'rate_limited',
+      'accounting_frozen',
+      'global_budget_limit',
+      'promo_credit_limit',
+      'promo_credit_unavailable',
+      'live_chat_revoked',
+    ].includes(reason)
+  )
 }
 
 /** Stable reason codes stay in the transport; the surface owns the selected language. */

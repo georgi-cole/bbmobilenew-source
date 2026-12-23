@@ -89,6 +89,7 @@ export function conversationTimeline(
     .flatMap(([requestId, turn]) => {
       const { entry } = turn
       if (!entry && settled.has(requestId)) return []
+      if (entry?.source === 'ai' && entry.requiredResources) return []
       if (!entry)
         return turn.messages.map((message) => ({
           ...message,

@@ -105,10 +105,16 @@ import {
 } from '../../features/voxNominationRevealStorage'
 import { recordAdShown } from '../../store/adsSlice'
 import { showRewarded } from '../../services/ads/adsService'
-import { liveSeasonClient, useLiveSeasonClient } from '../../live/season/client'
+import {
+  liveSeasonClient,
+  liveSeasonPlayerNotice,
+  useLiveSeasonClient,
+} from '../../live/season/client'
 import { LivePowerMeter } from '../../live/season/LivePowerMeter'
+import LiveChatRecharge from '../../live/season/LiveChatRecharge'
 import { useI18n } from '../../i18n'
 import { isLiveSeasonRuntime } from '../../live/season/runtime'
+import { liveSeasonPilotOrigin } from '../../live/season/pilotTransport'
 import type { RootState } from '../../store/store'
 import './DiaryRoom.css'
 
@@ -573,20 +579,40 @@ function ConfessionalLivePower({ seasonId, day }: { seasonId: string; day: numbe
   const power = client.session.limit.confessionalPower
   if (!power) return null
   const bg = language.startsWith('bg')
+  const seasonal = power.period === 'season'
   return (
-    <div
-      className="diary-room__live-power"
-      title={bg ? 'AI отговори за текущия ден' : 'AI replies left for this game day'}
-    >
-      <LivePowerMeter
-        bg={bg}
-        label={bg ? 'Изповедалня' : 'Confessional Power'}
-        level={power.remaining / Math.max(1, power.daily)}
-      />
-      <span>
-        {power.remaining}/{power.daily}
-      </span>
-    </div>
+    <>
+      <div
+        className="diary-room__live-power"
+        title={
+          seasonal
+            ? bg
+              ? 'AI отговори за сезона'
+              : 'AI replies left for this season'
+            : bg
+              ? 'AI отговори за текущия ден'
+              : 'AI replies left for this game day'
+        }
+      >
+        <LivePowerMeter
+          bg={bg}
+          label={bg ? 'Изповедалня' : 'Confessional Power'}
+          level={power.remaining / Math.max(1, power.daily)}
+        />
+        {!seasonal && !client.session.limit.vipReplies && (
+          <span>
+            {power.remaining}/{power.daily}
+          </span>
+        )}
+      </div>
+      {power.reason && power.reason !== 'chat_in_flight' && (
+        <p className="diary-room__vip-notice" role="status">
+          {liveSeasonPlayerNotice(power.reason, bg, client.session.budgetResetsAt)}
+        </p>
+      )}
+      {power.reason === 'vip_game_day_limit' &&
+        client.session.limit.vipReplies?.canEarnAdReward && <LiveChatRecharge bg={bg} replies />}
+    </>
   )
 }
 
@@ -687,7 +713,10 @@ export default function DiaryRoom() {
   const voxNominationRows = activeVoxNominationReveal
     ? buildVoxNominationRevealRows(activeVoxNominationReveal.ballots, voteBreakdownPlayerNamesById)
     : []
-  const vipConfigured = isBigEyeVipConfigured()
+  const managedConfessional = Boolean(
+    isLiveSeasonRuntime && gameState.liveSeason?.enabled && liveSeasonPilotOrigin
+  )
+  const vipConfigured = !managedConfessional && isBigEyeVipConfigured()
   const vipSeasonId = `${gameState.gameId ?? 'local'}:${gameState.season}`
 
   const playerNameById = useMemo(() => new Map(players.map((p) => [p.id, p.name])), [players])
@@ -1292,7 +1321,7 @@ export default function DiaryRoom() {
     hasUserMessageRef.current = true
     const deliveryEpoch = deliveryEpochRef.current
     const isCurrent = () => deliveryEpochRef.current === deliveryEpoch
-    const requestVipForThisTurn = vipSelected
+    const requestVipForThisTurn = vipConfigured && vipSelected
     setVipSelected(false)
     setVipNotice(null)
 
@@ -1487,6 +1516,7 @@ export default function DiaryRoom() {
                   day: gameState.week,
                   phase,
                   playerName: playerName.slice(0, 80),
+                  activeHousemates: alivePlayers.length,
                   history: messages
                     .filter((message) => message.text.trim())
                     .slice(-6)
@@ -2368,39 +2398,41 @@ export default function DiaryRoom() {
                     <div className="diary-room__footer">
                       <span className="diary-room__charcount">{entry.length}/500</span>
                       <div className="diary-room__footer-actions">
-                        <button
-                          className={`diary-room__vip-toggle${vipSelected ? ' diary-room__vip-toggle--selected' : ''}`}
-                          type="button"
-                          aria-pressed={vipSelected}
-                          aria-label={
-                            !vipConfigured
-                              ? 'VIP replies are not connected'
-                              : vipStatus
-                                ? `Use VIP reply, ${vipStatus.remaining} remaining`
-                                : 'VIP replies are unavailable'
-                          }
-                          title={
-                            !vipConfigured
-                              ? 'Connect the Cloudflare VIP worker to enable this.'
-                              : undefined
-                          }
-                          disabled={
-                            loading ||
-                            !vipConfigured ||
-                            !vipStatus?.available ||
-                            vipStatus.remaining < 1
-                          }
-                          onClick={() => setVipSelected((selected) => !selected)}
-                        >
-                          <span aria-hidden="true">✦</span>
-                          <span>
-                            {vipSelected
-                              ? 'VIP next'
-                              : vipStatus
-                                ? `VIP · ${vipStatus.remaining}`
-                                : 'VIP'}
-                          </span>
-                        </button>
+                        {!managedConfessional && (
+                          <button
+                            className={`diary-room__vip-toggle${vipSelected ? ' diary-room__vip-toggle--selected' : ''}`}
+                            type="button"
+                            aria-pressed={vipSelected}
+                            aria-label={
+                              !vipConfigured
+                                ? 'VIP replies are not connected'
+                                : vipStatus
+                                  ? `Use VIP reply, ${vipStatus.remaining} remaining`
+                                  : 'VIP replies are unavailable'
+                            }
+                            title={
+                              !vipConfigured
+                                ? 'Connect the Cloudflare VIP worker to enable this.'
+                                : undefined
+                            }
+                            disabled={
+                              loading ||
+                              !vipConfigured ||
+                              !vipStatus?.available ||
+                              vipStatus.remaining < 1
+                            }
+                            onClick={() => setVipSelected((selected) => !selected)}
+                          >
+                            <span aria-hidden="true">✦</span>
+                            <span>
+                              {vipSelected
+                                ? 'VIP next'
+                                : vipStatus
+                                  ? `VIP · ${vipStatus.remaining}`
+                                  : 'VIP'}
+                            </span>
+                          </button>
+                        )}
                         <button
                           className="diary-room__submit"
                           type="submit"

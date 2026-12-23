@@ -320,7 +320,8 @@
   cursor: default;
 }
 
-.live-season-chat button.live-season-chat__check-reply {
+.live-season-chat button.live-season-chat__check-reply,
+.live-season-chat__recharge button.live-season-chat__check-reply {
   min-height: 2.25rem;
   padding: 0.25rem 0.4rem;
   border: 0;
@@ -332,7 +333,8 @@
   text-underline-offset: 0.18em;
 }
 
-.live-season-chat button.live-season-chat__check-reply:hover:not(:disabled) {
+.live-season-chat button.live-season-chat__check-reply:hover:not(:disabled),
+.live-season-chat__recharge button.live-season-chat__check-reply:hover:not(:disabled) {
   background: rgba(215, 187, 131, 0.12);
 }
 

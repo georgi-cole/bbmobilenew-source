@@ -81,7 +81,11 @@ if (!validPublicKey) {
 }
 
 const adsMode = values.VITE_ADMOB_MODE || 'off'
-if (!['off', 'live'].includes(adsMode)) {
+const internalDemoAds =
+  platform === 'ios' &&
+  process.env.LIVE_TESTFLIGHT_DEMO_ADS === 'true' &&
+  process.env.GITHUB_REF?.startsWith('refs/heads/release/testflight-')
+if (!['off', 'live'].includes(adsMode) && !(adsMode === 'test' && internalDemoAds)) {
   issues.push(
     'VITE_ADMOB_MODE must be off or live in a store build; test ads are development-only.'
   )

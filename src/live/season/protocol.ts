@@ -19,6 +19,15 @@ export const LIVE_SEASON_TEST_POLICY = Object.freeze({
   requestsPerMinute: 15,
 })
 
+export const LIVE_VIP_REPLIES_PER_UTC_DAY = 90
+export const LIVE_REPLY_AD_REWARD = 3
+
+export function getVipGameDayReplyLimit(activeHousemates: number) {
+  if (activeHousemates >= 8) return 22
+  if (activeHousemates >= 5) return 18
+  return 15
+}
+
 export interface LiveSeasonCastMember {
   id: string
   name: string
@@ -192,6 +201,8 @@ export interface LiveSeasonReplyReceipt {
   effect: LiveSeasonReplyEffect
   /** Hosted VIP turn charged through the game's Social Energy wallet on delivery. */
   socialEnergyCost?: 1
+  /** Opening slate explicitly disclosed by the game to this turn's audience. */
+  disclosedNomineeIds?: string[]
   intent?: LiveConversationIntent
   allianceId?: string
   audienceIds?: string[]
@@ -229,7 +240,19 @@ export interface LiveSeasonStatus {
     deliveredReplies: number
     remainingReplies: number
     socialEnergy?: { freeRepliesRemaining: number }
-    confessionalPower?: { daily: number; remaining: number }
+    vipReplies?: {
+      gameDayRemaining: number
+      utcDayRemaining: number
+      utcDayResetsAt: number
+      canEarnAdReward?: boolean
+    }
+    confessionalPower?: {
+      daily: number
+      remaining: number
+      period?: 'day' | 'season'
+      available?: boolean
+      reason?: string
+    }
     seasonRequests: number
     seasonRequestLimit: number
     committedMicroEur: number
@@ -238,6 +261,7 @@ export interface LiveSeasonStatus {
     globalLimitMicroEur: number
   }
   cooldownUntil?: number
+  budgetResetsAt?: number
 }
 
 export interface LiveSeasonChatRequest {
@@ -263,6 +287,7 @@ export interface LiveSeasonConfessionalRequest {
     day: number
     phase: string
     playerName: string
+    activeHousemates?: number
     history: Array<{ role: 'user' | 'bb'; text: string }>
     facts: string[]
   }
@@ -270,6 +295,24 @@ export interface LiveSeasonConfessionalRequest {
 
 export type LiveSeasonConfessionalResponse = Omit<LiveSeasonChatResponse, 'receipt'> & {
   confessionalReply?: string
+}
+
+/** Voice a quick choice that has already been resolved by the game's rules. */
+export interface LiveSeasonIncomingReplyRequest {
+  requestId: string
+  kind: 'incoming_reply'
+  text: string
+  context: {
+    seasonId: string
+    day: number
+    phase: string
+    language: 'bg' | 'en'
+    activeHousemates?: number
+    actorId: string
+    actorName: string
+    opening: string
+    outcome: string
+  }
 }
 
 /** Dialogue follows ordinary Social availability; actions retain their phase-specific gates. */
@@ -306,6 +349,25 @@ const LIVE_CONVERSATION_PHASES = new Set([
 ])
 export function isLiveSeasonChatPhase(phase: string): boolean {
   return LIVE_CONVERSATION_PHASES.has(phase)
+}
+
+const LIVE_PUBLIC_NOMINATION_PHASES = new Set([
+  'nomination_results',
+  'pre_veto_public_save',
+  'pos_comp_announcement',
+  'pos_comp',
+  'pos_results',
+  'pos_ceremony',
+  'pos_ceremony_results',
+  'social_2',
+  'live_vote',
+  'eviction_results',
+  'week_end',
+  'final4_eviction',
+])
+
+export function hasLivePublicNominationResult(phase: string): boolean {
+  return LIVE_PUBLIC_NOMINATION_PHASES.has(phase)
 }
 
 /** Exact public decision scope; no hashing collisions or browser/server clocks involved. */

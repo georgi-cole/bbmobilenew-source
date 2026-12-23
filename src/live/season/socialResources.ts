@@ -26,6 +26,8 @@ export function getLiveChatPower(
   const remaining =
     limit.socialEnergy.freeRepliesRemaining +
     Math.floor(getLiveSocialResources(state, humanId).energy)
+  if (limit.vipReplies)
+    return Math.min(remaining, limit.remainingReplies) / Math.max(1, limit.dailyReplies)
   return remaining / (LIVE_SEASON_TEST_POLICY.freeChatInteractions + capacity)
 }
 
