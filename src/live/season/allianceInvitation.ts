@@ -13,6 +13,22 @@ export function isLiveAllianceInvitation(text: string): boolean {
   )
 }
 
+/** We can discuss bringing in a member before anyone actually sends an invitation. */
+export function isLiveAllianceRecruitmentQuestion(text: string): boolean {
+  const request = text.trim().toLocaleLowerCase().replace(/\s+/gu, ' ')
+  return (
+    /^(?:(?:should (?:we|i)|do (?:you|u) think (?:we|i) should) (?:maybe |try to )?|(?:what (?:do (?:you|u) think )?|how do (?:you|u) feel )about )\s*(?:invit(?:e|ing)|add(?:ing)?|bring(?:ing)?|recruit(?:ing)?)\b/u.test(
+      request
+    ) ||
+    /^(?:would |do (?:you|u) think )[^.!?]+\b(?:be a good fit|join us|join (?:the|our) (?:group|alliance))\b/u.test(
+      request
+    ) ||
+    /^(?:дали|трябва ли|да опитаме ли да|какво мислиш да)\s+[^.!?]*(?:покан|добав)\p{L}*/u.test(
+      request
+    )
+  )
+}
+
 export function mentionsLiveAllianceName(text: string, name: string): boolean {
   const words = (value: string) =>
     value

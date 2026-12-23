@@ -14,7 +14,10 @@ import {
   selectSocialOpportunity,
   type SocialOpportunity,
 } from '../../social/socialOpportunity'
-import { hasPresentationEventClaim } from '../../broadcasting/fauxTvPresentation'
+import {
+  hasPresentationEventClaim,
+  selectPendingSafetyAmbush,
+} from '../../broadcasting/fauxTvPresentation'
 import { exitPracticeDay, isPracticeDayRuntime } from '../../onboarding/practiceDayRuntime'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import {
@@ -299,6 +302,8 @@ export default function FloatingActionBar({
     // Mission Safety may stage an AI save without advancing the reducer phase.
     // Re-arm Play for the next press so that the staged save can be committed.
     game.missionPowers?.safetyIntent?.id ?? 'no-staged-safety',
+    // Queuing the Ambush holds Safety Results until the next Play acknowledges it.
+    selectPendingSafetyAmbush(game)?.id ?? 'no-pending-ambush',
     game.specialVeto?.vipUseStage ?? 0,
     game.democracia?.round ?? 0,
     game.democracia?.resultDisplay ? 'ballot-result' : 'ballot-ready',

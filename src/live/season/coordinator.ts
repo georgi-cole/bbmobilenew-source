@@ -101,21 +101,25 @@ export function applyLiveConversationReceipt(
   if (context.alliance) entry.audienceIds = [...context.alliance.memberIds]
 
   const paysSocialEnergy = receipt.kind === 'chat' && receipt.socialEnergyCost === 1
-  if (paysSocialEnergy && getLiveSocialResources(state, context.humanId).energy < 1) {
+  const energyBefore = getLiveSocialResources(state, context.humanId).energy
+  if (paysSocialEnergy && energyBefore < 1) {
     const unavailable: LiveConversationEntry = {
       ...entry,
       status: 'unavailable',
       replySpeaker: 'system',
       reply: liveChatSocialEnergyNotice(context.language === 'bg'),
+      requiredResources: { energy: 1, influence: 0, info: 0 },
     }
     dispatch(recordLiveConversationEntry({ seasonId: receipt.seasonId, entry: unavailable }))
     return unavailable
   }
-  const spendChatEnergy = () => {
+  const spendChatEnergy = (alreadySpent = 0) => {
     if (!paysSocialEnergy) return
+    const energy = 1 - Math.max(0, alreadySpent)
+    if (energy <= 0) return
     if (getState().game.weekendInterlude?.active)
-      dispatch(spendWeekendSocialResources({ energy: 1, influence: 0, info: 0 }))
-    else dispatch(applyEnergyDelta({ playerId: context.humanId, delta: -1 }))
+      dispatch(spendWeekendSocialResources({ energy, influence: 0, info: 0 }))
+    else dispatch(applyEnergyDelta({ playerId: context.humanId, delta: -energy }))
   }
 
   const proposedIntent = receipt.intent
@@ -161,8 +165,7 @@ export function applyLiveConversationReceipt(
   ) {
     dispatch(markLiveSeasonReplyApplied(receipt))
     if (!getState().game.liveSeason?.appliedReplyIds.includes(receipt.requestId)) return null
-    spendChatEnergy()
-    return dispatch(
+    const result = dispatch(
       executeLiveConversationCommand({
         requestId: receipt.requestId,
         seasonId: receipt.seasonId,
@@ -177,6 +180,15 @@ export function applyLiveConversationReceipt(
           : {}),
       })
     )
+    // Let the action check the same wallet shown in Social. Its price covers the
+    // chat fee, and blocked actions leave the wallet available for a retry.
+    if (
+      result.status === 'completed' ||
+      result.status === 'pending' ||
+      (result.status === 'declined' && result.replySpeaker === 'housemate')
+    )
+      spendChatEnergy(energyBefore - getLiveSocialResources(getState(), context.humanId).energy)
+    return result
   }
 
   const effect =

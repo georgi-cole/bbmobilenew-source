@@ -1,4 +1,5 @@
 import type { LiveConversationEntry, LiveConversationIntent } from './conversationTypes'
+import { isLiveAllianceRecruitmentQuestion } from './allianceInvitation'
 
 const privateRapportActions = new Set([
   'compliment',
@@ -8,6 +9,33 @@ const privateRapportActions = new Set([
   'apologize',
   'repair_bond',
 ])
+
+export function asksAboutLiveVote(message: string): boolean {
+  const text = message.trim().toLocaleLowerCase().replace(/\s+/gu, ' ')
+  return (
+    /^(?:can (?:i|we) count on|do (?:i|we) have) (?:your|ur) (?:vote|support)(?: (?:tonight|today|this week|in the eviction))?[?!.]*$/u.test(
+      text
+    ) ||
+    /^(?:(?:are|r) (?:you|u) (?:(?:gonna|going to|planning to|about to) vote|voting)|(?:will|would|do) (?:you|u) (?:want to )?vote me|(?:who|whom) (?:are|r) (?:you|u) (?:voting|(?:going to|gonna) vote))\b[^.!?]*[?!.]*$/u.test(
+      text
+    ) ||
+    /^(?:ще гласуваш ли (?:за мен|срещу мен)|мога ли да разчитам на гласа ти)[?!.]*$/u.test(text)
+  )
+}
+
+function isConversationOnly(message: string): boolean {
+  const text = message.trim().toLocaleLowerCase().replaceAll('’', "'").replace(/\s+/gu, ' ')
+  return (
+    asksAboutLiveVote(text) ||
+    isLiveAllianceRecruitmentQuestion(text) ||
+    /^(?:i (?:wanna|want to|would like to)|i'd like to) work with (?:you|u)(?: (?:here|now|from now on|this (?:day|week|round)))?[?!.]*$/u.test(
+      text
+    ) ||
+    /^(?:i (?:hope we can|want us to)|can we) work together(?: (?:here|now|from now on|this (?:day|week|round)))?[?!.]*$/u.test(
+      text
+    )
+  )
+}
 
 /** A clear disclosure can invite conversation without requesting a game action. */
 function isPlainPersonalDisclosure(message: string): boolean {
@@ -41,7 +69,7 @@ export function isUnrequestedSocialIntent(
   humanId?: string,
   privateTargetId?: string
 ): boolean {
-  if (isPlainPersonalDisclosure(message)) return true
+  if (isConversationOnly(message) || isPlainPersonalDisclosure(message)) return true
   if (
     /^(?:(?:glad|happy) (?:to (?:have )?help(?:ed)?|I could help)|i do|what (?:is|was) that supposed to mean|[:;]-?[)D]|(?:as (?:i )?promised[, ]+)?i (?:took you off(?: the block)?|saved you|used safety on you))[?.!]*$/iu.test(
       message.trim()
@@ -90,13 +118,14 @@ export function wasMisreadPersonalDisclosure(
 ): boolean {
   return (
     entry.source === 'ai' &&
-    (entry.status === 'unavailable' || entry.status === 'declined') &&
     entry.intent !== undefined &&
-    isUnrequestedSocialIntent(
-      entry.intent,
-      message,
-      humanId,
-      entry.allianceId ? undefined : entry.targetId
-    )
+    ((entry.status === 'completed' && isConversationOnly(message)) ||
+      ((entry.status === 'unavailable' || entry.status === 'declined') &&
+        isUnrequestedSocialIntent(
+          entry.intent,
+          message,
+          humanId,
+          entry.allianceId ? undefined : entry.targetId
+        )))
   )
 }

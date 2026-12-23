@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { hydrateGame } from '../../store/gameSlice'
 import { setGameUX } from '../../store/settingsSlice'
 import { executeAllianceManagementCommand } from '../../social/allianceManagementActions'
-import { recordLiveConversationReaction, replaceRealityDomain } from '../../social/socialSlice'
+import {
+  applyEnergyDelta,
+  recordLiveConversationReaction,
+  replaceRealityDomain,
+} from '../../social/socialSlice'
 import { getCurrentPact } from '../../social/reality/allianceIdentity'
 import { projectRealityAffinity } from '../../social/reality/relationships'
 import { participationForDay } from '../../social/socialParticipation'
@@ -64,6 +68,114 @@ describe('canonical LIVE reply coordination', () => {
       reply: 'Live Chat is out of Social Energy.',
     })
     expect(state().social.energyBank.human).toBe(0)
+  })
+
+  it('uses the displayed balance for a paid vote action and does not charge it twice', () => {
+    const players = [
+      conversationTestPlayer('human', 'You'),
+      conversationTestPlayer('rae', 'Rae'),
+      conversationTestPlayer('bea', 'Bea', 'nominated'),
+      conversationTestPlayer('nico', 'Nico', 'nominated'),
+    ]
+    const fixture = createConversationFixture(
+      { phase: 'social_2', players, nomineeIds: ['bea', 'nico'] },
+      2
+    )
+    const { dispatch, state } = fixture
+    const makeVoteReply = (requestId: string) =>
+      makeReceipt(fixture, {
+        requestId,
+        targetId: 'rae',
+        socialEnergyCost: 1,
+        intent: { kind: 'social', actionId: 'rally_votes_against', subjectId: 'bea' },
+      })
+    const send = (receipt: LiveSeasonReplyReceipt) =>
+      applyLiveConversationReceipt(dispatch, state, receipt, 'Please vote Bea out.')
+    const blocked = makeVoteReply('cannot-afford-vote-action')
+    const failed = send(blocked)
+    expect(failed).toMatchObject({
+      status: 'unavailable',
+      reply: 'This action needs 3 Social Energy (you have 2).',
+      requiredResources: { energy: 3 },
+    })
+    expect(conversationTimeline([], [failed!], 'rae')).toEqual([])
+    expect(state().social.energyBank.human).toBe(2)
+    expect(state().social.actionHistory).toEqual([])
+
+    dispatch(applyEnergyDelta({ playerId: 'human', delta: 1 }))
+    expect(send(blocked)).toEqual(failed)
+    expect(state().social.energyBank.human).toBe(3)
+
+    const retry = makeVoteReply('vote-action-after-recharge')
+    const completed = send(retry)
+    expect(completed?.status).toBe('completed')
+    expect(state().social.energyBank.human).toBe(0)
+    expect(state().social.actionHistory).toEqual([
+      expect.objectContaining({ actionId: 'rally_votes_against', cost: 3 }),
+    ])
+    expect(send(retry)).toEqual(completed)
+    expect(state().social.actionHistory).toHaveLength(1)
+  })
+
+  it('reports the real pact price and preserves the player balance when it is unaffordable', () => {
+    const fixture = createConversationFixture({}, 1)
+    const receipt = makeReceipt(fixture, {
+      targetId: 'lia',
+      socialEnergyCost: 1,
+      intent: { kind: 'alliance', actionId: 'pact' },
+    })
+    const result = applyLiveConversationReceipt(
+      fixture.dispatch,
+      fixture.state,
+      receipt,
+      'Can we make a pact?'
+    )
+    expect(result).toMatchObject({
+      status: 'unavailable',
+      reply: 'This action needs 2 Social Energy (you have 1).',
+      requiredResources: { energy: 2 },
+    })
+    expect(fixture.state().social.energyBank.human).toBe(1)
+    expect(fixture.state().social.reality.allianceManagement.requests).toEqual({})
+  })
+
+  it.each([
+    ['rae', 'r u gonna vote me off?', 'rally_votes_against'],
+    ['rae', 'can i count on your vote', 'rally_votes_against'],
+    ['ash', 'i wanna work with u', 'whisper'],
+  ])('keeps %s in character when interpreting "%s"', (targetId, message, actionId) => {
+    const players = [
+      conversationTestPlayer('human', 'You', 'nominated'),
+      conversationTestPlayer('rae', 'Rae'),
+      conversationTestPlayer('ash', 'Ash'),
+      conversationTestPlayer('bea', 'Bea', 'nominated'),
+    ]
+    const fixture = createConversationFixture(
+      { phase: 'social_2', players, nomineeIds: ['human', 'bea'] },
+      3
+    )
+    const receipt = makeReceipt(fixture, {
+      targetId,
+      socialEnergyCost: 1,
+      text: 'I am open to hearing where you stand.',
+      intent: {
+        kind: 'social',
+        actionId,
+        ...(actionId === 'rally_votes_against' ? { subjectId: 'bea' } : {}),
+      },
+    })
+    const entry = applyLiveConversationReceipt(fixture.dispatch, fixture.state, receipt, message)
+    expect(entry?.intent).toBeUndefined()
+    expect(conversationTimeline([], [entry!], targetId).at(-1)).toMatchObject({
+      role: 'assistant',
+      text: receipt.text,
+      targetId,
+      status: 'completed',
+    })
+    expect(fixture.state().social.energyBank.human).toBe(2)
+    expect(fixture.state().social.actionHistory.map(({ actionId }) => actionId)).toEqual([
+      'live_conversation',
+    ])
   })
 
   it('asks in Nova’s chat, keeps Nico’s chat ordinary, and accepts only Nova’s confirmation', () => {
@@ -483,6 +595,44 @@ describe('canonical LIVE reply coordination', () => {
         (entry) => entry.requestId === old.requestId
       )
     ).toBe(false)
+  })
+
+  it('recovers the housemate’s original reply when an old vote question executed a move', () => {
+    const saved = {
+      id: 'legacy-vote-question',
+      requestId: 'legacy-vote-question',
+      targetId: 'rae',
+      day: 4,
+      phase: 'social_2' as const,
+      createdAt: 1,
+      source: 'ai' as const,
+      userText: 'r u gonna vote me off?',
+      reply: 'Rae left with a different way to read the week.',
+      replySpeaker: 'system' as const,
+      status: 'completed' as const,
+      intent: { kind: 'social' as const, actionId: 'ask_player_opinion', subjectId: 'human' },
+    }
+    const original = 'I haven’t decided. What would you do with another week here?'
+    const history = conversationTimeline(
+      [
+        {
+          id: 'legacy-vote-reply',
+          requestId: saved.requestId,
+          targetId: saved.targetId,
+          day: saved.day,
+          phase: saved.phase,
+          kind: 'chat',
+          role: 'assistant',
+          text: original,
+        },
+      ],
+      [saved],
+      saved.targetId
+    )
+    expect(history).toMatchObject([
+      { role: 'user', text: saved.userText },
+      { role: 'assistant', text: original, status: 'completed' },
+    ])
   })
 
   it('executes a typed inquiry using the saved slate, without the model’s extra emotional bonus', () => {

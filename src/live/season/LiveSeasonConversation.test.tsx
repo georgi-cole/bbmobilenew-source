@@ -380,6 +380,52 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(screen.getByRole('textbox', { name: 'Your message' })).toBeEnabled()
   })
 
+  it('keeps an unaffordable action in the composer and re-enables it after recharge', async () => {
+    mocked.language = 'en-US'
+    mocked.state.social.energyBank.human = 2
+    const text = 'Please vote Bea out.'
+    mocked.send.mockImplementationOnce(async (_context, userText, _kind, requestId) => {
+      mocked.state.game.liveSeason!.conversationEntries = [
+        {
+          id: requestId,
+          requestId,
+          targetId: lia.id,
+          day: mocked.state.game.week,
+          phase: mocked.state.game.phase,
+          createdAt: Date.now(),
+          source: 'ai',
+          userText,
+          reply: 'This action needs 3 Social Energy (you have 2).',
+          status: 'unavailable',
+          requiredResources: { energy: 3, influence: 0, info: 0 },
+        },
+      ]
+    })
+    const { rerender } = render(<LiveSeasonConversation target={lia} />)
+    const message = screen.getByRole('textbox', { name: 'Your message' })
+    const send = screen.getByRole('button', { name: 'Send' })
+    fireEvent.change(message, { target: { value: text } })
+    await act(async () => fireEvent.click(send))
+    await waitFor(() => expect(message).toBeEnabled())
+
+    expect(send).toBeDisabled()
+    expect(message).toHaveValue(text)
+    expect(
+      screen.getByText(
+        'This action needs 3 Social Energy (you have 2). No Social resources were spent.'
+      )
+    ).toBeVisible()
+    expect(within(screen.getByRole('log')).queryByText(text)).not.toBeInTheDocument()
+
+    mocked.state.social.energyBank.human = 5
+    rerender(<LiveSeasonConversation target={lia} />)
+    expect(send).toBeEnabled()
+    expect(screen.queryByText(/No Social resources were spent/)).not.toBeInTheDocument()
+    await act(async () => fireEvent.click(send))
+    await waitFor(() => expect(message).toHaveValue(''))
+    expect(mocked.send).toHaveBeenCalledTimes(2)
+  })
+
   it('explains a hosted connection failure and offers a status check', () => {
     mocked.language = 'en-US'
     mocked.client.error = 'provider_auth_error'

@@ -896,6 +896,140 @@ describe('hosted Supabase LIVE pilot', () => {
     expect(fetchProvider).toHaveBeenCalledTimes(3)
   })
 
+  it.each(['truncated', 'invalid intent'] as const)(
+    'recovers a %s pact reply within one funded send and settles only one turn',
+    async (failure) => {
+      const openAi = (status: string, text: string, outputTokens: number) =>
+        Response.json({
+          status,
+          model: 'gpt-5.4-mini-2026-03-17',
+          usage: { input_tokens: 100, output_tokens: outputTokens },
+          ...(status === 'incomplete' && {
+            incomplete_details: { reason: 'max_output_tokens' },
+          }),
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [{ type: 'output_text', text }],
+            },
+          ],
+        })
+      const fetchProvider = vi
+        .fn<typeof fetch>()
+        .mockImplementationOnce(async () =>
+          failure === 'truncated'
+            ? openAi('incomplete', '{"reply":"All right. I can', 480)
+            : openAi(
+                'completed',
+                JSON.stringify({
+                  reply: 'All right.',
+                  effect: ZERO,
+                  intent: { kind: 'alliance', actionId: 'personal_pact' },
+                }),
+                40
+              )
+        )
+        .mockImplementation(async () =>
+          openAi(
+            'completed',
+            JSON.stringify({
+              reply: 'I can work with you. Let’s keep it between us for now.',
+              effect: ZERO,
+              intent: { kind: 'alliance', actionId: 'pact' },
+            }),
+            60
+          )
+        )
+      const store = hostedStore({
+        promoGrant: {
+          startedAt: clock - 1000,
+          expiresAt: clock + 10_000,
+          limit: 600_000,
+          committed: 0,
+          projectId: 'proj_livechattest',
+        },
+      })
+      const handle = createHostedSeasonChat({
+        store,
+        authenticateTester,
+        fetchProvider,
+        promoOnly: true,
+        openaiKey: keyForCredits,
+      })
+      const request = command(
+        'retry-pact-reply',
+        { language: 'en' },
+        'yes lets make it official and we can add more people when we have the receipts we can trust them'
+      )
+      const reply = await (await handle(post('chat', request))).json()
+      expect(reply).toMatchObject({
+        status: 'ok',
+        receipt: { intent: { kind: 'alliance', actionId: 'pact' } },
+        chat: { limit: { deliveredReplies: 1, seasonRequests: 1 } },
+      })
+      expect(fetchProvider).toHaveBeenCalledTimes(2)
+      const { global, season } = (await store.read('tester', 'test-season'))!
+      expect(season?.messages).toHaveLength(2)
+      expect(global.promoGrant?.committed).toBe(failure === 'truncated' ? 3226 : 751)
+      expect((await (await handle(post('check-reply', request))).json()).receipt).toEqual(
+        reply.receipt
+      )
+      expect(fetchProvider).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it.each(['expired grant', 'provider refusal'] as const)(
+    'leaves a failed chat turn unapplied after %s',
+    async (failure) => {
+      const expiresAt = clock + 1_000
+      const fetchProvider = vi.fn<typeof fetch>(async () => {
+        if (failure === 'expired grant') clock = expiresAt
+        return Response.json({
+          status: 'completed',
+          model: 'gpt-5.4-mini-2026-03-17',
+          usage: { input_tokens: 100, output_tokens: 20 },
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [
+                failure === 'provider refusal'
+                  ? { type: 'refusal', refusal: 'Unable to respond.' }
+                  : { type: 'output_text', text: '{"reply":"Missing effect."}' },
+              ],
+            },
+          ],
+        })
+      })
+      const grant = { startedAt: clock - 1000, expiresAt, limit: 600_000, committed: 0 }
+      const store = hostedStore({
+        promoGrant: { ...grant, projectId: 'proj_livechattest' },
+        geminiPromoGrant: grant,
+      })
+      const handle = createHostedSeasonChat({
+        store,
+        authenticateTester,
+        fetchProvider,
+        promoOnly: true,
+        openaiKey: keyForCredits,
+        geminiKey: TEST_KEY,
+      })
+      const reply = await (await handle(post('chat', command()))).json()
+      expect(reply).toMatchObject({
+        status: 'fallback',
+        reason: 'provider_result_incomplete',
+        chat: { messages: [], limit: { deliveredReplies: 0, seasonRequests: 1 } },
+      })
+      expect(reply.receipt).toBeUndefined()
+      expect(fetchProvider).toHaveBeenCalledOnce()
+      expect((await store.read('tester', 'test-season'))!.global).toMatchObject({
+        promoGrant: { committed: 207 },
+        geminiPromoGrant: { committed: 0 },
+      })
+    }
+  )
+
   it('accepts any signed-in player and keeps receipts private across workers', async () => {
     const primary = { authorization: 'Bearer 00000000-0000-0000-0000-000000000001' }
     const relay = { authorization: 'Bearer 00000000-0000-0000-0000-000000000002' }
@@ -1063,6 +1197,18 @@ describe('hosted Supabase LIVE pilot', () => {
         text: 'Who would you vote out?',
         reply: 'If Rae and Finn were up, I’d vote Rae out.',
         intent: { kind: 'vote_commitment', subjectId: 'rae' },
+        language: 'en',
+      },
+      {
+        text: 'r u gonna vote me off?',
+        reply: 'I haven’t decided. I want to hear where you stand first.',
+        intent: { kind: 'social', actionId: 'ask_player_opinion', subjectId: 'human' },
+        language: 'en',
+      },
+      {
+        text: 'can i count on your vote',
+        reply: 'You have a case, but I’m not making a promise yet.',
+        intent: { kind: 'social', actionId: 'rally_votes_against', subjectId: 'rae' },
         language: 'en',
       },
       {
@@ -1437,6 +1583,41 @@ function groupNominationQuestion() {
 }
 
 describe('free-text alliance invitations', () => {
+  it.each([
+    { kind: 'social', actionId: 'consult_alliance' },
+    { kind: 'alliance', actionId: 'admit', subjectId: 'finn' },
+  ])(
+    'keeps possible recruitment as the selected member’s opinion when given $actionId',
+    async (intent) => {
+      const reply = 'Finn could help. I’d want to know what he expects from us first.'
+      const app = await connected(
+        vi.fn<typeof fetch>(async () =>
+          providerResponse(JSON.stringify({ reply, effect: ZERO, intent }))
+        )
+      )
+      const request = groupCommand('discuss-finn', 'ali')
+      request.context.language = 'en'
+      request.context.phase = 'social_2'
+      request.context.nomineeIds = ['nova', 'rae']
+      request.text = 'should we try to invite Finn to join us'
+      const response = await app.chat(request)
+      expect(response.receipt).toMatchObject({ text: reply, targetId: 'ali', allianceId: 'circle' })
+      expect(response.receipt?.intent).toBeUndefined()
+
+      const invitation = await app.chat({
+        ...request,
+        requestId: 'invite-finn',
+        text: 'Please invite Finn to join us',
+      })
+      expect(invitation.receipt?.intent).toEqual({
+        kind: 'alliance',
+        actionId: 'admit',
+        allianceId: 'circle',
+        subjectId: 'finn',
+      })
+    }
+  )
+
   it('grounds a private invitation in the named group without extra terms', async () => {
     const app = await connected(
       vi.fn<typeof fetch>(async () =>
@@ -3505,4 +3686,25 @@ describe('bounded alliance group dialogue', () => {
       })
     }
   )
+
+  it('lets a housemate answer a general offer to work together without executing a move', () => {
+    const request = command('work-together', { language: 'en' }, 'i wanna work with u')
+    const reply = { text: 'I’m open to that. What did you have in mind?', effect: ZERO }
+    expect(
+      prepareLiveSeasonReply(request, {
+        ...reply,
+        intent: { kind: 'social', actionId: 'whisper' },
+      })
+    ).toEqual(reply)
+    const pact = { kind: 'alliance' as const, actionId: 'pact' }
+    expect(
+      prepareLiveSeasonReply(
+        { ...request, text: 'can we make a pact' },
+        {
+          ...reply,
+          intent: pact,
+        }
+      ).intent
+    ).toEqual(pact)
+  })
 })

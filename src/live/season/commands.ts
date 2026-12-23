@@ -638,15 +638,28 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
             command.userText ?? ''
           )
     entry.intent = intent
-    let outcome: Pick<LiveConversationEntry, 'status' | 'reply' | 'replySpeaker'>
+    let outcome: Pick<
+      LiveConversationEntry,
+      'status' | 'reply' | 'replySpeaker' | 'requiredResources'
+    >
     let disclosedDecisionKey: string | undefined
     if (intent.kind === 'social') {
-      const { reason } = socialAvailability(state, command.targetId, intent, group?.id)
+      const { reason, costs, resourceShortfall } = socialAvailability(
+        state,
+        command.targetId,
+        intent,
+        group?.id
+      )
       const remembered = reason
         ? undefined
         : (cachedGroupConsultation(state, intent, group?.id) ??
           cachedInquiry(state, command.targetId, intent, entry))
-      if (reason) outcome = { status: 'unavailable', reply: reason }
+      if (reason)
+        outcome = {
+          status: 'unavailable',
+          reply: reason,
+          ...(resourceShortfall ? { requiredResources: costs } : {}),
+        }
       else if (remembered) outcome = remembered
       else {
         const result = dispatch(
@@ -744,6 +757,8 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
       if (typeof proposal === 'string') outcome = { status: 'unavailable', reply: proposal }
       else {
         const result = dispatch(executeAllianceManagementCommand(proposal))
+        const requiredResources =
+          'requiredResources' in result ? result.requiredResources : undefined
         const request = result.requestId
           ? getState().social.reality.allianceManagement.requests[result.requestId]
           : undefined
@@ -773,8 +788,9 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
               ? 'We already have a pact. I remember what we agreed.'
               : undefined
         outcome = {
-          status:
-            result.status === 'REJECTED'
+          status: requiredResources
+            ? 'unavailable'
+            : result.status === 'REJECTED'
               ? 'declined'
               : request && isPendingAllianceRequest(request)
                 ? 'pending'
@@ -783,8 +799,15 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
                     ['DECLINED', 'EXPIRED', 'INVALIDATED', 'WITHDRAWN'].includes(request.status)
                   ? 'declined'
                   : 'completed',
-          reply: housemateReply ?? result.reason,
+          reply: requiredResources
+            ? (liveResourceShortfall(
+                state,
+                getLiveSocialResources(state, human.id),
+                requiredResources
+              ) ?? result.reason)
+            : (housemateReply ?? result.reason),
           replySpeaker: housemateReply ? 'housemate' : 'system',
+          ...(requiredResources ? { requiredResources } : {}),
         }
       }
     } else if (intent.kind === 'vote_commitment')

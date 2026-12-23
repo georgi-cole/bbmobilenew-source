@@ -20,6 +20,7 @@ import { buildLiveSeasonContext } from './context'
 import { getLiveConversationMoves } from './commands'
 import { setLiveReplyLike } from './conversationState'
 import { conversationTimeline } from './conversationTimeline'
+import type { LiveConversationEntry } from './conversationTypes'
 import { getLiveAllianceScope } from './groupScope'
 import { LivePowerMeter, LOW_LIVE_POWER } from './LivePowerMeter'
 import { isLiveSeasonChatPhase, LIVE_SEASON_TEST_POLICY } from './protocol'
@@ -32,8 +33,10 @@ import { openSocialPanel } from '../../social/socialSlice'
 import LiveSeasonActivation from './LiveSeasonActivation'
 import {
   getLiveChatPower,
+  getLiveSocialResources,
   liveChatNeedsSocialEnergy,
   liveChatSocialEnergyNotice,
+  liveResourceShortfall,
 } from './socialResources'
 import LiveReplyReport from './LiveReplyReport'
 import './LiveSeason.css'
@@ -89,7 +92,11 @@ export default function LiveSeasonConversation({
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [threadSelections, setThreadSelections] = useState<Record<string, string>>({})
   const [speakerSelections, setSpeakerSelections] = useState<Record<string, string>>({})
-  const [threadNotice, setThreadNotice] = useState<{ key: string; text: string } | null>(null)
+  const [threadNotice, setThreadNotice] = useState<{
+    key: string
+    text: string
+    requiredResources?: LiveConversationEntry['requiredResources']
+  } | null>(null)
   const [pausePrompt, setPausePrompt] = useState<{ key: string; actor: string } | null>(null)
   const [checkingReply, setCheckingReply] = useState(false)
   const [folded, setFolded] = useState(false)
@@ -250,6 +257,11 @@ export default function LiveSeasonConversation({
     !client.pending &&
     session?.available
   )
+  const requiredResources = threadNotice?.key === key ? threadNotice.requiredResources : undefined
+  const balances = getLiveSocialResources({ game, social }, human?.id ?? '')
+  const resourceShortfall =
+    requiredResources && liveResourceShortfall(appStore.getState(), balances, requiredResources)
+  const canRechargeAction = Boolean(requiredResources && balances.energy < requiredResources.energy)
   const commitments = (() => {
     if (!human || !target) return []
     const records: Array<{ id: string; text: string }> = []
@@ -349,6 +361,7 @@ export default function LiveSeasonConversation({
   async function send() {
     if (
       !canSend ||
+      resourceShortfall ||
       !draft.trim() ||
       !target ||
       !canConverse(appStore.getState(), target.id, selectedAlliance?.id)
@@ -375,13 +388,15 @@ export default function LiveSeasonConversation({
       )
       setThreadNotice(null)
       setPausePrompt((previous) => (previous?.key === key ? null : previous))
-      if (
-        context.alliance &&
-        !getLiveAllianceScope(appStore.getState(), context.alliance.id, target.id)
-      ) {
-        const receipt = appStore
-          .getState()
-          .game.liveSeason?.conversationEntries?.find((entry) => entry.requestId === requestId)
+      const current = appStore.getState()
+      const receipt = current.game.liveSeason?.conversationEntries?.find(
+        (entry) => entry.requestId === requestId
+      )
+      if (receipt?.requiredResources) {
+        setThreadNotice({ key, text: receipt.reply, requiredResources: receipt.requiredResources })
+        return
+      }
+      if (context.alliance && !getLiveAllianceScope(current, context.alliance.id, target.id)) {
         if (receipt) setThreadNotice({ key: privateKey, text: receipt.reply })
       }
       setDrafts((previous) => (previous[key] === draft ? { ...previous, [key]: '' } : previous))
@@ -408,6 +423,23 @@ export default function LiveSeasonConversation({
       await liveSeasonClient.checkReply()
       if (pending.kind !== 'chat') return
       setPausePrompt((previous) => (previous?.key === pendingKey ? null : previous))
+      const receipt = appStore
+        .getState()
+        .game.liveSeason?.conversationEntries?.find(
+          (entry) => entry.requestId === pending.requestId
+        )
+      if (receipt?.requiredResources) {
+        setThreadNotice({
+          key: pendingKey,
+          text: receipt.reply,
+          requiredResources: receipt.requiredResources,
+        })
+        setDrafts((previous) =>
+          previous[pendingKey] ? previous : { ...previous, [pendingKey]: pending.text }
+        )
+        return
+      }
+      setThreadNotice((previous) => (previous?.key === pendingKey ? null : previous))
       setDrafts((previous) =>
         previous[pendingKey]?.trim() === pending.text ? { ...previous, [pendingKey]: '' } : previous
       )
@@ -624,7 +656,7 @@ export default function LiveSeasonConversation({
               )}
             </div>
           )}
-          {threadNotice?.key === key && (
+          {threadNotice?.key === key && !requiredResources && (
             <p className="live-season-chat__notice" role="status">
               <strong>{hostName}</strong> {threadNotice.text}
             </p>
@@ -852,12 +884,14 @@ export default function LiveSeasonConversation({
             <strong>{hostName}</strong> {liveSeasonReason('closed_window', bg)}
           </p>
         )}
-        {!fallbackReason && phaseOpen && needsSocialEnergy && (
+        {!fallbackReason && phaseOpen && (needsSocialEnergy || resourceShortfall) && (
           <div>
             <p className="live-season-chat__notice" role="status">
-              {liveChatSocialEnergyNotice(bg)}
+              {resourceShortfall
+                ? `${resourceShortfall} ${bg ? 'Не са изразходвани социални ресурси.' : 'No Social resources were spent.'}`
+                : liveChatSocialEnergyNotice(bg)}
             </p>
-            <LiveChatRecharge bg={bg} />
+            {(needsSocialEnergy || canRechargeAction) && <LiveChatRecharge bg={bg} />}
           </div>
         )}
         {!fallbackReason && serviceReason && serviceReason !== 'provider_result_unknown' && (
@@ -866,7 +900,7 @@ export default function LiveSeasonConversation({
           </p>
         )}
         {!fallbackReason && checkLiveStatus}
-        {client.notice === 'reply_recovered' && (
+        {client.notice === 'reply_recovered' && !requiredResources && (
           <p className="live-season-chat__notice" role="status">
             {liveSeasonReason(client.notice, bg)}
           </p>
@@ -925,9 +959,10 @@ export default function LiveSeasonConversation({
               disabled={!canSend}
               aria-describedby={showCharacterLimit ? `${id}-count` : undefined}
               placeholder={bg ? 'Напиши съобщение…' : 'Write a message…'}
-              onChange={(event) =>
+              onChange={(event) => {
+                if (requiredResources) setThreadNotice(null)
                 setDrafts((previous) => ({ ...previous, [key]: event.target.value }))
-              }
+              }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault()
@@ -938,7 +973,7 @@ export default function LiveSeasonConversation({
             <button
               className="live-season-chat__send"
               type="submit"
-              disabled={!canSend || !draft.trim()}
+              disabled={!canSend || Boolean(resourceShortfall) || !draft.trim()}
               aria-busy={client.busy}
             >
               {client.busy ? (bg ? 'Изчакване…' : 'Waiting…') : bg ? 'Изпрати' : 'Send'}

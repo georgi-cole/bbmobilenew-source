@@ -81,6 +81,7 @@ interface PromoGrant {
 type PromoHolds = Partial<Record<LiveSeasonProvider, { startedAt: number; held: number }>>
 interface PromoPlan {
   routes: LiveHostedChatProvider[]
+  recoveryRoute?: LiveHostedChatProvider
   holds: PromoHolds
   total: number
 }
@@ -157,6 +158,8 @@ const outputTokenLimit: Record<Turn['kind'], number> = {
   confessional: 144,
   incoming_reply: 144,
 }
+const replyRecoveryInstructions =
+  '\nReturn only one complete JSON object matching the schema. Keep the reply brief. Use exact move IDs and null for intent when you are only talking or need clarification.'
 
 function isDialogueTurn(turn: Turn): turn is LiveSeasonChatRequest {
   return turn.kind === 'chat' || turn.kind === 'initiative'
@@ -583,23 +586,29 @@ export function createHostedSeasonChat({
     global: HostedLiveState['global'],
     time: number,
     input: number,
-    output: number
+    kind: Turn['kind']
   ): PromoPlan {
     const shared = serviceBudget(global, time, true)
     const totalRemaining = shared.limit - shared.committed
     const plan: PromoPlan = { routes: [], holds: {}, total: 0 }
-    for (const route of promoRoutes) {
+    const output = outputTokenLimit[kind] * 2
+    function reserveRoute(route: LiveHostedChatProvider, extraInput = 0): boolean {
       const family = providerFamily(route)
       const grant = fundedPromoGrant(global, family)
-      const routeCost = previewChatCost(route, input, output)
+      const routeCost = previewChatCost(route, input + extraInput, output)
       const held = plan.holds[family]?.held ?? 0
-      if (routeCost === null) continue
+      if (routeCost === null) return false
       const next = held + routeCost
-      if (plan.total + routeCost > totalRemaining || !grantCanReserve(grant, time, next)) continue
+      if (plan.total + routeCost > totalRemaining || !grantCanReserve(grant, time, next))
+        return false
       plan.holds[family] = { startedAt: grant.startedAt, held: next }
-      plan.routes.push(route)
       plan.total += routeCost
+      return true
     }
+    plan.routes = promoRoutes.filter((route) => reserveRoute(route))
+    const primary = plan.routes[0]
+    if (kind === 'chat' && primary && reserveRoute(primary, replyRecoveryInstructions.length))
+      plan.recoveryRoute = primary
     return plan
   }
 
@@ -708,18 +717,33 @@ export function createHostedSeasonChat({
     }
 
     if (promoPlan) {
-      for (const route of promoPlan.routes) {
+      let canRecover = false
+      let dispatched = false
+      const attempts = promoPlan.routes.map((route) => ({ route, recovery: false }))
+      if (promoPlan.recoveryRoute) attempts.push({ route: promoPlan.recoveryRoute, recovery: true })
+      for (const { route, recovery } of attempts) {
         const family = providerFamily(route)
         if (promoBlocked.has(family)) continue
+        if ((fundedPromoGrant(global, family)?.expiresAt ?? 0) <= now()) continue
+        if (recovery && !canRecover) continue
+        dispatched = true
         const attempt = await requestProvider(
           route,
           route === 'openai' ? subscriptionKey! : geminiKey,
-          prompt,
+          recovery
+            ? { ...prompt, instructions: prompt.instructions + replyRecoveryInstructions }
+            : prompt,
           schema,
-          outputTokens,
+          recovery ? outputTokens * 2 : outputTokens,
           Math.min(
             timeoutMs,
-            turn.kind === 'incoming_reply' ? 3500 : promoPlan.routes.length === 1 ? timeoutMs : 5000
+            turn.kind === 'incoming_reply'
+              ? 3500
+              : recovery
+                ? 10_000
+                : promoPlan.routes.length === 1
+                  ? timeoutMs
+                  : 5000
           ),
           global.promoGrant?.projectId
         )
@@ -731,7 +755,11 @@ export function createHostedSeasonChat({
         const { result, parsed } = attempt
         const knownRejection = [401, 402, 403, 429].includes(result.status)
         const recorded = knownRejection ? { ...parsed, costMicroEur: 0 } : parsed
-        recordAttempt(recorded)
+        recordAttempt(
+          parsed.stop === 'filtered'
+            ? { ...recorded, reason: 'provider_result_incomplete' }
+            : recorded
+        )
         const previous = promoCosts[family]
         promoCosts[family] =
           previous === null || recorded.costMicroEur === null
@@ -739,18 +767,42 @@ export function createHostedSeasonChat({
             : (previous ?? 0) + recorded.costMicroEur
         if (parsed.invalidateKey || parsed.reason === 'provider_billing_required')
           promoBlocked.add(family)
-        if (result.status === 429 && !promoBlocked.has(family))
+        if (result.status === 429 && !promoBlocked.has(family)) {
+          if (promoPlan.recoveryRoute && providerFamily(promoPlan.recoveryRoute) === family)
+            canRecover = false
           cooldown = Math.max(
             cooldown,
             now() + Math.min(3600, Math.max(60, result.retrySeconds)) * 1000
           )
+        }
         if (outcome.status === 'ok' || outcome.reason === 'conversation_move_unavailable') {
           cooldown = 0
           break
         }
+        if (parsed.stop === 'filtered') {
+          reportServiceIssue?.(turn.kind, 'provider_reply_filtered')
+          break
+        }
+        if (
+          result.ok &&
+          parsed.costMicroEur !== null &&
+          outcome.reason === 'provider_result_incomplete'
+        ) {
+          reportServiceIssue?.(
+            turn.kind,
+            parsed.stop === 'output_limit'
+              ? 'provider_reply_output_limit'
+              : parsed.reply
+                ? 'provider_reply_invalid_contract'
+                : 'provider_reply_missing'
+          )
+          if (!recovery && route === promoPlan.recoveryRoute) canRecover = true
+        }
       }
       return {
-        outcome,
+        outcome: dispatched
+          ? outcome
+          : { status: 'fallback' as const, reason: 'promo_credit_limit' },
         cost,
         rejectedKey,
         cooldown,
@@ -999,9 +1051,7 @@ export function createHostedSeasonChat({
       const createdAt = now()
       const shared = serviceBudget(global, createdAt, promoOnly)
       if (state.allowance && state.allowance.utcDay !== shared.day) continue
-      const promotion = promoOnly
-        ? planPromoReply(global, createdAt, inputBound, outputTokenLimit[turn.kind] * 2)
-        : null
+      const promotion = promoOnly ? planPromoReply(global, createdAt, inputBound, turn.kind) : null
       const reservation = promotion
         ? promotion.total
         : Math.max(LIMIT.reservationMicroEur, chainCost)

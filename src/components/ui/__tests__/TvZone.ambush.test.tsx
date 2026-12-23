@@ -1,12 +1,14 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { backdoorPresentationMiddleware } from '../../../broadcasting/backdoorPresentationMiddleware'
 import { registerAmbush } from '../../../cinematic/ceremonies/runtime.mjs'
+import FloatingActionBar from '../../FloatingActionBar/FloatingActionBar'
 import { I18nContext, type I18nContextValue } from '../../../i18n/I18nContext'
 import { translate } from '../../../i18n/messages'
+import publicOpinionReducer from '../../../publicOpinion/publicOpinionSlice'
 import {
   acquirePresentationOwnership,
   createPresentationOwnerToken,
@@ -51,12 +53,13 @@ const players: Player[] = [
   { id: 'aria', name: 'Aria', avatar: '', status: 'active' },
 ]
 
-function ambushStore() {
+function ambushStore(targetId: 'ash' | 'human' = 'ash') {
   const store = configureStore({
     reducer: {
       game: withLohNominationPlanning(gameReducer, () => 0),
       social: socialReducer,
       profiles: profilesReducer,
+      publicOpinion: publicOpinionReducer,
       challenge: challengeReducer,
       finale: finaleReducer,
       settings: settingsReducer,
@@ -76,17 +79,23 @@ function ambushStore() {
       status: 'active',
       week: 10,
       lohId: 'zed',
-      players,
+      players: players.map((player) =>
+        player.id === targetId
+          ? { ...player, status: 'nominated' }
+          : player.id === 'ash'
+            ? { ...player, status: 'active' }
+            : player
+      ),
       posWinnerId: 'remy',
       povSavedId: 'lia',
-      nomineeIds: ['quinn', 'ash'],
-      replacementNomineeIds: ['ash'],
+      nomineeIds: ['quinn', targetId],
+      replacementNomineeIds: [targetId],
       tvFeed: [],
       broadcastQueue: [],
       lohNominationPlan: {
         week: 10,
         lohId: 'zed',
-        targetId: 'ash',
+        targetId,
         backupTargetId: null,
         pawnIds: ['quinn', 'lia'],
         initialNomineeIds: ['quinn', 'lia'],
@@ -112,13 +121,14 @@ function selectPendingAmbushBroadcast(game: GameState) {
   )
 }
 
-function renderTv(store: ReturnType<typeof ambushStore>, blocked: boolean) {
+function renderTv(store: ReturnType<typeof ambushStore>, blocked: boolean, withDock = false) {
   const screenFor = (ambushPresentationBlocked: boolean) => (
     <I18nContext.Provider value={i18n}>
       <Provider store={store}>
         <MemoryRouter>
           {ambushPresentationBlocked && <div className="ceremony-overlay" aria-hidden="true" />}
           <TvZone ambushPresentationBlocked={ambushPresentationBlocked} />
+          {withDock && <FloatingActionBar />}
         </MemoryRouter>
       </Provider>
     </I18nContext.Provider>
@@ -137,6 +147,26 @@ function play(store: ReturnType<typeof ambushStore>) {
 afterEach(() => vi.useRealTimers())
 
 describe('Ambush Safety results handoff', () => {
+  it('lets the ambushed player continue with the same Play button that opened the card', () => {
+    const store = ambushStore('human')
+    renderTv(store, false, true)
+    const playButton = screen.getByRole('button', { name: 'Advance to next phase' })
+
+    fireEvent.click(playButton)
+    const ambush = selectPendingAmbushBroadcast(store.getState().game)!
+    expect(store.getState().game.phase).toBe('pos_ceremony_results')
+    expect(screen.getByRole('dialog', { name: ambushCardName })).toHaveTextContent(
+      'Zed kept Player off the opening block.'
+    )
+
+    fireEvent.click(playButton)
+    expect(store.getState().game.phase).toBe('social_2')
+    expect(
+      store.getState().game.tvFeed.find(({ id }) => id === ambush.id)?.meta?.broadcastConsumed
+    ).toBe(true)
+    expect(screen.queryByRole('dialog', { name: ambushCardName })).toBeNull()
+  })
+
   it('queues the Ambush once without a visual host and advances after it is consumed', () => {
     const store = ambushStore()
     store.dispatch(advance())

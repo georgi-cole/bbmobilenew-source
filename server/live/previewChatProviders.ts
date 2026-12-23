@@ -42,6 +42,7 @@ interface ProviderResult {
   reply: string | null
   reason?: string
   invalidateKey?: boolean
+  stop?: 'output_limit' | 'filtered'
 }
 
 function object(value: unknown): Record<string, unknown> | null {
@@ -293,17 +294,29 @@ export function previewChatProviderResult(
       (data?.candidates === undefined ||
         (Array.isArray(data.candidates) && data.candidates.length === 0))
     )
-      return { costMicroEur: 0, reply: null, reason: 'provider_result_incomplete' }
+      return {
+        costMicroEur: 0,
+        reply: null,
+        reason: 'provider_result_incomplete',
+        stop: 'filtered',
+      }
     // modelVersion reports the serving version, not necessarily the stable
     // alias. The fixed, non-configurable URL selects the costed model.
     const reply = geminiReply(data?.candidates)
     const usage = object(data?.usageMetadata)
+    const finish = Array.isArray(data?.candidates)
+      ? object(data.candidates[0])?.finishReason
+      : undefined
     return {
       costMicroEur:
         reply && usage?.candidatesTokenCount === 0
           ? null
           : geminiCost(provider, data?.usageMetadata),
       reply,
+      ...(finish === 'MAX_TOKENS' && { stop: 'output_limit' }),
+      ...(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'].includes(
+        String(finish)
+      ) && { stop: 'filtered' }),
     }
   }
   if (!result.ok) {
@@ -325,9 +338,21 @@ export function previewChatProviderResult(
             : 'provider_unavailable'
     return { costMicroEur: null, reply: null, reason, invalidateKey: result.status === 401 }
   }
+  const incompleteReason = object(data?.incomplete_details)?.reason
+  const refused =
+    Array.isArray(data?.output) &&
+    data.output.some((item) => {
+      const content = object(item)?.content
+      return Array.isArray(content) && content.some((part) => object(part)?.type === 'refusal')
+    })
   return {
     costMicroEur:
       data?.model === LIVE_PREVIEW_CHAT_PROVIDERS.openai.model ? openAiCost(data.usage) : null,
     reply: data?.status === 'completed' ? openAiReply(data.output) : null,
+    ...(data?.status === 'incomplete' &&
+      incompleteReason === 'max_output_tokens' && {
+        stop: 'output_limit',
+      }),
+    ...((refused || incompleteReason === 'content_filter') && { stop: 'filtered' }),
   }
 }

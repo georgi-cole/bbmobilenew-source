@@ -21,9 +21,13 @@ import {
 import {
   hasLiveInvitationTerms,
   isLiveAllianceInvitation,
+  isLiveAllianceRecruitmentQuestion,
   mentionsLiveAllianceName,
 } from '../../src/live/season/allianceInvitation'
-import { isUnrequestedSocialIntent } from '../../src/live/season/personalDisclosure'
+import {
+  asksAboutLiveVote,
+  isUnrequestedSocialIntent,
+} from '../../src/live/season/personalDisclosure'
 import {
   conversationWithoutVotePromise,
   readLiveVotePromise,
@@ -54,7 +58,15 @@ const intentProperties = {
     type: 'string',
     enum: ['social', 'incoming', 'alliance', 'vote_commitment', 'investigate'],
   },
-  actionId: nullableString,
+  actionId: {
+    type: ['string', 'null'],
+    enum: [
+      ...LIVE_CONVERSATION_SOCIAL_ACTIONS,
+      ...LIVE_CONVERSATION_ALLIANCE_ACTIONS,
+      'check_report',
+      null,
+    ],
+  },
   subjectId: nullableString,
   participantIds: { type: ['array', 'null'], items: { type: 'string' } },
   interactionId: nullableString,
@@ -331,6 +343,9 @@ const directQuestion =
   /^(?:who|what|which|whom|tell me|can you tell me|could you tell me|кого|кой|кои|какъв|какви|кажи|можеш ли)(?:\s|[?:,])/u
 const groupVoteQuestion =
   /^(?:(?:who|whom|which nominee) (?:are|should|will|do) we (?:vot(?:e|ing)|evict(?:ing)?|send(?:ing)? home)\b|(?:who|which nominee) gets our vote\b|(?:за кого|кого) (?:ще|да) (?:гласуваме|изгоним|изпратим)(?=$|[\s?!.]))/u
+const individualAddress =
+  /(?:\b(?:you|u|your|ur)\b|(?:^|\s)(?:ти|твоите|твоята|твоят)(?=$|[\s?!.,]))/u
+const groupAddress = /\b(?:we|our|everyone|alliance plan|as a group)\b/u
 const negatedReplacement =
   /\b(?:not|instead of|rather than)\b[^.!?]{0,40}\b(?:replac\w*|backup|renominat\w*|backdoor)\b|не [^.!?]{0,40}(?:замест|резервн)/u
 const briefPreferenceFollowUp =
@@ -411,9 +426,10 @@ function liveAllianceLohReply(request: LiveSeasonChatRequest) {
     !directQuestion.test(question) ||
     (!nominationTopic.test(question) && !asksForReplacement) ||
     groupVoteQuestion.test(question) ||
-    !/(?:\b(?:you|u|your|ur)\b|(?:^|\s)(?:ти|твоите|твоята|твоят)(?=$|[\s?!.,]))/u.test(question) ||
-    /\b(?:we|our|everyone|alliance plan|as a group)\b/u.test(question) ||
+    !individualAddress.test(question) ||
+    groupAddress.test(question) ||
     /\b(?:did|yesterday|last (?:week|round|time)|next (?:week|round))\b/u.test(question) ||
+    isLiveAllianceRecruitmentQuestion(question) ||
     asksForEvictionOpinion(question)
   )
     return null
@@ -678,13 +694,13 @@ export function buildLiveSeasonChatInput(
           ...(c.alliance
             ? [
                 'Everyone listed can hear. Use only this group’s history and facts. Keep DMs, other alliances and private listener details out.',
-                'When the player asks for a collective plan, use social consult_alliance with this allianceId. A question about your own decision is dialogue. Keep private pacts, voting vows, incoming offers and investigations in DMs.',
+                'Use social consult_alliance only for a collective nomination, Safety or eviction plan. Questions about recruiting someone ask for your own opinion, with null intent. Use alliance/admit only for a clear request to send an invitation. Questions about your own game decisions are dialogue. Keep private pacts, voting vows, incoming offers and investigations in DMs.',
               ]
             : [
-                'Keep group transcripts separate. A clear private pact proposal or assent uses alliance/pact, other fields null. Feelings, questions about pacts and hypotheticals use null intent. Reassure means the player reassures you.',
+                'Keep group transcripts separate. For a clear private pact proposal or assent to a pact, set intent to {"kind":"alliance","actionId":"pact"} with all other intent fields null. Use exactly the actionId "pact". The game decides the outcome, so do not promise that it is already official. General interest in working together, questions about how pacts work and hypotheticals use null intent. Reassure means the player reassures you.',
                 'Use social ask_loh_target for your opening nomination or explicit replacement plans and ask_safety_plan for your own Safety use. Questions like "Who do you want up for eviction?" or "Who would you vote out?" ask for your opinion. Answer with null intent, and if nominations have been revealed, keep voting preferences to those nominees. Give no subject ID for plan questions. Only the holder has a Safety plan; wishes about another person’s Safety are opinions. Veto means Safety. Honor listenerDisclosure, including decoys. Invent no targets or guarantees.',
                 'Use incoming with the exact interactionId and choiceId only when the player clearly chooses a pending offer response. Acknowledgments and reports of something the player already did are dialogue. Never reopen a closed offer or invent a duplicate deal.',
-                'The game reads vote promises from the player’s own words. Reply naturally and never claim one was recorded or carry a promise into a different conversation. Asking you to vote uses social rally_votes_against. Speculation has null intent. Reciprocal or conditional deals, future votes and custom pact durations need clarification. Protect means the player protects you.',
+                'The game reads vote promises from the player’s own words. Reply naturally and never claim one was recorded or carry a promise into a different conversation. Use social rally_votes_against for an explicit request to vote out a specific contestant, using context when clear. Questions about whether you plan to vote the player off or whether they can count on your vote are dialogue with null intent. Reciprocal or conditional deals, future votes and custom pact durations need clarification. Protect means the player protects you.',
                 'Use investigate with the current leader or Safety holder as subjectId when asked to contact them; check_report is for an existing report. A scheduled report is still pending. Never promise an unrecorded task.',
               ]),
           c.moves
@@ -1025,11 +1041,14 @@ function resolveLiveAllianceInvitation(
     return { kind: 'alliance', actionId: 'admit', allianceId: groups[0].id, subjectId: c.actor.id }
   }
   const group = c.alliance
-  const destination = request.text.match(/\b(?:to|into)\s+([^?!.,]+)/iu)?.[1]?.trim()
+  const destination = request.text
+    .match(/\b(?:to|into)\s+([^?!.,]+)/iu)?.[1]
+    ?.trim()
+    .replace(/^join\s+/iu, '')
   if (
     destination &&
     !mentionsLiveAllianceName(destination, group.name) &&
-    !/^(?:our|this|the) (?:group|alliance)$/iu.test(destination)
+    !/^(?:us|(?:our|this|the) (?:group|alliance))$/iu.test(destination)
   )
     return undefined
   const candidates = c.cast.filter(
@@ -1071,8 +1090,9 @@ function groundLiveSeasonReply(
   const question = questionWithoutGreeting(request.text)
   const asksForOpinion =
     request.kind === 'chat' &&
-    !c.alliance &&
-    (asksForEvictionOpinion(question) || groupVoteQuestion.test(question))
+    (asksAboutLiveVote(question) ||
+      isLiveAllianceRecruitmentQuestion(question) ||
+      (!c.alliance && (asksForEvictionOpinion(question) || groupVoteQuestion.test(question))))
   const isDirectQuestion = directQuestion.test(question)
   const hypotheticalOrPast =
     /\b(?:if|would|should|maybe|did|yesterday|already)\b|(?:^|\s)(?:ако|вчера|вече|бих|трябва)(?:\s|[?,])/u.test(
@@ -1080,6 +1100,13 @@ function groundLiveSeasonReply(
     )
   const asksAboutNominations = nominationTopic.test(question)
   const asksAboutSafety = safetyTopic.test(question)
+  const asksForGroupPlan =
+    groupVoteQuestion.test(question) ||
+    /^(?:please )?consult (?:the|our|this) alliance\b/u.test(question) ||
+    (isDirectQuestion &&
+      !hypotheticalOrPast &&
+      (groupAddress.test(question) || !individualAddress.test(question)) &&
+      (asksAboutNominations || asksAboutSafety || evictionPreferenceTopic.test(question)))
   const zero = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
   const reply =
     modelReply.intent?.kind === 'vote_commitment'
@@ -1153,7 +1180,7 @@ function groundLiveSeasonReply(
     )
       return planInquiry({ kind: 'social', actionId: 'ask_safety_plan' })
   }
-  if (request.kind === 'chat' && c.alliance && groupVoteQuestion.test(question))
+  if (request.kind === 'chat' && c.alliance && !asksForOpinion && asksForGroupPlan)
     return {
       ...reply,
       effect: zero,
@@ -1258,23 +1285,14 @@ function groundLiveSeasonReply(
       reply.intent.kind === 'social' &&
       ['ask_loh_target', 'ask_safety_plan', 'consult_alliance'].includes(
         reply.intent.actionId ?? ''
-      ) &&
-      (!reply.intent.allianceId || reply.intent.allianceId === c.alliance.id)
+      )
     )
-      return {
-        ...groundedReply,
-        intent: { kind: 'social', actionId: 'consult_alliance', allianceId: c.alliance.id },
-      }
+      return { text: groundedReply.text, effect: zero }
     return { ...groundedReply, intent }
   }
   if (request.kind === 'chat' && isDirectQuestion && !hypotheticalOrPast) {
-    if (c.alliance && (asksAboutNominations || asksAboutSafety))
-      return {
-        ...reply,
-        effect: zero,
-        intent: { kind: 'social', actionId: 'consult_alliance', allianceId: c.alliance.id },
-      }
     if (
+      !c.alliance &&
       c.actor.id === c.safetyWinnerId &&
       ['pos_results', 'pos_ceremony'].includes(c.phase) &&
       asksAboutSafety
