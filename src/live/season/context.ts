@@ -600,6 +600,9 @@ export function buildLiveSeasonContext(
           (belief) =>
             belief.ownerId === targetId &&
             ['ACTIVE', 'DOUBTED'].includes(belief.status) &&
+            // Official results already have a phase-gated, sanitized event
+            // representation. The associated facts can hold engine-only copy.
+            !publicResultKinds.has(belief.propositionType) &&
             (!alliance ||
               (belief.supportingMemoryIds.length > 0 &&
                 belief.supportingMemoryIds.every((id) =>

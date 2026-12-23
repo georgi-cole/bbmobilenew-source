@@ -230,6 +230,7 @@ describe('LIVE actor context from the real game', () => {
     const before = buildLiveSeasonContext(state, 'nova')!.actor
     expect(before.events).toEqual([])
     expect(before.memories).toEqual([])
+    expect(before.beliefs).toEqual([])
     expect(before.objectives).toEqual([])
     game.phase = 'nomination_results'
     const after = buildLiveSeasonContext(state, 'nova')!.actor
