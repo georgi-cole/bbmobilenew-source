@@ -29,29 +29,26 @@ test('store uploads require an explicit run with a selectable platform', () => {
   )
 })
 
-test('release-branch pilots and Google Play production use the correct Live Chat origin', () => {
+test('release-branch pilots and store production builds use the correct Live Chat origin', () => {
   const { live_pilot } = workflow.on.workflow_dispatch.inputs
   assert.equal(live_pilot.type, 'boolean')
   assert.equal(live_pilot.default, false)
   const check = workflow.jobs.quality.steps.find(
     ({ name }) => name === 'Verify the private LIVE service is reachable'
   )
-  assert.equal(
-    check.if,
-    "inputs.live_pilot || (inputs.platform == 'android' && inputs.android_distribution == 'production')"
-  )
+  assert.equal(check.if, "inputs.live_pilot || inputs.android_distribution == 'production'")
   assert.match(check.run, /refs\/heads\/release\/testflight-/)
-  assert.match(check.run, /"\$PLATFORM" == android && "\$ANDROID_DISTRIBUTION" == production/)
+  assert.match(check.run, /"\$ANDROID_DISTRIBUTION" == production/)
   assert.match(check.run, /refs\/heads\/main/)
   assert.match(check.run, /"\$PLATFORM" == android && "\$ANDROID_DISTRIBUTION" == internal/)
-  assert.match(check.run, /app_origin=https:\/\/localhost/)
+  assert.match(check.run, /both\) app_origins=\(capacitor:\/\/localhost https:\/\/localhost\)/)
   assert.match(check.run, /access-control-allow-origin/)
   assert.match(check.run, /tester_access_required/)
   assert.match(check.env.LIVE_PILOT_ORIGIN, /vars\.VITE_SUPABASE_URL/)
   const build = workflow.jobs.upload.steps.find(({ run }) => run === 'npm run sync:ios')
   assert.equal(
     build.env.VITE_LIVE_SEASON_PILOT_ORIGIN,
-    "${{ inputs.live_pilot && (vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL)) || '' }}"
+    "${{ inputs.android_distribution == 'production' && format('{0}/functions/v1', vars.VITE_SUPABASE_URL) || inputs.live_pilot && (vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL)) || '' }}"
   )
   const upload = workflow.jobs.upload.steps.find(({ run }) => run?.includes('altool --upload-app'))
   assert.match(upload.run, /testFlightInternalTestingOnly -bool YES/)

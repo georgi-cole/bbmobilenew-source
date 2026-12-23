@@ -59,21 +59,26 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Verify the private LIVE service is reachable
-        if: inputs.live_pilot || (inputs.platform == 'android' && inputs.android_distribution == 'production')
+        if: inputs.live_pilot || inputs.android_distribution == 'production'
         env:
           PLATFORM: ${{ inputs.platform }}
           ANDROID_DISTRIBUTION: ${{ inputs.android_distribution }}
           LIVE_PILOT_ORIGIN: ${{ inputs.android_distribution == 'production' && format('{0}/functions/v1', vars.VITE_SUPABASE_URL) || vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL) }}
         run: |
-          if [[ "$PLATFORM" == android && "$ANDROID_DISTRIBUTION" == production ]]; then
+          if [[ "$ANDROID_DISTRIBUTION" == production ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]]
-            app_origin=https://localhost
+            case "$PLATFORM" in
+              ios) app_origins=(capacitor://localhost) ;;
+              android) app_origins=(https://localhost) ;;
+              both) app_origins=(capacitor://localhost https://localhost) ;;
+              *) exit 1 ;;
+            esac
           elif [[ "$PLATFORM" == android && "$ANDROID_DISTRIBUTION" == internal ]]; then
             [[ "$GITHUB_REF" == refs/heads/release/testflight-* ]]
-            app_origin=https://localhost
+            app_origins=(https://localhost)
           elif [[ "$PLATFORM" == ios ]]; then
             [[ "$GITHUB_REF" == refs/heads/release/testflight-* ]]
-            app_origin=capacitor://localhost
+            app_origins=(capacitor://localhost)
           else
             echo "::error::LIVE requires a single iOS or Android test build."
             exit 1
@@ -81,16 +86,18 @@ jobs:
           [[ "$LIVE_PILOT_ORIGIN" =~ ^https://[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(/functions/v1)?$ ]]
           reply="$(mktemp)"
           response_headers="$(mktemp)"
-          status="$(curl -sS --max-time 10 -X OPTIONS -H "Origin: $app_origin" \
-            -H 'Access-Control-Request-Method: POST' \
-            -H 'Access-Control-Request-Headers: apikey, authorization, content-type' \
-            -D "$response_headers" -o /dev/null -w '%{http_code}' "$LIVE_PILOT_ORIGIN/live-season/chat")"
-          test "$status" = 204
-          tr -d '\r' < "$response_headers" | grep -Fxi "access-control-allow-origin: $app_origin"
-          status="$(curl -sS --max-time 10 -H "Origin: $app_origin" -o "$reply" \
-            -w '%{http_code}' "$LIVE_PILOT_ORIGIN/live-season/access")"
-          test "$status" = 401
-          jq -e '.reason == "tester_access_required"' "$reply" >/dev/null
+          for app_origin in "${app_origins[@]}"; do
+            status="$(curl -sS --max-time 10 -X OPTIONS -H "Origin: $app_origin" \
+              -H 'Access-Control-Request-Method: POST' \
+              -H 'Access-Control-Request-Headers: apikey, authorization, content-type' \
+              -D "$response_headers" -o /dev/null -w '%{http_code}' "$LIVE_PILOT_ORIGIN/live-season/chat")"
+            test "$status" = 204
+            tr -d '\r' < "$response_headers" | grep -Fxi "access-control-allow-origin: $app_origin"
+            status="$(curl -sS --max-time 10 -H "Origin: $app_origin" -o "$reply" \
+              -w '%{http_code}' "$LIVE_PILOT_ORIGIN/live-season/access")"
+            test "$status" = 401
+            jq -e '.reason == "tester_access_required"' "$reply" >/dev/null
+          done
           npm exec -- vitest run --config vitest.live.config.ts tests/live/seasonChat.test.ts
       - run: npm run check:pr
       - name: Verify the approved opening and guided pact flow
@@ -233,7 +240,7 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_PLAYER_ACCOUNTS_ENABLED: ${{ vars.VITE_PLAYER_ACCOUNTS_ENABLED }}
           VITE_PLAYER_SIGN_IN_ENABLED: ${{ vars.VITE_PLAYER_SIGN_IN_ENABLED }}
-          VITE_LIVE_SEASON_PILOT_ORIGIN: ${{ inputs.live_pilot && (vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL)) || '' }}
+          VITE_LIVE_SEASON_PILOT_ORIGIN: ${{ inputs.android_distribution == 'production' && format('{0}/functions/v1', vars.VITE_SUPABASE_URL) || inputs.live_pilot && (vars.LIVE_SEASON_PILOT_ORIGIN || format('{0}/functions/v1', vars.VITE_SUPABASE_URL)) || '' }}
           LIVE_TESTFLIGHT_DEMO_ADS: ${{ inputs.live_pilot && inputs.test_ios_ads }}
         run: npm run sync:ios
 
