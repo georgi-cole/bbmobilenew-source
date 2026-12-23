@@ -321,6 +321,35 @@ describe('normal-season LIVE controller', () => {
     expect(mocked.send.mock.calls[1][3]).toBe('initiative:live-run:3')
   })
 
+  it('uses the existing daily opener for a housemate whose shared agreement comes due', () => {
+    mocked.state.game.players.push({
+      ...mocked.state.game.players[1],
+      id: 'rae',
+      name: 'Rae',
+      status: 'active',
+    })
+    mocked.state.social.commitments = [
+      {
+        id: 'lia-vote-commitment',
+        interactionId: 'lia-deal',
+        promisorId: 'human',
+        beneficiaryId: 'lia',
+        kind: 'vote_to_keep',
+        createdWeek: 1,
+        dueWeek: 2,
+        status: 'pending',
+      },
+    ]
+    render(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(LIVE_INITIATIVE_IDLE_MS))
+    expect(mocked.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ day: 2, actor: { id: 'lia' } }),
+      '',
+      'initiative',
+      'initiative:live-run:2'
+    )
+  })
+
   it('keeps the saved initiative available for Incoming without requesting another', () => {
     mocked.client.session!.messages = [
       {

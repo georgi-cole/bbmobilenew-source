@@ -349,6 +349,25 @@ export function isLiveSeasonChatPhase(phase: string): boolean {
   return LIVE_CONVERSATION_PHASES.has(phase)
 }
 
+const LIVE_PUBLIC_NOMINATION_PHASES = new Set([
+  'nomination_results',
+  'pre_veto_public_save',
+  'pos_comp_announcement',
+  'pos_comp',
+  'pos_results',
+  'pos_ceremony',
+  'pos_ceremony_results',
+  'social_2',
+  'live_vote',
+  'eviction_results',
+  'week_end',
+  'final4_eviction',
+])
+
+export function hasLivePublicNominationResult(phase: string): boolean {
+  return LIVE_PUBLIC_NOMINATION_PHASES.has(phase)
+}
+
 /** Exact public decision scope; no hashing collisions or browser/server clocks involved. */
 export function getLiveSeasonContextKey(context: LiveSeasonContext): string {
   return JSON.stringify([

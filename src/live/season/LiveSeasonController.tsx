@@ -13,6 +13,7 @@ import { liveSeasonClient, liveSeasonFallbackReason, useLiveSeasonClient } from 
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
 import { applyLiveConversationReceipt } from './coordinator'
 import { scheduleSettledLiveInitiative } from './initiativeScheduling'
+import { buildLivePromises, livePromiseFollowUpPriority } from './agreements'
 import { selectUnreadLiveIncoming } from './incoming'
 import { isLiveSeasonRuntime } from './runtime'
 import { fetchLiveSeasonPilot, liveSeasonPilotOrigin, syncLiveSeasonVip } from './pilotTransport'
@@ -268,8 +269,33 @@ export default function LiveSeasonController({
         const available = state.game.players.filter(
           (player) => !player.isUser && player.status !== 'evicted' && player.status !== 'jury'
         )
-        const actor = available[(day - 1) % available.length]
-        if (!actor) return null
+        const human = state.game.players.find((player) => player.isUser)
+        if (!human || available.length === 0) return null
+        const offset = (day - 1) % available.length
+        const rotation = [...available.slice(offset), ...available.slice(0, offset)]
+        const promises = Object.values(state.social.reality?.promises ?? {})
+        let actor = rotation[0]
+        let highestPriority = 0
+        for (const candidate of rotation) {
+          const visible = buildLivePromises({
+            promises,
+            commitments: state.social.commitments,
+            humanId: human.id,
+            actorId: candidate.id,
+            day,
+          })
+          for (const agreement of visible) {
+            const involvesHuman =
+              (agreement.promisorId === human.id &&
+                agreement.beneficiaryIds.includes(candidate.id)) ||
+              (agreement.promisorId === candidate.id && agreement.beneficiaryIds.includes(human.id))
+            if (!involvesHuman) continue
+            const priority = livePromiseFollowUpPriority(agreement, day)
+            if (priority <= highestPriority) continue
+            actor = candidate
+            highestPriority = priority
+          }
+        }
         const context = buildLiveSeasonContext(state, actor.id)
         if (
           !context?.humanActive ||

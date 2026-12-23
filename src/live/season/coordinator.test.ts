@@ -173,7 +173,7 @@ describe('canonical LIVE reply coordination', () => {
       status: 'completed',
     })
     expect(fixture.state().social.energyBank.human).toBe(2)
-    expect(fixture.state().social.actionHistory.map(({ actionId }) => actionId)).toEqual([
+    expect(fixture.state().social.actionHistory?.map(({ actionId }) => actionId)).toEqual([
       'live_conversation',
     ])
   })

@@ -7,6 +7,7 @@ import {
   createInitialRealityDomainState,
 } from '../../src/social/reality/state'
 import { appendRealityEvent } from '../../src/social/reality/events'
+import { recordRealityCeremonyOutcome } from '../../src/social/reality/ceremonies'
 import { remember } from '../../src/social/reality/memory'
 import { createRealityAlliance } from '../../src/social/reality/relationshipForms'
 import { createIncomingInteraction } from '../../src/social/incomingInteractionFactory'
@@ -111,6 +112,137 @@ describe('LIVE actor context from the real game', () => {
     const key = getLiveSeasonContextKey(context)
     state.game.nomineeIds = ['human', 'finn']
     expect(getLiveSeasonContextKey(buildLiveSeasonContext(state, 'lia')!)).not.toBe(key)
+  })
+
+  it('keeps published day results alongside newer chat and gives each speaker their own agenda', () => {
+    const state = fixture()
+    const { game } = state
+    const domain = state.social.reality
+    const watch = {
+      day: game.week,
+      witnessIds: game.players.map((player) => player.id),
+      publicEligible: false,
+      reason: 'PRIVATE_ENGINE_REASON',
+    }
+    recordRealityCeremonyOutcome(domain, {
+      ...watch,
+      kind: 'POWER_WON',
+      phase: 'loh_results',
+      actorId: 'lia',
+      targetIds: [],
+      tags: ['loh'],
+    })
+    recordRealityCeremonyOutcome(domain, {
+      ...watch,
+      kind: 'NOMINATIONS_LOCKED',
+      phase: 'nomination_results',
+      actorId: 'lia',
+      targetIds: ['ali', 'nova'],
+      nominationStage: 'INITIAL_NOMINATION',
+    })
+    recordRealityCeremonyOutcome(domain, {
+      ...watch,
+      kind: 'SAFETY_USED',
+      phase: 'pos_ceremony_results',
+      actorId: 'rae',
+      targetIds: ['ali'],
+    })
+    recordRealityCeremonyOutcome(domain, {
+      ...watch,
+      kind: 'NOMINATIONS_LOCKED',
+      phase: 'pos_ceremony_results',
+      actorId: 'lia',
+      targetIds: ['finn'],
+      nominationStage: 'REPLACEMENT',
+    })
+    for (let i = 0; i < 12; i++)
+      addEvent(state, 'LIVE_CONVERSATION', ['lia', 'human'], 'PRIVATE').day = game.week
+
+    const identity = {
+      competitionDrive: 0.4,
+      emotionalVolatility: 0.4,
+      audienceFocus: 0.4,
+      survivalFocus: 0.4,
+    }
+    game.players.find(({ id }) => id === 'lia')!.aiGameIdentity = {
+      ...identity,
+      archetype: 'loyal_anchor',
+      temperament: 'calm',
+    }
+    game.players.find(({ id }) => id === 'rae')!.aiGameIdentity = {
+      ...identity,
+      archetype: 'strategic_operator',
+      temperament: 'secretive',
+    }
+
+    const lia = buildLiveSeasonContext(state, 'lia')!.actor
+    const rae = buildLiveSeasonContext(state, 'rae')!.actor
+    expect(lia.events.filter(({ kind }) => kind.startsWith('CEREMONY_'))).toEqual([
+      expect.objectContaining({ actorId: 'lia', detail: 'Won Leader of the Hub.' }),
+      expect.objectContaining({
+        actorId: 'lia',
+        targetIds: ['ali', 'nova'],
+        detail: 'Opening nominations were announced.',
+      }),
+      expect.objectContaining({
+        actorId: 'rae',
+        targetIds: ['ali'],
+        detail: 'Used Safety to save the listed housemates.',
+      }),
+      expect.objectContaining({
+        actorId: 'lia',
+        targetIds: ['finn'],
+        detail: 'These housemates were added as replacements.',
+      }),
+    ])
+    expect(lia.events.at(-1)?.kind).toBe('LIVE_CONVERSATION')
+    expect(rae.events.some(({ kind }) => kind === 'LIVE_CONVERSATION')).toBe(false)
+    expect(lia.objectives).toEqual([
+      { kind: 'PRIMARY_GAME_GOAL', targetId: 'lia', detail: 'manage nomination fallout' },
+      { kind: 'STRATEGIC_TEMPERAMENT', targetId: 'lia', detail: 'loyal anchor, calm' },
+    ])
+    expect(rae.objectives).toEqual([
+      { kind: 'PRIMARY_GAME_GOAL', targetId: 'rae', detail: 'defend safety decision' },
+      { kind: 'STRATEGIC_TEMPERAMENT', targetId: 'rae', detail: 'strategic operator, secretive' },
+    ])
+    expect(JSON.stringify({ lia, rae })).not.toContain('PRIVATE_ENGINE_REASON')
+
+    game.week++
+    game.phase = 'social_1'
+    expect(buildLiveSeasonContext(state, 'lia')!.actor.objectives).toEqual([
+      { kind: 'STRATEGIC_TEMPERAMENT', targetId: 'lia', detail: 'loyal anchor, calm' },
+    ])
+  })
+
+  it('waits for the opening nominations to be public before adding their result or fallout', () => {
+    const state = fixture()
+    const { game } = state
+    game.phase = 'nominations'
+    recordRealityCeremonyOutcome(state.social.reality, {
+      day: game.week,
+      phase: 'nominations',
+      kind: 'NOMINATIONS_LOCKED',
+      actorId: 'lia',
+      targetIds: ['nova', 'finn'],
+      witnessIds: game.players.map((player) => player.id),
+      publicEligible: true,
+    })
+    const before = buildLiveSeasonContext(state, 'nova')!.actor
+    expect(before.events).toEqual([])
+    expect(before.memories).toEqual([])
+    expect(before.objectives).toEqual([])
+    game.phase = 'nomination_results'
+    const after = buildLiveSeasonContext(state, 'nova')!.actor
+    expect(after.events.at(-1)).toMatchObject({
+      actorId: 'lia',
+      targetIds: ['nova', 'finn'],
+      kind: 'CEREMONY_NOMINATIONS_LOCKED',
+    })
+    expect(after.objectives).toContainEqual({
+      kind: 'PRIMARY_GAME_GOAL',
+      targetId: 'nova',
+      detail: 'survive the vote',
+    })
   })
 
   it('projects only this actor’s memories, beliefs, promises and visible events', () => {
@@ -350,7 +482,7 @@ describe('LIVE actor context from the real game', () => {
       id: 'vote',
       kind: 'campaign_vote',
       promisorId: 'rae',
-      beneficiaryIds: ['lia'],
+      beneficiaryIds: ['lia', 'human'],
       witnessIds: [],
       createdAt: { day: 7, phase: 'social_2' },
       deadline: { day: 7, phase: 'live_vote' },
@@ -362,9 +494,54 @@ describe('LIVE actor context from the real game', () => {
       status: 'UNVERIFIED',
       terms: { targetId: 'nova' },
     })
-    expect(buildLiveSeasonContext(state, 'rae')!.actor.promises[0].status).toBe('BROKEN')
+    expect(buildLiveSeasonContext(state, 'rae')!.actor.promises[0]).toMatchObject({
+      status: 'BROKEN',
+      terms: { outcomePrivate: true },
+    })
     state.social.reality.promises.vote.scope.resolutionRevealed = true
     expect(buildLiveSeasonContext(state, 'lia')!.actor.promises[0].status).toBe('BROKEN')
+  })
+
+  it('recalls a kept Safety deal from Incoming while filtering other players’ private agreements', () => {
+    const state = fixture()
+    state.social.commitments = [
+      {
+        id: 'keep-safety-deal',
+        interactionId: 'safety-pitch',
+        promisorId: 'human',
+        beneficiaryId: 'lia',
+        kind: 'use_safety_on_player',
+        status: 'kept',
+        createdWeek: 7,
+        dueWeek: 7,
+        resolvedWeek: 7,
+      },
+    ]
+    state.social.reality.promises.hidden = {
+      id: 'hidden-pair-deal',
+      kind: 'protect',
+      promisorId: 'lia',
+      beneficiaryIds: ['rae'],
+      witnessIds: [],
+      createdAt: { day: 7, phase: 'social_1' },
+      stakes: 1,
+      scope: { targetId: 'rae' },
+      status: 'ACTIVE',
+      visibility: 'PAIR_ONLY',
+    }
+
+    expect(buildLiveSeasonContext(state, 'lia')!.actor.promises).toEqual([
+      {
+        id: 'keep-safety-deal',
+        kind: 'use_safety_on_player',
+        promisorId: 'human',
+        beneficiaryIds: ['lia'],
+        status: 'KEPT',
+        deadline: { day: 7, phase: 'pos_ceremony_results' },
+        terms: { agreedDay: 7, resolvedDay: 7 },
+      },
+    ])
+    expect(buildLiveSeasonContext(state, 'rae')!.actor.promises).toEqual([])
   })
 
   it('addresses shared alliances and eligible pending offers without exposing another private roster', () => {
