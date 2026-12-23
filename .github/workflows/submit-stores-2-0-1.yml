@@ -1,0 +1,129 @@
+name: Submit The Big Eye 2.0.1 to both production stores
+on:
+  push:
+    branches: ['release/store-submission-2.0.1-20261223']
+    paths: ['.github/workflows/submit-stores-2-0-1.yml']
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: big-eye-production-store-submission
+  cancel-in-progress: false
+env:
+  BUILD_RUN: '51421181668'
+  BUILD_ATTEMPT: '1'
+  SOURCE_SHA: '21cacef40ebbf8252f85c89a2070fe2ec72520d7'
+jobs:
+  verify:
+    name: Verify the exact production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Confirm production checks passed on main
+        run: |
+          gh run watch "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --exit-status --interval 20
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
+            jq -e --arg sha "$SOURCE_SHA" --arg attempt "$BUILD_ATTEMPT" \
+              '.head_branch == "main" and .head_sha == $sha and .conclusion == "success" and (.run_attempt | tostring) == $attempt'
+          gh run view "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --json jobs |
+            jq -e '.jobs | (any(.[]; .name == "Build signed Google Play bundle" and .conclusion == "success")) and (any(.[]; .name == "Build, sign, and upload iOS app" and .conclusion == "success"))'
+  google-play:
+    name: Submit the signed Google Play bundle to production
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: google-play-production-${{ env.BUILD_RUN }}-${{ env.BUILD_ATTEMPT }}
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+          path: release-bundle
+      - name: Verify the Android release artifact
+        run: |
+          mapfile -t bundles < <(find release-bundle -type f -name app-release.aab)
+          mapfile -t manifests < <(find release-bundle -type f -name build-info.txt)
+          test "${#bundles[@]}" -eq 1
+          test "${#manifests[@]}" -eq 1
+          grep -Fx 'Package: com.georgicole.thebigeye' "${manifests[0]}"
+          grep -Fx "Source commit: $SOURCE_SHA" "${manifests[0]}"
+          grep -Fx '        versionName "2.0.1"' android/app/build.gradle
+          grep -Fx 'Distribution: production' "${manifests[0]}"
+          version_code="$(sed -n 's/^Android version code: //p' "${manifests[0]}")"
+          hash="$(sed -n 's/^Bundle SHA-256: //p' "${manifests[0]}")"
+          [[ "$version_code" =~ ^[0-9]+$ ]]
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$hash" "${bundles[0]}" | sha256sum --check
+          printf 'ANDROID_VERSION_CODE=%s\nRELEASE_BUNDLE_PATH=%s\n' "$version_code" "${bundles[0]}" >> "$GITHUB_ENV"
+      - name: Check the established Google Play connection
+        id: play_connection
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: node scripts/publish-google-play-production-2.0.1.mjs --check-connection
+      - name: Authenticate to Google Play
+        id: play_auth
+        if: steps.play_connection.outputs.configured == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          credentials_json: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          service_account: ${{ steps.play_connection.outputs.service_account }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Submit and confirm the exact production release
+        env:
+          GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.play_auth.outputs.access_token }}
+        run: |
+          node --input-type=module <<'JS'
+          import { publishPlayProduction } from './scripts/publish-google-play-production-2.0.1.mjs'
+          const token = process.env.GOOGLE_PLAY_ACCESS_TOKEN
+          try {
+            const result = await publishPlayProduction({
+              token,
+              versionCode: process.env.ANDROID_VERSION_CODE,
+              bundlePath: process.env.RELEASE_BUNDLE_PATH,
+              sourceSha: process.env.SOURCE_SHA,
+            })
+            console.log('::notice::Google Play production track verified for The Big Eye 2.0.1, version code ' + result.versionCode)
+          } catch (error) {
+            const message = (token ? error.message.split(token).join('[redacted]') : error.message).split('\n')[0]
+            console.error('::error::' + message)
+            process.exitCode = 1
+          }
+          JS
+  app-store:
+    name: Submit the processed iOS build to App Review
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Attach the production build and submit for review
+        env:
+          IOS_BUILD_NUMBER: ${{ env.BUILD_RUN }}.${{ env.BUILD_ATTEMPT }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+        run: |
+          node --input-type=module <<'JS'
+          try {
+            await import('./scripts/submit-ios-production-2.0.1.mjs')
+          } catch (error) {
+            console.error('::error::' + error.message.split('\n')[0])
+            process.exitCode = 1
+          }
+          JS
