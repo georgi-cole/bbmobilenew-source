@@ -454,13 +454,19 @@ html.is-capacitor-ios .game-screen {
 }
 
 @media (min-width: 720px) and (min-height: 900px), (min-width: 960px) and (min-height: 640px) {
+  .app-shell--wide-player .game-screen-shell > [data-houseguest-roster='true'] {
+    --game-cast-badge-icon-size: clamp(20px, 1.65vw, 23px);
+    --game-cast-badge-text-size: 15px;
+    --game-cast-badge-gap: 3px;
+  }
+
   .app-shell--wide-player
     .game-screen-shell
     > .game-control-dock-navigation
     > .game-control-dock:not(.game-control-dock--finale-overlay) {
     --dock-play-art-width: 98px;
     --dock-column-step: calc(100% / 7);
-    --dock-side-hit-width: calc(100% / 7 - 12px);
+    --dock-side-hit-width: min(calc(100% / 7 - 12px), 142px);
     min-height: 92px;
     aspect-ratio: auto;
   }
@@ -479,7 +485,8 @@ html.is-capacitor-ios .game-screen {
     > .game-control-dock-navigation
     > .game-control-dock:not(.game-control-dock--finale-overlay)
     :is(.fab-icon, .fab-more-glyph) {
-    width: 24px;
+    top: 41%;
+    width: 20px;
   }
 
   .app-shell--wide-player
@@ -491,6 +498,42 @@ html.is-capacitor-ios .game-screen {
     --dock-badge-y: 13%;
     top: 24%;
     height: 52%;
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay)
+    .dock-hit-area:not(.hit-play) {
+    border: 1px solid #d5c7ff2e;
+    border-radius: 12px;
+    background: linear-gradient(180deg, #d2c3ff11, #1d173519 55%, #09081533);
+    box-shadow: inset 0 1px 0 #f7f1ff0f;
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay)
+    .dock-hit-area:not(.hit-play, :disabled):is(:hover, :focus-visible, [aria-expanded='true']) {
+    border-color: #ddccff6e;
+    background: linear-gradient(180deg, #bba2ff26, #5f449725);
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay)
+    .game-control-dock__caption {
+    position: absolute;
+    inset: auto 2px 6px;
+    display: block;
+    color: #ede5fa;
+    font:
+      600 10px / 1.2 system-ui,
+      sans-serif;
+    text-align: center;
+    pointer-events: none;
   }
 
   .app-shell--wide-player

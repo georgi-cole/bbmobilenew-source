@@ -61,6 +61,7 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
   const players = roster.locator('[data-player-id]')
   const spotlight = game.getByRole('complementary', { name: 'Your player: Tablet QA' })
   const actions = game.getByRole('toolbar', { name: 'Game actions' })
+  const actionCaptions = actions.locator('.game-control-dock__caption')
   const more = actions.getByRole('button', { name: 'More', exact: true })
   const moreMenu = page.getByRole('menu', { name: 'More destinations' })
   await expect(game).toHaveAttribute('data-game-mode', 'classic')
@@ -85,13 +86,25 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
     ).toBeVisible()
     await expect(tv.getByRole('button', { name: 'Music', exact: true })).toBeVisible()
     await expect(actions.locator('.fab-shell')).toHaveCSS('content', /fab_shell_wide\.svg/)
+    await expect(actionCaptions).toHaveText([
+      'Home',
+      'Social',
+      'Requests',
+      'Public meter',
+      'Confessional',
+      'More',
+    ])
+    await expect(actions.locator('.hit-play .game-control-dock__caption')).toHaveCount(0)
+    await expect(more).toHaveCSS('border-top-width', '1px')
+    await expect(actionCaptions.last()).toBeVisible()
+    await expect(roster.locator('span[role="listitem"]').first()).toHaveCSS('font-size', '15px')
     const titleStyles = await Promise.all([
       game.locator('.game-wide-brand').evaluate((element) => getComputedStyle(element).font),
       roster
         .getByRole('heading', { name: /^Hubmates/ })
         .evaluate((element) => getComputedStyle(element).font),
       tv
-        .getByRole('heading', { name: 'Faux TV' })
+        .getByRole('heading', { name: 'Live Stream', exact: true })
         .evaluate((element) => getComputedStyle(element).font),
     ])
     expect(new Set(titleStyles).size).toBe(1)
@@ -156,6 +169,7 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
   await expect(game).toHaveCSS('display', 'flex')
   await expect(spotlight).toHaveCount(0)
   await expect(log).toHaveCount(0)
+  await expect(actionCaptions.last()).toBeHidden()
   await expect
     .poll(() =>
       game.evaluate((element) => {

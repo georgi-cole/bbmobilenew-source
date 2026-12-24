@@ -2157,7 +2157,11 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
         ref={headerRef}
         className={`tv-zone__head${compactPhaseChip ? ' tv-zone__head--compact-phase' : ''}`}
       >
-        {props.widePresentation ? <h3 className="tv-zone__wide-title">Faux TV</h3> : statusChips}
+        {props.widePresentation ? (
+          <h3 className="tv-zone__wide-title">Live Stream</h3>
+        ) : (
+          statusChips
+        )}
         <div ref={headerActionsRef} className="tv-zone__head-actions">
           {gameState.isLive && (
             <span className="tv-zone__live-badge" aria-live="polite">
