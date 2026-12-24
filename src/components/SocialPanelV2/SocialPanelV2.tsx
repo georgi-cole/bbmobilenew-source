@@ -2599,7 +2599,13 @@ export default function SocialPanelV2() {
               <span>
                 <span className="sp2-section-heading__eyebrow">Private lounge</span>
                 <span className="sp2-section-heading__title">
-                  {showPlayerRoster ? 'Choose a hubmate' : 'Choose an alliance'}
+                  {showAlliancePicker && displayedGroups.length === 0
+                    ? isAllianceInvitation
+                      ? 'No eligible alliances'
+                      : 'No active alliances yet'
+                    : showPlayerRoster
+                      ? 'Choose a hubmate'
+                      : 'Choose an alliance'}
                 </span>
                 {showPlayerRoster && finaleReunionSocialOpen && reunionGuestIds.size > 0 && (
                   <span className="sp2-reunion-roster-note">
@@ -2644,52 +2650,42 @@ export default function SocialPanelV2() {
                 </span>
               )}
             </div>
-            {showAlliancePicker && (
+            {showAlliancePicker && displayedGroups.length > 0 && (
               <div
                 className={`sp2-consult-alliance-picker${dramaMode ? '' : ' sp2-consult-alliance-picker--locked'}${allianceSelectionPulse ? ' is-attention' : ''}`}
                 role="group"
                 aria-label="Official alliances"
               >
-                {displayedGroups.length > 0 ? (
-                  <div className="sp2-consult-alliance-picker__chips">
-                    {displayedGroups.map((alliance) => {
-                      const allianceName = alliance.name ?? alliance.purpose
-                      const isSelected = selectedAllianceId === alliance.id
-                      return (
-                        <button
-                          key={alliance.id}
-                          type="button"
-                          title={
-                            dramaMode ? allianceName : `${allianceName} · View in VIP Reality Mode`
-                          }
-                          aria-label={
-                            dramaMode ? allianceName : `${allianceName}. VIP Reality Mode`
-                          }
-                          aria-pressed={dramaMode ? isSelected : undefined}
-                          className={`sp2-consult-alliance-chip${dramaMode ? (isSelected ? ' is-active' : '') : ' sp2-consult-alliance-chip--locked'}`}
-                          onClick={
-                            dramaMode
-                              ? () => selectAlliance(isSelected ? null : alliance.id)
-                              : handleRealityUpgrade
-                          }
-                        >
-                          <span className="sp2-consult-alliance-chip__name">{allianceName}</span>
-                          {!dramaMode && (
-                            <span className="ac-card__premium-badge" aria-hidden="true">
-                              <StoreProductIcon name="vip" />
-                            </span>
-                          )}
-                        </button>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <span className="sp2-consult-alliance-picker__empty">
-                    {isAllianceInvitation
-                      ? 'No eligible alliances for this invitation.'
-                      : 'No active alliances yet.'}
-                  </span>
-                )}
+                <div className="sp2-consult-alliance-picker__chips">
+                  {displayedGroups.map((alliance) => {
+                    const allianceName = alliance.name ?? alliance.purpose
+                    const isSelected = selectedAllianceId === alliance.id
+                    return (
+                      <button
+                        key={alliance.id}
+                        type="button"
+                        title={
+                          dramaMode ? allianceName : `${allianceName} · View in VIP Reality Mode`
+                        }
+                        aria-label={dramaMode ? allianceName : `${allianceName}. VIP Reality Mode`}
+                        aria-pressed={dramaMode ? isSelected : undefined}
+                        className={`sp2-consult-alliance-chip${dramaMode ? (isSelected ? ' is-active' : '') : ' sp2-consult-alliance-chip--locked'}`}
+                        onClick={
+                          dramaMode
+                            ? () => selectAlliance(isSelected ? null : alliance.id)
+                            : handleRealityUpgrade
+                        }
+                      >
+                        <span className="sp2-consult-alliance-chip__name">{allianceName}</span>
+                        {!dramaMode && (
+                          <span className="ac-card__premium-badge" aria-hidden="true">
+                            <StoreProductIcon name="vip" />
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             )}
 
@@ -2851,10 +2847,13 @@ export default function SocialPanelV2() {
                     )}
                     {dramaMode && focusedPlayer && (
                       <details
-                        className="sp2-focus__full-read"
+                        className="sp2-focus__full-read sp2-focus__full-read--relationship"
                         open={Boolean(selectedPactHistoryEventId)}
                       >
-                        <summary>Open full relationship read</summary>
+                        <summary>
+                          <span className="sp2-focus__read-open">Open full relationship read</span>
+                          <span className="sp2-focus__read-close">Collapse relationship read</span>
+                        </summary>
                         {focusedSignals.slice(1).map((signal) => (
                           <p key={signal}>{signal}</p>
                         ))}

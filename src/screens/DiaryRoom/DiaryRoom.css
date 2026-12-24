@@ -26,6 +26,98 @@
   visibility: hidden;
 }
 
+@media (min-width: 720px) {
+  .app-shell--wide-player:has(.diary-room) {
+    max-width: 100%;
+  }
+
+  .app-shell--wide-player .diary-room__shell {
+    width: 100%;
+    max-width: 72rem;
+    margin-inline: auto;
+  }
+
+  .app-shell--wide-player .diary-room__header {
+    padding: 0.8rem clamp(1rem, 3vw, 2rem);
+    border-radius: 0 0 1rem 1rem;
+  }
+
+  .app-shell--wide-player .diary-room__body {
+    padding-inline: clamp(1rem, 3vw, 2rem);
+  }
+
+  .app-shell--wide-player .diary-room__body:has(> .diary-room__confess) {
+    display: grid;
+    grid-template-columns: minmax(12rem, 0.62fr) minmax(0, 1.38fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: clamp(1rem, 3vw, 2rem);
+  }
+
+  .app-shell--wide-player .diary-room__tabs {
+    grid-column: 1 / -1;
+  }
+
+  .app-shell--wide-player .diary-room__body::before {
+    display: none;
+  }
+
+  .app-shell--wide-player .diary-room__body:has(> .diary-room__confess)::before {
+    display: block;
+    position: relative;
+    inset: auto;
+    grid-area: 2 / 1;
+    align-self: center;
+    width: 100%;
+    max-height: 100%;
+    aspect-ratio: 2 / 3;
+    box-sizing: border-box;
+    border-width: 6px;
+    border-radius: 0.65rem;
+    opacity: 0.75;
+  }
+
+  .app-shell--wide-player .diary-room__confess {
+    grid-area: 2 / 2;
+    min-width: 0;
+    min-height: 0;
+    gap: 0.8rem;
+    padding: clamp(0.75rem, 1.6vw, 1.15rem);
+    border: 1px solid rgba(205, 190, 236, 0.16);
+    border-radius: 1rem;
+    background: linear-gradient(160deg, rgba(33, 24, 45, 0.68), rgba(11, 8, 18, 0.9));
+    overflow-y: auto;
+  }
+
+  .app-shell--wide-player .diary-room__chat {
+    flex-basis: 5rem;
+    min-height: 5rem;
+    padding-inline: 0.2rem;
+    overscroll-behavior: contain;
+  }
+
+  .app-shell--wide-player .diary-room__bubble {
+    max-width: min(86%, 38rem);
+  }
+
+  .app-shell--wide-player .diary-room__bubble-text {
+    font-size: 0.94rem;
+  }
+
+  .app-shell--wide-player .diary-room__confess-form {
+    flex-shrink: 0;
+  }
+
+  .app-shell--wide-player .diary-room__textarea {
+    height: 4.25rem;
+  }
+
+  .app-shell--wide-player .diary-room__locked {
+    width: 100%;
+    max-width: 34rem;
+    margin-inline: auto;
+  }
+}
+
 /* ── Header ─────────────────────────────────────────────────────────────── */
 .diary-room__header {
   display: flex;

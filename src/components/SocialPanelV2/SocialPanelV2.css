@@ -163,12 +163,6 @@
   white-space: nowrap;
 }
 
-.sp2-consult-alliance-picker__empty {
-  color: #aaa2b7;
-  font-size: 0.76rem;
-  font-weight: 650;
-}
-
 .sp2-alliance-clear,
 .sp2-former-alliances > summary {
   margin-top: 0.5rem;
@@ -473,6 +467,16 @@
   color: var(--color-gold-primary, #fbbf24);
   background: rgba(251, 191, 36, 0.12);
   border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.sp2-resource-label,
+.sp2-focus__read-close,
+.sp2-focus__full-read--relationship[open] .sp2-focus__read-open {
+  display: none;
+}
+
+.sp2-focus__full-read--relationship[open] .sp2-focus__read-close {
+  display: inline;
 }
 
 .sp2-resource-chip--influence {
@@ -1848,6 +1852,36 @@
   margin-top: 0.38rem;
 }
 
+.sp2-focus--active > .sp2-focus__portrait {
+  align-self: start;
+  margin-top: 0.18rem;
+}
+
+.sp2-focus__full-read--relationship[open] {
+  padding: 0.32rem;
+  border: 1px solid rgba(216, 197, 244, 0.16);
+  border-radius: 0.65rem;
+  background: rgba(15, 11, 22, 0.64);
+}
+
+.sp2-focus__full-read--relationship > summary {
+  padding: 0.28rem 0.4rem;
+  border-radius: 0.35rem;
+}
+
+.sp2-focus__full-read--relationship[open] > summary {
+  background: rgba(216, 197, 244, 0.08);
+}
+
+.sp2-focus__full-read--relationship .reality-ledger__relationship {
+  gap: 0.25rem;
+  padding: 0.45rem 0.55rem;
+}
+
+.sp2-focus__full-read--relationship .reality-ledger__relationship > div:empty {
+  display: none;
+}
+
 .sp2-focus__prompt {
   position: absolute;
   right: 0.7rem;
@@ -3116,6 +3150,20 @@
     border-bottom: 1px solid rgba(222, 190, 119, 0.17);
   }
 
+  .sp2-header__resources {
+    gap: 0.45rem;
+  }
+
+  .sp2-energy-chip,
+  .sp2-resource-chip {
+    gap: 0.32rem;
+    padding-inline: 0.55rem;
+  }
+
+  .sp2-resource-label {
+    display: inline;
+  }
+
   .sp2-modal > #sp2-body {
     display: grid;
     flex: 1 1 0;
@@ -3250,6 +3298,11 @@
   #sp2-body > .sp2-focus {
     max-height: min(28dvh, 15rem);
     overflow-y: auto;
+  }
+
+  #sp2-body > .sp2-focus:has(.sp2-focus__full-read--relationship[open]) {
+    max-height: none;
+    overflow: visible;
   }
 
   #sp2-body > :not(.sp2-hubmates, .sp2-focus, .sp2-moves) {
