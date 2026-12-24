@@ -769,6 +769,62 @@ test.describe('Real player core journeys', () => {
     await waitForHome(page)
   })
 
+  test('Social keeps the roster next to the selected hubmate and actions on tablet', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await startFreshCampaign(page, 'Social Tablet QA')
+    await skipOpeningTour(page)
+    await advanceToFirstSocialPhase(page)
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await page
+      .getByRole('toolbar', { name: 'Game actions' })
+      .getByRole('button', { name: /^Social(?: \(\d+\))?$/ })
+      .click()
+
+    const social = page.getByRole('dialog', { name: 'Social Phase' })
+    const tutorial = page.getByTestId('reality-social-tutorial-prompt')
+    if (await tutorial.isVisible()) await tutorial.getByRole('button', { name: 'Skip' }).click()
+    const roster = social.getByRole('region', { name: 'Player roster' })
+    const focus = social.locator('.sp2-focus--active')
+    const actions = social.getByRole('region', { name: 'Social actions' })
+    if (!(await focus.isVisible())) await roster.locator('.pc').first().click()
+
+    for (const viewport of [
+      { width: 1024, height: 768 },
+      { width: 800, height: 1280 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport)
+      await expect(focus).toBeVisible()
+      await expect(roster).toBeVisible()
+      const rosterBox = (await roster.boundingBox())!
+      const focusBox = (await focus.boundingBox())!
+      const actionsBox = (await actions.boundingBox())!
+      expect(rosterBox.x + rosterBox.width).toBeLessThan(focusBox.x)
+      expect(focusBox.x).toBeCloseTo(actionsBox.x, 0)
+      expect(focusBox.y).toBeCloseTo(rosterBox.y, 0)
+    }
+
+    const rosterGrid = roster.locator('.player-list')
+    const lastHubmate = rosterGrid.locator('.pc').last()
+    const gridBox = (await rosterGrid.boundingBox())!
+    const lastHubmateBox = (await lastHubmate.boundingBox())!
+    expect(gridBox.y + gridBox.height - lastHubmateBox.y - lastHubmateBox.height).toBeLessThan(3)
+
+    await page.setViewportSize({ width: 1024, height: 480 })
+    await lastHubmate.scrollIntoViewIfNeeded()
+    expect(await rosterGrid.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+    await expect(focus).toBeInViewport()
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(focus).toBeVisible()
+    await expect(roster).toBeHidden()
+    await social.getByRole('button', { name: /^Deselect .+ and show roster$/ }).click()
+    await expect(roster).toBeVisible()
+  })
+
   test('social cards scroll below the fixed controls and a repeated action charges once @smoke @core-journey @economy @mobile @release', async ({
     page,
   }) => {

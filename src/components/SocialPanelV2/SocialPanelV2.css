@@ -3104,3 +3104,128 @@
   flex: 0 0 auto;
   overflow: visible;
 }
+
+@media (min-width: 700px) {
+  .sp2-backdrop > .sp2-modal:not(.sp2-modal--live) {
+    width: calc(100% - 2rem);
+    max-width: 76rem;
+    height: calc(100dvh - 2rem);
+    max-height: 48rem;
+    margin: auto;
+    border-radius: 18px;
+    border-bottom: 1px solid rgba(222, 190, 119, 0.17);
+  }
+
+  .sp2-modal > #sp2-body {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: minmax(15rem, 0.9fr) minmax(0, 1.6fr);
+    grid-template-rows: auto auto minmax(10rem, 1fr);
+    grid-template-areas:
+      'hubmates focus'
+      'hubmates conversation'
+      'hubmates moves';
+    gap: 0.6rem;
+    padding: 0.6rem;
+    overflow-y: auto;
+  }
+
+  #sp2-body > .sp2-hubmates {
+    display: flex;
+    min-height: 0;
+    padding: 0.6rem;
+  }
+
+  #sp2-body .sp2-hubmates .player-list {
+    display: grid;
+    min-height: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(min-content, 1fr);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-snap-type: none;
+    scrollbar-width: thin;
+    scrollbar-color: #67536d transparent;
+  }
+
+  #sp2-body .sp2-hubmates .player-list::-webkit-scrollbar {
+    display: block;
+  }
+
+  #sp2-body .player-list > div {
+    display: grid;
+  }
+
+  #sp2-body .pc-container {
+    display: flex;
+    flex-direction: column;
+  }
+
+  #sp2-body .sp2-hubmates .pc {
+    flex: 1 0 auto;
+    height: auto;
+    justify-content: center;
+  }
+
+  #sp2-body .sp2-hubmates .pc__row {
+    justify-content: flex-start;
+  }
+
+  #sp2-body .sp2-hubmates .pc__name {
+    font-size: 0.75rem;
+  }
+
+  #sp2-body > .sp2-focus {
+    max-height: min(28dvh, 15rem);
+    overflow-y: auto;
+  }
+
+  #sp2-body > :not(.sp2-hubmates, .sp2-focus, .sp2-moves) {
+    grid-area: conversation;
+    min-width: 0;
+  }
+
+  #sp2-body:not(:has(> :not(.sp2-hubmates, .sp2-focus, .sp2-moves))) {
+    grid-template-rows: auto minmax(10rem, 1fr);
+    grid-template-areas:
+      'hubmates focus'
+      'hubmates moves';
+  }
+
+  #sp2-body > .sp2-moves {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  #sp2-body .sp2-moves__top {
+    position: sticky;
+    top: -0.52rem;
+    z-index: 1;
+    background: #17101e;
+  }
+
+  #sp2-body .sp2-move-filters button {
+    min-height: 2.25rem;
+    font-size: 0.72rem;
+  }
+
+  #sp2-body .ac-card__description {
+    font-size: 0.75rem;
+  }
+
+  .sp2-modal > .sp2-footer--unified .ra-content {
+    max-height: min(25dvh, 12rem);
+  }
+}
+
+@media (min-width: 1000px) {
+  #sp2-body .sp2-hubmates .player-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1120px) {
+  #sp2-body .sp2-moves .sp2-action-grid:has(> :nth-child(3)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
