@@ -1180,7 +1180,7 @@
   bottom: 5px;
   right: 6px;
   left: 6px;
-  font-size: 10px;
+  font-size: var(--game-cast-name-size, 10px);
   color: #ffffff;
   opacity: 1;
   text-align: right;

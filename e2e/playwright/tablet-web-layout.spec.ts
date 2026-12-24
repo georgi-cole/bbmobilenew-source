@@ -1,3 +1,4 @@
+import type { Locator, Page } from '@playwright/test'
 import {
   closeDebugPanelIfOpen,
   dismissPermissionPromptIfPresent,
@@ -7,10 +8,28 @@ import {
 } from './support/test'
 import { openProfileCreationForm, skipHouseWelcome, skipOpeningTour } from './support/profile'
 
+test.use({ reducedMotion: 'reduce', deviceScaleFactor: 1 })
+
+function visibleHitPoint(locator: Locator) {
+  return locator.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    const x = rect.left + rect.width / 2
+    const y = rect.top + rect.height / 2
+    return element.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+  })
+}
+
+async function clickVisibleCenter(page: Page, locator: Locator) {
+  await expect.poll(() => visibleHitPoint(locator)).not.toBeNull()
+  const point = await visibleHitPoint(locator)
+  if (!point) throw new Error('The control moved out of reach before it could be clicked.')
+  await page.mouse.click(point.x, point.y)
+}
+
 test('Classic reflows from tablet portrait to a wide browser and back to a phone', async ({
   page,
 }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   await page.setViewportSize({ width: 820, height: 1180 })
   await page.goto('./')
   const menu = page.getByRole('navigation', { name: 'Main menu' })
@@ -37,6 +56,10 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
   const game = page.locator('.game-screen-shell')
   const tv = game.locator(':scope > .tv-zone')
   const roster = game.locator(':scope > [data-houseguest-roster]')
+  const actions = game.getByRole('toolbar', { name: 'Game actions' })
+  const more = actions.getByRole('button', { name: 'More', exact: true })
+  const moreMenu = page.getByRole('menu', { name: 'More destinations' })
+  await expect(game).toHaveAttribute('data-game-mode', 'classic')
   await expect(tv).toBeVisible()
   await expect(roster).toBeVisible()
   const gameId = (await readAppState(page)).game.gameId
@@ -53,15 +76,28 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
       .poll(async () => {
         const tvBox = await tv.boundingBox()
         const rosterBox = await roster.boundingBox()
-        return Boolean(tvBox && rosterBox && tvBox.x + tvBox.width <= rosterBox.x)
+        const actionsBox = await actions.boundingBox()
+        return Boolean(
+          tvBox &&
+          rosterBox &&
+          actionsBox &&
+          rosterBox.x + rosterBox.width <= tvBox.x &&
+          rosterBox.width >= tvBox.width * 1.6 &&
+          tvBox.height < rosterBox.height * 0.65 &&
+          actionsBox.x >= tvBox.x &&
+          actionsBox.x + actionsBox.width <= tvBox.x + tvBox.width &&
+          actionsBox.y >= tvBox.y + tvBox.height &&
+          actionsBox.y - (tvBox.y + tvBox.height) < 24
+        )
       })
       .toBe(true)
     const lastPlayer = roster.getByRole('button').last()
     await lastPlayer.scrollIntoViewIfNeeded()
-    await lastPlayer.click({ trial: true })
-    await page.getByRole('button', { name: 'More', exact: true }).click()
-    await expect(page.getByRole('menu', { name: 'More destinations' })).toBeVisible()
-    await page.getByRole('button', { name: 'More', exact: true }).click()
+    await expect.poll(() => visibleHitPoint(lastPlayer)).not.toBeNull()
+    await clickVisibleCenter(page, more)
+    await expect(moreMenu).toBeVisible()
+    await clickVisibleCenter(page, more)
+    await expect(moreMenu).toBeHidden()
   }
 
   await page.setViewportSize({ width: 390, height: 844 })

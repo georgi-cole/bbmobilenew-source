@@ -34,6 +34,7 @@ export interface ResponsiveGameLayoutInput {
   stageWidth: number
   stageHeight: number
   rosterWidth?: number
+  rosterHeight?: number
   sideBySide?: boolean
   safeTop: number
   safeBottom: number
@@ -61,7 +62,9 @@ const COMPACT_DOCK_SCALE = 0.9
 const NORMAL_DOCK_GAP = 8
 const COMPACT_DOCK_GAP = 8
 const ROSTER_COLUMNS = 4
+const WIDE_ROSTER_COLUMNS = 6
 const ROSTER_GAP = 5
+const WIDE_ROSTER_GAP = 10
 const GAME_INLINE_PADDING = 24
 const ROSTER_INLINE_PADDING = 0
 // The persistent label row measures 33px and owns an 8px bottom rhythm before
@@ -246,7 +249,9 @@ export function computeResponsiveGameLayout(
     input.rosterWidth ??
       Math.min(stageWidth, shellMaxWidth) - GAME_INLINE_PADDING - ROSTER_INLINE_PADDING
   )
-  const tileWidth = (rosterContentWidth - ROSTER_GAP * (ROSTER_COLUMNS - 1)) / ROSTER_COLUMNS
+  const rosterColumns = input.sideBySide ? WIDE_ROSTER_COLUMNS : ROSTER_COLUMNS
+  const rosterGap = input.sideBySide ? WIDE_ROSTER_GAP : ROSTER_GAP
+  const tileWidth = (rosterContentWidth - rosterGap * (rosterColumns - 1)) / rosterColumns
   const normalTileMax = input.unifiedActionRail
     ? tileWidth
     : layoutSize === 'phone-large' && (viewportHeight >= 900 || stageWidth >= 420)
@@ -259,22 +264,23 @@ export function computeResponsiveGameLayout(
   // The grid distributes these columns across the full Faux TV/nav width, so
   // this does not create the old inset while avoiding a vertical scrollbar.
   const compactTileSize = Math.floor(clamp(normalTileSize * 0.86, 64, normalTileSize))
-  const rosterRows = Math.max(1, Math.ceil(Math.max(input.playerCount, 1) / ROSTER_COLUMNS))
+  const rosterRows = Math.max(1, Math.ceil(Math.max(input.playerCount, 1) / rosterColumns))
   const shouldUseCompactBase =
     input.playerCount >= 16 && (layoutSize === 'phone-small' || rosterContentWidth < 320)
 
-  const normalAvailableAfterTv = Math.max(
-    0,
-    normalStageHeight - normalDockClearance - GAME_VERTICAL_PADDING - GAME_SECTION_GAPS
-  )
-  const compactAvailableAfterTv = Math.max(
-    0,
-    compactStageHeight - compactDockClearance - GAME_VERTICAL_PADDING - GAME_SECTION_GAPS
-  )
+  const normalAvailableAfterTv =
+    input.rosterHeight ??
+    Math.max(0, normalStageHeight - normalDockClearance - GAME_VERTICAL_PADDING - GAME_SECTION_GAPS)
+  const compactAvailableAfterTv =
+    input.rosterHeight ??
+    Math.max(
+      0,
+      compactStageHeight - compactDockClearance - GAME_VERTICAL_PADDING - GAME_SECTION_GAPS
+    )
   const normalRosterHeight =
-    rosterRows * normalTileSize + (rosterRows - 1) * ROSTER_GAP + ROSTER_HEADER_HEIGHT
+    rosterRows * normalTileSize + (rosterRows - 1) * rosterGap + ROSTER_HEADER_HEIGHT
   const compactRosterHeight =
-    rosterRows * compactTileSize + (rosterRows - 1) * ROSTER_GAP + ROSTER_HEADER_HEIGHT
+    rosterRows * compactTileSize + (rosterRows - 1) * rosterGap + ROSTER_HEADER_HEIGHT
   const minTvViewportHeight =
     layoutSize === 'phone-small' ? 112 : layoutSize === 'phone-medium' ? 132 : 144
   // The setting is an explicit force-on override. In the default state the
@@ -352,8 +358,10 @@ export function computeResponsiveGameLayout(
   // remaining row-pixel across the roster. Without this final allocation the
   // flex container grows but its fixed-height grid remains pinned to the top,
   // producing a device-dependent empty row above the dock.
-  const residualRosterSpace =
-    rosterMode === 'scroll' ? 0 : Math.max(0, remainingAfterLogRows - baseBreathingRoom)
+  const unusedRosterSpace = input.sideBySide
+    ? availableAfterTv - rosterDisplayHeight - featureReserve
+    : remainingAfterLogRows - baseBreathingRoom
+  const residualRosterSpace = rosterMode === 'scroll' ? 0 : Math.max(0, unusedRosterSpace)
   const maxAvatarTileHeightExpansion = Math.max(
     0,
     Math.floor(avatarTileSizePx * (MAX_AVATAR_TILE_HEIGHT_RATIO - 1))
@@ -366,7 +374,9 @@ export function computeResponsiveGameLayout(
   // Very tall screens should not distort portraits beyond the restrained
   // portrait ratio. Any residual after that cap returns to the TV viewport,
   // preserving a full composition without a blank spacer row.
-  const overflowTvExpansion = Math.max(0, residualRosterSpace - rosterFillConsumed)
+  const overflowTvExpansion = input.sideBySide
+    ? 0
+    : Math.max(0, residualRosterSpace - rosterFillConsumed)
   const breathingRoom = baseBreathingRoom + overflowTvExpansion
   const tvHeight = minTvHeight + logRowsFromExtra * tvLogRowHeight + breathingRoom
   const tvViewportHeight = minTvViewportHeight + breathingRoom
@@ -379,7 +389,7 @@ export function computeResponsiveGameLayout(
   const actionDockGap = bottomControlsMode === 'normal' ? NORMAL_DOCK_GAP : COMPACT_DOCK_GAP
   const avatarTileHeightPx = Math.max(0, avatarTileSizePx + avatarTileHeightExpansion)
   const rosterBoardHeightPx =
-    rosterRows * avatarTileHeightPx + Math.max(0, rosterRows - 1) * ROSTER_GAP
+    rosterRows * avatarTileHeightPx + Math.max(0, rosterRows - 1) * rosterGap
   const navItemLabelDisplay = bottomControlsMode === 'normal' ? 'block' : 'none'
 
   const cssVars = {
@@ -400,7 +410,7 @@ export function computeResponsiveGameLayout(
     '--game-roster-board-height': `${roundPx(rosterBoardHeightPx)}px`,
     '--game-avatar-tile-size': `${avatarTileSizePx}px`,
     '--game-avatar-tile-height': `${avatarTileHeightPx}px`,
-    '--game-roster-gap': `${ROSTER_GAP}px`,
+    '--game-roster-gap': `${rosterGap}px`,
     '--game-survivor-standout-min-height': `${survivorStandoutHeight}px`,
     '--game-shell-max-width': `${shellMaxWidth}px`,
     '--game-cabinet-max-width': `${shellMaxWidth}px`,
@@ -432,6 +442,7 @@ export function computeResponsiveGameLayout(
     roundPx(rosterMaxHeight),
     avatarTileSizePx,
     avatarTileHeightPx,
+    rosterGap,
     roundPx(dockClearance),
     roundPx(selectedNavHeight),
     roundPx(effectiveSafeTop),
@@ -447,7 +458,7 @@ export function computeResponsiveGameLayout(
     bottomControlsMode,
     compactRoster,
     avatarTileSize: avatarTileSizePx,
-    rosterGap: ROSTER_GAP,
+    rosterGap,
     tvLogRows,
     survivorStandoutMode,
     cssVars,
@@ -487,9 +498,17 @@ function readViewportInput<TStage extends HTMLElement>(
   const stage = stageRef.current
   const stageRect = stage?.getBoundingClientRect()
   const wideLayout = stage && getComputedStyle(stage).getPropertyValue('--game-wide-layout').trim()
-  const rosterWidth = wideLayout
-    ? stage?.querySelector('[data-houseguest-roster]')?.getBoundingClientRect().width
-    : undefined
+  const roster = wideLayout ? stage?.querySelector<HTMLElement>('[data-houseguest-roster]') : null
+  const rosterStyle = roster ? getComputedStyle(roster) : null
+  const rosterWidth =
+    roster && rosterStyle
+      ? roster.clientWidth - readPx(rosterStyle.paddingLeft) - readPx(rosterStyle.paddingRight)
+      : undefined
+  const sideBySide = wideLayout === 'side-by-side'
+  const rosterHeight =
+    sideBySide && roster && rosterStyle
+      ? roster.clientHeight - readPx(rosterStyle.paddingTop) - readPx(rosterStyle.paddingBottom)
+      : undefined
   const navRect = document.querySelector<HTMLElement>('.nav-bar')?.getBoundingClientRect()
   const rootStyle = getComputedStyle(document.documentElement)
   const safeTop = Math.max(
@@ -508,7 +527,8 @@ function readViewportInput<TStage extends HTMLElement>(
     stageWidth: stageRect?.width ?? Math.min(viewportWidth, DEFAULT_PHONE_WIDTH),
     stageHeight: stageRect?.height ?? viewportHeight,
     rosterWidth,
-    sideBySide: wideLayout === 'side-by-side',
+    rosterHeight,
+    sideBySide,
     safeTop,
     safeBottom,
     navHeight: options.unifiedActionRail ? 0 : (navRect?.height ?? DEFAULT_NAV_HEIGHT + safeBottom),
@@ -590,6 +610,7 @@ export function useResponsiveGameLayout<TStage extends HTMLElement>(
       previous.viewportWidth === input.viewportWidth &&
       previous.viewportHeight === input.viewportHeight &&
       previous.rosterWidth === input.rosterWidth &&
+      previous.rosterHeight === input.rosterHeight &&
       previous.sideBySide === input.sideBySide &&
       previous.safeTop === input.safeTop &&
       previous.safeBottom === input.safeBottom

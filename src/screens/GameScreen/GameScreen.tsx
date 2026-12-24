@@ -1640,7 +1640,7 @@ function FullGameScreen() {
         data-roster-header={responsiveGameLayout.rosterHeaderMode}
         data-layout-revision={responsiveGameLayout.revision}
         data-active-flow={flowCoordination.activeFlow ?? undefined}
-        data-game-mode={game.mode}
+        data-game-mode={game.mode ?? 'classic'}
         data-weekend-theme={weekendVisualTheme ?? undefined}
       >
         <WeekendPartyAtmosphere
