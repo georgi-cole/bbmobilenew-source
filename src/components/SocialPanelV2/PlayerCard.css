@@ -30,6 +30,11 @@
   min-width: 0;
 }
 
+.pc__roster-mood,
+.pc__roster-badges {
+  display: none;
+}
+
 .pc__betrayal-link {
   display: block;
   width: 100%;

@@ -281,6 +281,13 @@ export default function SocialPanelV2() {
   // but stop Redux changes to the season and social world from rerendering it.
   // Opening the panel reselects the latest slices before rendering its content.
   const game = useAppSelector((state) => state.game, comparePanelState)
+  const latestCompetition = game.lastCompetitionResolution
+  const competitionPlacements =
+    latestCompetition?.status === 'completed' &&
+    latestCompetition.week === game.week &&
+    (!latestCompetition.gameId || latestCompetition.gameId === game.gameId)
+      ? latestCompetition.placements
+      : undefined
   const liveSeasonEnabled = isLiveSeasonRuntime && game.liveSeason?.enabled === true
   const livePhase = liveSeasonEnabled && isLiveSeasonChatPhase(game.phase)
   const settings = useAppSelector((state) => state.settings, comparePanelState)
@@ -2734,6 +2741,7 @@ export default function SocialPanelV2() {
                 playerLimitedRead={dramaMode}
                 reality={socialState.reality}
                 currentDay={game.week}
+                rosterDetails={{ competitionPlacements }}
                 onOpenBetrayalEvent={(eventId) =>
                   window.dispatchEvent(
                     new CustomEvent('reality-social:open-intel-event', { detail: eventId })

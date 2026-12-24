@@ -36,6 +36,7 @@ interface PlayerCardProps {
   relationshipTags?: readonly string[]
   /** Human-readable labels derived from current formal pact/group records. */
   relationshipBondLabels?: readonly string[]
+  rosterDetails?: { competitionPlace?: number }
   onOpenBetrayalEvent?: () => void
   cupidPartner?: {
     name: string
@@ -44,7 +45,7 @@ interface PlayerCardProps {
   }
 }
 
-function formatStatus(status: Player['status']): string {
+function formatStatus(status: string): string {
   return status
     .split('+')
     .map((part) =>
@@ -81,6 +82,7 @@ export default function PlayerCard({
   relationshipPulseDelta,
   relationshipTags = [],
   relationshipBondLabels,
+  rosterDetails,
   onOpenBetrayalEvent,
   cupidPartner,
 }: PlayerCardProps) {
@@ -100,6 +102,10 @@ export default function PlayerCard({
   const affinityDisplay = affinity !== undefined ? `${Math.round(affinity)}%` : '—'
   const mood = getPlayerMood(player.id, affinity)
   const moodClass = getMoodClass(mood)
+  const rosterMood = rosterDetails
+    ? getPlayerMood(player.id, affinity === undefined ? undefined : (affinity + 100) / 2)
+    : undefined
+  const statuses = player.status.split('+')
   const hasBetrayal =
     relationshipTags.includes('betrayal') || relationshipTags.includes('broken_promise')
   const hasBrokenRomance =
@@ -159,9 +165,14 @@ export default function PlayerCard({
           />
           <span className="pc__identity">
             <span className="pc__name">{player.name}</span>
-            <span className={`pc__status pc__status--${player.status.split('+')[0]}`}>
+            <span className={`pc__status pc__status--${statuses[0]}`}>
               {formatStatus(player.status)}
             </span>
+            {rosterMood && showRelationshipRead && (
+              <span className={`pc__roster-mood pc__mood--${getMoodClass(rosterMood)}`}>
+                {rosterMood}
+              </span>
+            )}
             {cupidPartner && (
               <span
                 className="pc__cupid-pair"
@@ -173,6 +184,26 @@ export default function PlayerCard({
             )}
           </span>
         </div>
+
+        {rosterDetails && (
+          <div className="pc__roster-badges">
+            {statuses
+              .filter((status) => status !== 'active')
+              .map((status) => (
+                <span key={status} className={`pc__roster-badge pc__roster-badge--${status}`}>
+                  {status === 'nominated' ? 'NOM' : formatStatus(status)}
+                </span>
+              ))}
+            {rosterDetails.competitionPlace !== undefined && (
+              <span
+                className="pc__roster-badge pc__roster-badge--place"
+                title={`Place ${rosterDetails.competitionPlace} in the latest competition`}
+              >
+                Comp #{rosterDetails.competitionPlace}
+              </span>
+            )}
+          </div>
+        )}
 
         {showRelationshipRead &&
           relationshipPulseDelta !== undefined &&
