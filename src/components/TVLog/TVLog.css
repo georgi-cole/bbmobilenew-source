@@ -337,6 +337,93 @@ body.experiment-game-chrome-refined .tv-log-shell--inline .tv-log__event {
   min-height: var(--tv-log-item-h);
   padding-block: 0;
 }
+
+.tv-zone .tv-log-shell.tv-log-shell--expanded {
+  --tv-log-accent: #d7a985;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: var(--wide-panel-gap, 10px);
+  overflow: hidden;
+  border: 1px solid var(--broadcast-border, #f0d7b929);
+  border-radius: var(--wide-card-radius, 10px);
+  background: linear-gradient(160deg, #211924e6, #151019ed 75%);
+}
+
+.tv-log-shell--expanded .tv-log__summary {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 9px 4px 12px;
+  border-bottom: 1px solid #f0d7b91a;
+}
+
+.tv-log-shell--expanded .tv-log__summary h3 {
+  margin: 0;
+  color: #f0e2d6;
+  font:
+    400 1.22rem / 1.1 Georgia,
+    'Times New Roman',
+    serif;
+}
+
+.tv-log-shell--expanded .tv-log__summary button {
+  min-height: 34px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #edc9ad;
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.tv-log-shell--expanded .tv-log__summary button:hover {
+  color: #fff3e8;
+}
+
+.tv-log-shell--expanded .tv-log {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  border-top: 0;
+}
+
+.tv-zone .tv-log-shell--expanded .tv-log__event {
+  min-height: 46px;
+  padding: 6px 9px;
+}
+
+.tv-log-shell--expanded .tv-log__item {
+  padding-inline: 0;
+}
+
+.tv-log-shell--expanded .tv-log__item--empty {
+  padding-inline: 9px;
+}
+
+.tv-zone .tv-log-shell--expanded .tv-log__copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tv-zone .tv-log-shell--expanded .tv-log__type {
+  display: none;
+}
+
+.tv-log-shell--expanded .tv-log__text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 body.experiment-game-chrome-refined .tv-log__launcher {
   position: absolute;
   left: 18px;

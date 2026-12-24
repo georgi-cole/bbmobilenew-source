@@ -57,6 +57,13 @@ html.is-capacitor-ios .game-screen {
   box-sizing: border-box;
 }
 
+.game-wide-brand,
+.game-wide-status,
+.game-spotlight,
+.tv-zone__wide-title {
+  display: none;
+}
+
 /* A set-lighting change only: this is the element's own background, so it is
    always behind the TV and avatar tiles and cannot become a curtain overlay. */
 .game-screen--eviction-atmosphere {
@@ -101,7 +108,7 @@ html.is-capacitor-ios .game-screen {
 }
 
 @media (min-width: 720px) and (min-height: 900px) {
-  .app-shell--wide-player:has(.game-screen-shell) {
+  .app-shell--wide-game {
     max-width: 620px;
   }
 
@@ -115,43 +122,66 @@ html.is-capacitor-ios .game-screen {
 }
 
 @media (min-width: 960px) and (min-height: 640px) {
-  .app-shell--wide-player:has(.game-screen-shell) {
-    max-width: 1280px;
+  .app-shell--wide-game {
+    max-width: 1316px;
   }
 
-  .app-shell--wide-player .app-shell__main:has(> .game-screen-shell) {
+  .app-shell--wide-game > .app-shell__main {
     display: flex;
     align-items: center;
     padding: max(16px, var(--app-safe-area-top, 0px)) max(18px, var(--safe-right, 0px))
       max(16px, var(--safe-bottom, 0px)) max(18px, var(--safe-left, 0px));
   }
 
-  .app-shell--wide-player .game-screen-shell {
+  .app-shell--wide-player .game-screen.game-screen-shell {
     --game-wide-layout: side-by-side;
-    --broadcast-border: rgba(215, 187, 153, 0.21);
-    --broadcast-height: clamp(220px, 27vh, 246px);
+    --broadcast-border: #f0d7b929;
+    --wide-heading-height: 41px;
+    --wide-card-radius: 10px;
+    --wide-panel-gap: var(--game-roster-gap, 10px);
+    --wide-heading-font: 400 clamp(1.05rem, 1.65vw, 1.45rem) / 1 Georgia, 'Times New Roman', serif;
     display: grid;
     grid-template:
-      'roster .' minmax(0, 1fr)
-      'roster tv' minmax(var(--broadcast-height), auto)
-      'roster actions' auto
-      'roster .' minmax(0, 1fr) / minmax(0, 2.2fr) minmax(326px, 1fr);
-    gap: 8px clamp(14px, 1.6vw, 24px);
-    max-height: 660px;
-    padding: clamp(12px, 1.3vw, 20px);
-    border: 1px solid var(--broadcast-border);
-    border-radius: 24px;
-    box-shadow: 0 24px 80px #050409b3;
+      'spotlight roster tv' minmax(0, 1fr)
+      'actions actions actions' auto / minmax(228px, 1fr) minmax(0, 2.24fr) minmax(228px, 1fr);
+    gap: var(--wide-panel-gap);
+    max-height: 700px;
+    padding: 8px 0 0;
+    background: transparent;
   }
 
   .app-shell--wide-player .game-screen-shell > .tv-zone {
     grid-area: tv;
+    gap: 0;
     width: 100%;
     min-width: 0;
     min-height: 0;
-    max-height: min(340px, 54vh);
-    border-color: var(--broadcast-border);
-    --tv-zone-viewport-min-height: clamp(148px, 21vh, 194px);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    --tv-zone-viewport-min-height: clamp(154px, 21vh, 198px);
+  }
+
+  .app-shell--wide-player .game-screen-shell > .tv-zone .tv-zone__head {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    justify-content: space-between;
+    height: calc(var(--wide-heading-height) - 6px);
+    margin-bottom: 6px;
+    padding: 0;
+    border-bottom: 1px solid var(--broadcast-border);
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  .app-shell--wide-player .game-screen-shell > .tv-zone .tv-zone__bezel {
+    flex: 0 1 auto;
+    min-height: var(--tv-zone-viewport-min-height);
+    border: 1px solid var(--broadcast-border);
+    border-radius: var(--wide-card-radius);
+    overflow: hidden;
   }
 
   .app-shell--wide-player .game-screen-shell > .tv-zone .tv-zone__viewport {
@@ -160,50 +190,206 @@ html.is-capacitor-ios .game-screen {
 
   .app-shell--wide-player .game-screen-shell > [data-houseguest-roster='true'] {
     --game-cast-name-size: clamp(11px, 1vw, 14px);
+    --game-cast-photo-position: center 27%;
     grid-area: roster;
     min-width: 0;
-    padding: clamp(12px, 1.4vw, 20px);
-    border: 1px solid var(--broadcast-border);
-    border-radius: 16px;
-    background: linear-gradient(160deg, #20191ee8, #100e15f5 68%);
+    padding: 0;
   }
 
   .app-shell--wide-player .game-screen-shell > [data-houseguest-roster='true'] > ul {
-    display: flex;
     flex: 1 1 auto;
-    flex-wrap: wrap;
-    align-content: safe center;
-    align-items: flex-start;
-    justify-content: center;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     height: auto;
     overflow-y: auto;
   }
 
-  .app-shell--wide-player .game-screen-shell > [data-houseguest-roster='true'] h3 {
-    color: #e7d6c1;
-    font-size: clamp(16px, 1.5vw, 21px);
-    letter-spacing: 0.09em;
+  .app-shell--wide-player .game-screen-shell > [data-houseguest-roster='true'] > ul > li {
+    width: 100%;
+  }
+
+  .app-shell--wide-player .game-screen-shell > [data-houseguest-roster='true'] h3,
+  .game-wide-brand,
+  .tv-zone__wide-title {
+    color: #f8ece0;
+    font: var(--wide-heading-font);
+    letter-spacing: -0.015em;
+    text-transform: none;
+  }
+
+  .app-shell--wide-player .game-screen-shell > [data-houseguest-roster='true'] > div:has(h3) {
+    flex: 0 0 calc(var(--wide-heading-height) - 6px);
+    box-sizing: border-box;
+    margin-bottom: 6px;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--broadcast-border);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .game-wide-brand {
+    grid-area: spotlight;
+    align-self: start;
+  }
+
+  .game-wide-brand {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    box-sizing: border-box;
+    height: calc(var(--wide-heading-height) - 6px);
+    margin: 0 0 6px;
+    border-bottom: 1px solid var(--broadcast-border);
+    gap: 8px;
+    white-space: nowrap;
+  }
+
+  .tv-zone__wide-title {
+    display: block;
+    flex-shrink: 0;
+    margin: 0;
+  }
+
+  .game-wide-status {
+    z-index: 7;
+    grid-area: roster;
+    display: flex;
+    align-self: start;
+    align-items: center;
+    justify-content: flex-end;
+    justify-self: end;
+    gap: 5px;
+    max-width: calc(100% - 155px);
+    height: calc(var(--wide-heading-height) - 6px);
+  }
+
+  .game-wide-status .tv-zone__head-pills {
+    flex: 0 1 auto;
+  }
+
+  .game-wide-brand img {
+    width: 23px;
+    height: 23px;
+  }
+
+  .game-spotlight {
+    position: relative;
+    isolation: isolate;
+    grid-area: spotlight;
+    display: flex;
+    align-items: flex-end;
+    min-width: 0;
+    min-height: 0;
+    margin-top: var(--wide-heading-height);
+    overflow: hidden;
+    border: 1px solid var(--broadcast-border);
+    border-radius: var(--wide-card-radius);
+    background:
+      linear-gradient(170deg, #3e271528, #18121d66 56%, #130d17d9),
+      url('/assets/cinematic-backgrounds/rules-hub-morning.webp') 46% center / cover no-repeat
+        #1f1520;
+    color: #f8ece0;
+  }
+
+  .game-spotlight::after {
+    position: absolute;
+    z-index: 0;
+    inset: 36% 0 0;
+    background: linear-gradient(0deg, #150d16 2%, #150d16e8 19%, #150d1670 54%, transparent);
+    content: '';
+    pointer-events: none;
+  }
+
+  .game-spotlight__photo {
+    position: absolute;
+    inset: 2% auto auto 50%;
+    width: 146%;
+    max-width: none;
+    height: 141%;
+    object-fit: contain;
+    object-position: center top;
+    transform: translateX(-50%);
+  }
+
+  .game-spotlight__photo--avatar,
+  .game-spotlight__photo[data-avatar-source='uploaded'] {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 25%;
+    transform: none;
+  }
+
+  .game-spotlight__caption {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    min-width: 0;
+    padding: clamp(14px, 1.4vw, 22px);
+  }
+
+  .game-spotlight__role {
+    color: #e9c6a5;
+    font-size: 0.65rem;
+    font-weight: 750;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+  }
+
+  .game-spotlight__caption h2 {
+    margin: 3px 0 10px;
+    overflow-wrap: anywhere;
+    font:
+      400 clamp(1.9rem, 3.25vw, 3.75rem) / 1 Georgia,
+      'Times New Roman',
+      serif;
+    letter-spacing: -0.045em;
+  }
+
+  .game-spotlight__profile {
+    display: flex;
+    width: 100%;
+    min-height: 36px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 0 0;
+    border: 0;
+    border-top: 1px solid var(--broadcast-border);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.78rem;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .game-spotlight__profile:hover {
+    color: #ffd1a5;
   }
 
   .app-shell--wide-player .game-screen-shell > .game-control-dock-navigation {
     grid-area: actions;
     display: grid;
     justify-items: center;
-    border: 1px solid var(--broadcast-border);
-    border-radius: 16px;
-    background: linear-gradient(180deg, #1d1521, #0d0a11);
+    min-width: 0;
   }
 
-  .app-shell--wide-player .game-screen-shell > .game-control-dock-navigation > .game-control-dock {
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay) {
     position: relative;
     inset: auto;
-    width: min(100%, 410px);
+    width: 100%;
     transform: none;
   }
 
   body:has(.app-shell--wide-player .game-screen-shell[data-game-mode='classic']) {
     background:
-      radial-gradient(ellipse at 50% 34%, #160e1b45, #09070eec 88%),
+      linear-gradient(90deg, #151019cd, #151019dc 62%, #110e16f4),
+      radial-gradient(ellipse at 20% 5%, #55344899, #100c145c),
       url('/assets/ceremonies/shared/hub-chamber.webp') center 40% / cover no-repeat #100b14;
   }
 
@@ -218,9 +404,17 @@ html.is-capacitor-ios .game-screen {
       .game-screen--depression-day-two,
       .game-screen--eviction-atmosphere
     ) {
+    background: transparent;
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell[data-game-mode='classic'][data-game-phase='loh_results']:not(
+      .game-screen--cupid-active
+    )
+    .tv-zone__viewport {
     background:
-      radial-gradient(ellipse at 14% 0%, #312031a8, transparent 56%),
-      linear-gradient(142deg, #1b1420f5, #110d17fa 70%);
+      linear-gradient(180deg, #26192940, #130d17d9),
+      url('/assets/ceremonies/shared/vox-studio.webp') center / cover no-repeat #170e1b;
   }
 
   .app-shell--wide-player
@@ -256,6 +450,79 @@ html.is-capacitor-ios .game-screen {
     font-weight: 400;
     text-align: left;
     text-wrap: pretty;
+  }
+}
+
+@media (min-width: 720px) and (min-height: 900px), (min-width: 960px) and (min-height: 640px) {
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay) {
+    --dock-play-art-width: 98px;
+    --dock-column-step: calc(100% / 7);
+    --dock-side-hit-width: calc(100% / 7 - 12px);
+    min-height: 92px;
+    aspect-ratio: auto;
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay)
+    .fab-shell {
+    height: 100%;
+    content: url('/assets/clean_glassy_dock/fab_shell_wide.svg');
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay)
+    :is(.fab-icon, .fab-more-glyph) {
+    width: 24px;
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay)
+    .dock-hit-area {
+    --dock-badge-x: calc(50% + 15px);
+    --dock-badge-y: 13%;
+    top: 24%;
+    height: 52%;
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay)
+    .hit-play {
+    top: 8px;
+    width: 72px;
+    height: calc(100% - 16px);
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay)
+    .game-control-dock__more-menu {
+    right: 6px;
+    bottom: calc(100% + 7px);
+  }
+}
+
+@media (min-width: 720px) and (max-width: 959px) and (min-height: 900px) {
+  .app-shell--wide-player .game-screen-shell {
+    --game-screen-floating-dock-clearance: 96px;
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay) {
+    width: calc(100% - 24px);
   }
 }
 

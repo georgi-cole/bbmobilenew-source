@@ -55,7 +55,11 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
   await skipOpeningTour(page)
   const game = page.locator('.game-screen-shell')
   const tv = game.locator(':scope > .tv-zone')
+  const broadcast = tv.locator('.tv-zone__bezel')
+  const log = tv.getByRole('region', { name: 'Recent game events' })
   const roster = game.locator(':scope > [data-houseguest-roster]')
+  const players = roster.locator('[data-player-id]')
+  const spotlight = game.getByRole('complementary', { name: 'Your player: Tablet QA' })
   const actions = game.getByRole('toolbar', { name: 'Game actions' })
   const more = actions.getByRole('button', { name: 'More', exact: true })
   const moreMenu = page.getByRole('menu', { name: 'More destinations' })
@@ -65,6 +69,7 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
   const gameId = (await readAppState(page)).game.gameId
   await expect(game).toHaveCSS('width', '620px')
   await expect(game).toHaveCSS('display', 'flex')
+  await expect(spotlight).toHaveCount(0)
 
   for (const viewport of [
     { width: 1024, height: 768 },
@@ -72,22 +77,58 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
   ]) {
     await page.setViewportSize(viewport)
     await expect(game).toHaveCSS('display', 'grid')
+    await expect(spotlight).toBeVisible()
+    await expect(players).toHaveCount(16)
+    await expect(log.getByRole('button', { name: 'View all' })).toBeVisible()
+    await expect(
+      game.locator('.game-wide-status').getByRole('list', { name: 'Game status chips' })
+    ).toBeVisible()
+    await expect(tv.getByRole('button', { name: 'Music', exact: true })).toBeVisible()
+    await expect(actions.locator('.fab-shell')).toHaveCSS('content', /fab_shell_wide\.svg/)
+    const titleStyles = await Promise.all([
+      game.locator('.game-wide-brand').evaluate((element) => getComputedStyle(element).font),
+      roster
+        .getByRole('heading', { name: /^Hubmates/ })
+        .evaluate((element) => getComputedStyle(element).font),
+      tv
+        .getByRole('heading', { name: 'Faux TV' })
+        .evaluate((element) => getComputedStyle(element).font),
+    ])
+    expect(new Set(titleStyles).size).toBe(1)
     await expect
       .poll(async () => {
-        const tvBox = await tv.boundingBox()
-        const rosterBox = await roster.boundingBox()
-        const actionsBox = await actions.boundingBox()
+        const [spotlightBox, tvBox, logBox, rosterBox, first, last, actionsBox] = await Promise.all(
+          [
+            spotlight.boundingBox(),
+            broadcast.boundingBox(),
+            log.boundingBox(),
+            roster.boundingBox(),
+            players.first().boundingBox(),
+            players.last().boundingBox(),
+            actions.boundingBox(),
+          ]
+        )
         return Boolean(
+          spotlightBox &&
           tvBox &&
+          logBox &&
           rosterBox &&
+          first &&
+          last &&
           actionsBox &&
+          spotlightBox.x + spotlightBox.width <= rosterBox.x &&
           rosterBox.x + rosterBox.width <= tvBox.x &&
-          rosterBox.width >= tvBox.width * 1.6 &&
-          tvBox.height < rosterBox.height * 0.65 &&
-          actionsBox.x >= tvBox.x &&
-          actionsBox.x + actionsBox.width <= tvBox.x + tvBox.width &&
-          actionsBox.y >= tvBox.y + tvBox.height &&
-          actionsBox.y - (tvBox.y + tvBox.height) < 24
+          Math.abs(spotlightBox.width - tvBox.width) <= 1 &&
+          Math.abs(spotlightBox.y - first.y) <= 4 &&
+          Math.abs(tvBox.y - first.y) <= 4 &&
+          Math.abs(spotlightBox.y + spotlightBox.height - (last.y + last.height)) <= 6 &&
+          Math.abs(logBox.y + logBox.height - (last.y + last.height)) <= 6 &&
+          logBox.y >= tvBox.y + tvBox.height &&
+          logBox.y - (tvBox.y + tvBox.height) <= 12 &&
+          tvBox.height < rosterBox.height * 0.55 &&
+          Math.abs(actionsBox.x - spotlightBox.x) <= 1 &&
+          Math.abs(actionsBox.x + actionsBox.width - (tvBox.x + tvBox.width)) <= 1 &&
+          Math.abs(actionsBox.y - (rosterBox.y + rosterBox.height) - 10) <= 1
         )
       })
       .toBe(true)
@@ -100,8 +141,29 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
     await expect(moreMenu).toBeHidden()
   }
 
+  await clickVisibleCenter(page, spotlight.getByRole('button', { name: 'View profile' }))
+  const profile = page.getByRole('dialog', { name: 'Tablet QA details' })
+  await expect(profile).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(profile).toBeHidden()
+  await clickVisibleCenter(page, log.getByRole('button', { name: 'View all' }))
+  const logDialog = page.getByRole('dialog', { name: 'Game log' })
+  await expect(logDialog.getByRole('button', { name: /game event:/i }).first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(logDialog).toBeHidden()
+
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(game).toHaveCSS('width', '390px')
   await expect(game).toHaveCSS('display', 'flex')
+  await expect(spotlight).toHaveCount(0)
+  await expect(log).toHaveCount(0)
+  await expect
+    .poll(() =>
+      game.evaluate((element) => {
+        const { left, right, width } = element.getBoundingClientRect()
+        const viewportWidth = document.documentElement.clientWidth
+        return left >= 0 && right <= viewportWidth + 1 && width >= viewportWidth * 0.9
+      })
+    )
+    .toBe(true)
   expect((await readAppState(page)).game.gameId).toBe(gameId)
 })

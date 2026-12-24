@@ -378,6 +378,8 @@ type TvZoneProps = {
   voteResultsReveal?: TvZoneVoteResultsReveal | null
   democraciaResultsReveal?: TvZoneDemocraciaResultsReveal | null
   mainLogMaxVisible?: number
+  widePresentation?: boolean
+  wideStatusHost?: HTMLDivElement | null
   ambushPresentationBlocked?: boolean
   /** Whether the separate House Feed is enabled; weather hides duplicate controls only when false. */
   houseFeedEnabled?: boolean
@@ -1868,6 +1870,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
   const [compactPhaseChip, setCompactPhaseChip] = useState(false)
 
   useLayoutEffect(() => {
+    if (props.widePresentation) return
     const header = headerRef.current
     const pills = headerPillsRef.current
     const actions = headerActionsRef.current
@@ -1906,7 +1909,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
       observer.disconnect()
       contentObserver.disconnect()
     }
-  }, [phaseLabel, shortPhaseLabel])
+  }, [phaseLabel, props.widePresentation, shortPhaseLabel])
   const isAtGameStart =
     gameState.week === 1 && (gameState.phase === 'season_start' || gameState.phase === 'week_start')
   const debugWeekendPreviewActive = gameState.weekendInterlude?.debug === true
@@ -1975,6 +1978,72 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
     if (saveStatusTimerRef.current !== null) clearTimeout(saveStatusTimerRef.current)
     saveStatusTimerRef.current = setTimeout(() => setSaveStatus(null), 2000)
   }, [activeProfileId, canSave, reduxStore, setSaveFeedbackIsError, setSaveFeedbackOpen])
+
+  const statusChips = (
+    <>
+      {/* Left: pinned phase chip */}
+      <div className="tv-zone__head-phase">
+        <span ref={phaseMeasureRef} className="tv-zone__phase-measure" aria-hidden="true">
+          {phaseLabel}
+        </span>
+        <GameTopChip
+          label={phaseLabel}
+          compactLabel={shortPhaseLabel}
+          ariaLabel={phaseLabel}
+          tone="accent"
+          className="tv-zone__head-chip tv-zone__phase-chip"
+        />
+      </div>
+
+      {/* Center: scrollable single-row status chips */}
+      <ul ref={headerPillsRef} className="tv-zone__head-pills" aria-label="Game status chips">
+        <li>
+          <GameTopChip
+            label={
+              gameState.weekendInterlude?.active
+                ? gameState.weekendInterlude.weekendDay === 1
+                  ? 'SAT'
+                  : 'SUN'
+                : gameState.mode === 'survival'
+                  ? formatSurveyevalCycleLabel(gameState.week)
+                  : formatCycleLabel(gameState.season, gameState.week)
+            }
+            ariaLabel={
+              gameState.weekendInterlude?.active
+                ? gameState.weekendInterlude.weekendDay === 1
+                  ? 'Saturday'
+                  : 'Sunday'
+                : gameState.mode === 'survival'
+                  ? `Day ${gameState.week}`
+                  : formatCycleAriaLabel(gameState.season, gameState.week)
+            }
+            tone="neutral"
+            className="tv-zone__head-chip"
+          />
+        </li>
+        {props.audiencePreviewAction && (
+          <li>
+            <button
+              type="button"
+              className={[
+                'tv-zone__audience-preview-chip',
+                props.audiencePreviewAction.spotlight
+                  ? 'tv-zone__audience-preview-chip--spotlight'
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              onClick={props.audiencePreviewAction.onClick}
+              disabled={props.audiencePreviewAction.disabled}
+            >
+              <span aria-hidden="true">◉</span>
+              {props.audiencePreviewAction.disabled ? 'Checked' : 'Check vote'}
+            </button>
+          </li>
+        )}
+      </ul>
+    </>
+  )
 
   return (
     <section
@@ -2081,72 +2150,14 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
         )}
 
       {/* ── Head bar ────────────────────────────────────────────────────── */}
+      {props.widePresentation &&
+        props.wideStatusHost &&
+        createPortal(statusChips, props.wideStatusHost)}
       <div
         ref={headerRef}
         className={`tv-zone__head${compactPhaseChip ? ' tv-zone__head--compact-phase' : ''}`}
       >
-        {/* Left: pinned phase chip */}
-        <div className="tv-zone__head-phase">
-          <span ref={phaseMeasureRef} className="tv-zone__phase-measure" aria-hidden="true">
-            {phaseLabel}
-          </span>
-          <GameTopChip
-            label={phaseLabel}
-            compactLabel={shortPhaseLabel}
-            ariaLabel={phaseLabel}
-            tone="accent"
-            className="tv-zone__head-chip tv-zone__phase-chip"
-          />
-        </div>
-
-        {/* Center: scrollable single-row status chips */}
-        <ul ref={headerPillsRef} className="tv-zone__head-pills" aria-label="Game status chips">
-          <li>
-            <GameTopChip
-              label={
-                gameState.weekendInterlude?.active
-                  ? gameState.weekendInterlude.weekendDay === 1
-                    ? 'SAT'
-                    : 'SUN'
-                  : gameState.mode === 'survival'
-                    ? formatSurveyevalCycleLabel(gameState.week)
-                    : formatCycleLabel(gameState.season, gameState.week)
-              }
-              ariaLabel={
-                gameState.weekendInterlude?.active
-                  ? gameState.weekendInterlude.weekendDay === 1
-                    ? 'Saturday'
-                    : 'Sunday'
-                  : gameState.mode === 'survival'
-                    ? `Day ${gameState.week}`
-                    : formatCycleAriaLabel(gameState.season, gameState.week)
-              }
-              tone="neutral"
-              className="tv-zone__head-chip"
-            />
-          </li>
-          {props.audiencePreviewAction && (
-            <li>
-              <button
-                type="button"
-                className={[
-                  'tv-zone__audience-preview-chip',
-                  props.audiencePreviewAction.spotlight
-                    ? 'tv-zone__audience-preview-chip--spotlight'
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                onClick={props.audiencePreviewAction.onClick}
-                disabled={props.audiencePreviewAction.disabled}
-              >
-                <span aria-hidden="true">◉</span>
-                {props.audiencePreviewAction.disabled ? 'Checked' : 'Check vote'}
-              </button>
-            </li>
-          )}
-        </ul>
-
+        {props.widePresentation ? <h3 className="tv-zone__wide-title">Faux TV</h3> : statusChips}
         <div ref={headerActionsRef} className="tv-zone__head-actions">
           {gameState.isLive && (
             <span className="tv-zone__live-badge" aria-live="polite">
@@ -2426,6 +2437,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
         maxVisible={mainLogMaxVisible}
         mobileTwoLineMode={mainLogMaxVisible <= 2}
         inlineVisible={mainLogMaxVisible > 0}
+        expandedInline={props.widePresentation}
         launcherSuppressed={publicSaveRevealActive || activeAnnouncement != null}
         launcherHidden={
           gameState.phase === 'week_start' ||

@@ -172,7 +172,7 @@ export default function AppShell() {
 
   return (
     <div
-      className={`app-shell${canUseWideLayout ? ' app-shell--wide-player' : ''}${allowsLandscape ? ' app-shell--landscape-game' : ''}`}
+      className={`app-shell${canUseWideLayout ? ' app-shell--wide-player' : ''}${canUseWideLayout && activePlay ? ' app-shell--wide-game' : ''}${allowsLandscape ? ' app-shell--landscape-game' : ''}`}
     >
       {!practiceDayOpen && remoteBroadcast && (
         <aside

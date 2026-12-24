@@ -16,6 +16,7 @@ export interface ResponsiveGameLayoutBudget {
   rosterHeaderMode: RosterHeaderMode
   bottomControlsMode: BottomControlsMode
   compactRoster: boolean
+  sideBySide: boolean
   avatarTileSize: number
   rosterGap: number
   tvLogRows: number
@@ -62,7 +63,6 @@ const COMPACT_DOCK_SCALE = 0.9
 const NORMAL_DOCK_GAP = 8
 const COMPACT_DOCK_GAP = 8
 const ROSTER_COLUMNS = 4
-const WIDE_ROSTER_COLUMNS = 6
 const ROSTER_GAP = 5
 const WIDE_ROSTER_GAP = 10
 const GAME_INLINE_PADDING = 24
@@ -249,7 +249,7 @@ export function computeResponsiveGameLayout(
     input.rosterWidth ??
       Math.min(stageWidth, shellMaxWidth) - GAME_INLINE_PADDING - ROSTER_INLINE_PADDING
   )
-  const rosterColumns = input.sideBySide ? WIDE_ROSTER_COLUMNS : ROSTER_COLUMNS
+  const rosterColumns = ROSTER_COLUMNS
   const rosterGap = input.sideBySide ? WIDE_ROSTER_GAP : ROSTER_GAP
   const tileWidth = (rosterContentWidth - rosterGap * (rosterColumns - 1)) / rosterColumns
   const normalTileMax = input.unifiedActionRail
@@ -277,10 +277,17 @@ export function computeResponsiveGameLayout(
       0,
       compactStageHeight - compactDockClearance - GAME_VERTICAL_PADDING - GAME_SECTION_GAPS
     )
-  const normalRosterHeight =
-    rosterRows * normalTileSize + (rosterRows - 1) * rosterGap + ROSTER_HEADER_HEIGHT
-  const compactRosterHeight =
-    rosterRows * compactTileSize + (rosterRows - 1) * rosterGap + ROSTER_HEADER_HEIGHT
+  const rosterChromeHeight = (rosterRows - 1) * rosterGap + ROSTER_HEADER_HEIGHT
+  const normalTileHeight = input.sideBySide
+    ? clamp(
+        Math.floor((normalAvailableAfterTv - rosterChromeHeight) / rosterRows),
+        72,
+        normalTileSize
+      )
+    : normalTileSize
+  const compactTileHeight = Math.min(compactTileSize, normalTileHeight)
+  const normalRosterHeight = rosterRows * normalTileHeight + rosterChromeHeight
+  const compactRosterHeight = rosterRows * compactTileHeight + rosterChromeHeight
   const minTvViewportHeight =
     layoutSize === 'phone-small' ? 112 : layoutSize === 'phone-medium' ? 132 : 144
   // The setting is an explicit force-on override. In the default state the
@@ -316,12 +323,15 @@ export function computeResponsiveGameLayout(
   const selectedRosterFits = selectedRosterWithoutHeader + rosterTvReserve <= availableAfterTv
   const rosterMode: ResponsiveRosterMode = selectedRosterFits ? baseRosterMode : 'scroll'
   const baseAvatarTileSize = baseRosterMode === 'compact-small' ? compactTileSize : normalTileSize
+  const baseAvatarTileHeight =
+    baseRosterMode === 'compact-small' ? compactTileHeight : normalTileHeight
   const baseRosterHeight =
     baseRosterMode === 'compact-small' ? compactRosterHeight : normalRosterHeight
   const baseRosterHeightWithoutHeader =
     baseRosterMode === 'compact-small' ? compactWithoutHeader : normalWithoutHeader
   const headerFits = baseRosterHeight + rosterTvReserve <= availableAfterTv
-  const rosterHeaderMode: RosterHeaderMode = headerFits ? 'persistent' : 'tv-chip'
+  const rosterHeaderMode: RosterHeaderMode =
+    input.sideBySide || headerFits ? 'persistent' : 'tv-chip'
   const rosterDisplayHeight =
     rosterHeaderMode === 'persistent' ? baseRosterHeight : baseRosterHeightWithoutHeader
   const extraAfterMandatory = Math.max(0, availableAfterTv - rosterDisplayHeight - minTvHeight)
@@ -387,7 +397,7 @@ export function computeResponsiveGameLayout(
   const actionDockScale =
     input.unifiedActionRail || bottomControlsMode === 'normal' ? 1 : COMPACT_DOCK_SCALE
   const actionDockGap = bottomControlsMode === 'normal' ? NORMAL_DOCK_GAP : COMPACT_DOCK_GAP
-  const avatarTileHeightPx = Math.max(0, avatarTileSizePx + avatarTileHeightExpansion)
+  const avatarTileHeightPx = Math.max(0, baseAvatarTileHeight + avatarTileHeightExpansion)
   const rosterBoardHeightPx =
     rosterRows * avatarTileHeightPx + Math.max(0, rosterRows - 1) * rosterGap
   const navItemLabelDisplay = bottomControlsMode === 'normal' ? 'block' : 'none'
@@ -432,6 +442,7 @@ export function computeResponsiveGameLayout(
   })
   const signature = [
     layoutSize,
+    Boolean(input.sideBySide),
     baseRosterMode,
     rosterMode,
     rosterHeaderMode,
@@ -457,6 +468,7 @@ export function computeResponsiveGameLayout(
     rosterHeaderMode,
     bottomControlsMode,
     compactRoster,
+    sideBySide: Boolean(input.sideBySide),
     avatarTileSize: avatarTileSizePx,
     rosterGap,
     tvLogRows,
@@ -504,7 +516,9 @@ function readViewportInput<TStage extends HTMLElement>(
     roster && rosterStyle
       ? roster.clientWidth - readPx(rosterStyle.paddingLeft) - readPx(rosterStyle.paddingRight)
       : undefined
-  const sideBySide = wideLayout === 'side-by-side'
+  const sideBySide =
+    wideLayout === 'side-by-side' &&
+    window.matchMedia('(min-width: 960px) and (min-height: 640px)').matches
   const rosterHeight =
     sideBySide && roster && rosterStyle
       ? roster.clientHeight - readPx(rosterStyle.paddingTop) - readPx(rosterStyle.paddingBottom)
