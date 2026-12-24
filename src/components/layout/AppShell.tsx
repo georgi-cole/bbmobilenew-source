@@ -60,6 +60,7 @@ export default function AppShell() {
   const searchParams = new URLSearchParams(location.search)
   const phonePreview =
     searchParams.get('phonePreview') === 'true' || window.name.startsWith('phone-preview:')
+  const canUseWideLayout = !phonePreview && !isPracticeDayRuntime && !practiceDayOpen
   const debugToolsVisible =
     !IS_RELEASE_BUILD &&
     !isPracticeDayRuntime &&
@@ -170,7 +171,9 @@ export default function AppShell() {
   }, [settings.gameUX.animations])
 
   return (
-    <div className={`app-shell${allowsLandscape ? ' app-shell--landscape-game' : ''}`}>
+    <div
+      className={`app-shell${canUseWideLayout ? ' app-shell--wide-player' : ''}${allowsLandscape ? ' app-shell--landscape-game' : ''}`}
+    >
       {!practiceDayOpen && remoteBroadcast && (
         <aside
           className={`app-shell__broadcast app-shell__broadcast--${remoteBroadcast.priority ?? 'normal'}`}

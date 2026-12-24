@@ -33,6 +33,8 @@ export interface ResponsiveGameLayoutInput {
   viewportHeight: number
   stageWidth: number
   stageHeight: number
+  rosterWidth?: number
+  sideBySide?: boolean
   safeTop: number
   safeBottom: number
   navHeight: number
@@ -241,7 +243,8 @@ export function computeResponsiveGameLayout(
 
   const rosterContentWidth = Math.max(
     240,
-    Math.min(stageWidth, shellMaxWidth) - GAME_INLINE_PADDING - ROSTER_INLINE_PADDING
+    input.rosterWidth ??
+      Math.min(stageWidth, shellMaxWidth) - GAME_INLINE_PADDING - ROSTER_INLINE_PADDING
   )
   const tileWidth = (rosterContentWidth - ROSTER_GAP * (ROSTER_COLUMNS - 1)) / ROSTER_COLUMNS
   const normalTileMax = input.unifiedActionRail
@@ -280,13 +283,15 @@ export function computeResponsiveGameLayout(
   const tvLogRowHeight = viewportWidth <= 480 ? MOBILE_TV_LOG_ROW_HEIGHT : WIDE_TV_LOG_ROW_HEIGHT
   const minTvHeight =
     minTvViewportHeight + TV_CHROME_HEIGHT + (input.inlineLogVisible ? tvLogRowHeight : 0)
+  // The TV only consumes roster height when the two panels share a column.
+  const rosterTvReserve = input.sideBySide ? 0 : minTvHeight
   const normalWithoutHeader = normalRosterHeight - ROSTER_HEADER_HEIGHT
   const compactWithoutHeader = compactRosterHeight - ROSTER_HEADER_HEIGHT
   // Degrade in deliberate stages. User compact mode remains a force-on
   // preference, but a constrained viewport first compacts the chrome (labels
   // disappear and the dock scales) before we make the roster scroll.
   const normalStaticFits =
-    !shouldUseCompactBase && normalWithoutHeader + minTvHeight <= normalAvailableAfterTv
+    !shouldUseCompactBase && normalWithoutHeader + rosterTvReserve <= normalAvailableAfterTv
   const bottomControlsMode: BottomControlsMode =
     input.userCompactRoster || !normalStaticFits ? 'compact' : 'normal'
   const availableAfterTv =
@@ -297,19 +302,19 @@ export function computeResponsiveGameLayout(
   const selectedDockHeight = bottomControlsMode === 'normal' ? normalDockHeight : compactDockHeight
   const dockClearance = bottomControlsMode === 'normal' ? normalDockClearance : compactDockClearance
   const normalRosterFitsWithCompactChrome =
-    !shouldUseCompactBase && normalWithoutHeader + minTvHeight <= compactAvailableAfterTv
+    !shouldUseCompactBase && normalWithoutHeader + rosterTvReserve <= compactAvailableAfterTv
   const baseRosterMode: Exclude<ResponsiveRosterMode, 'scroll'> =
     input.userCompactRoster || !normalRosterFitsWithCompactChrome ? 'compact-small' : 'normal'
   const selectedRosterWithoutHeader =
     baseRosterMode === 'compact-small' ? compactWithoutHeader : normalWithoutHeader
-  const selectedRosterFits = selectedRosterWithoutHeader + minTvHeight <= availableAfterTv
+  const selectedRosterFits = selectedRosterWithoutHeader + rosterTvReserve <= availableAfterTv
   const rosterMode: ResponsiveRosterMode = selectedRosterFits ? baseRosterMode : 'scroll'
   const baseAvatarTileSize = baseRosterMode === 'compact-small' ? compactTileSize : normalTileSize
   const baseRosterHeight =
     baseRosterMode === 'compact-small' ? compactRosterHeight : normalRosterHeight
   const baseRosterHeightWithoutHeader =
     baseRosterMode === 'compact-small' ? compactWithoutHeader : normalWithoutHeader
-  const headerFits = baseRosterHeight + minTvHeight <= availableAfterTv
+  const headerFits = baseRosterHeight + rosterTvReserve <= availableAfterTv
   const rosterHeaderMode: RosterHeaderMode = headerFits ? 'persistent' : 'tv-chip'
   const rosterDisplayHeight =
     rosterHeaderMode === 'persistent' ? baseRosterHeight : baseRosterHeightWithoutHeader
@@ -367,7 +372,7 @@ export function computeResponsiveGameLayout(
   const tvViewportHeight = minTvViewportHeight + breathingRoom
   const rosterMaxHeight =
     rosterMode === 'scroll'
-      ? Math.max(normalTileSize, availableAfterTv - minTvHeight)
+      ? Math.max(normalTileSize, availableAfterTv - rosterTvReserve)
       : baseRosterHeightWithoutHeader + avatarTileHeightExpansion * rosterRows
   const actionDockScale =
     input.unifiedActionRail || bottomControlsMode === 'normal' ? 1 : COMPACT_DOCK_SCALE
@@ -479,7 +484,12 @@ function readViewportInput<TStage extends HTMLElement>(
   const visualViewport = window.visualViewport
   const viewportWidth = visualViewport?.width ?? window.innerWidth
   const viewportHeight = Math.max(visualViewport?.height ?? 0, window.innerHeight)
-  const stageRect = stageRef.current?.getBoundingClientRect()
+  const stage = stageRef.current
+  const stageRect = stage?.getBoundingClientRect()
+  const wideLayout = stage && getComputedStyle(stage).getPropertyValue('--game-wide-layout').trim()
+  const rosterWidth = wideLayout
+    ? stage?.querySelector('[data-houseguest-roster]')?.getBoundingClientRect().width
+    : undefined
   const navRect = document.querySelector<HTMLElement>('.nav-bar')?.getBoundingClientRect()
   const rootStyle = getComputedStyle(document.documentElement)
   const safeTop = Math.max(
@@ -497,6 +507,8 @@ function readViewportInput<TStage extends HTMLElement>(
     viewportHeight,
     stageWidth: stageRect?.width ?? Math.min(viewportWidth, DEFAULT_PHONE_WIDTH),
     stageHeight: stageRect?.height ?? viewportHeight,
+    rosterWidth,
+    sideBySide: wideLayout === 'side-by-side',
     safeTop,
     safeBottom,
     navHeight: options.unifiedActionRail ? 0 : (navRect?.height ?? DEFAULT_NAV_HEIGHT + safeBottom),
@@ -577,6 +589,8 @@ export function useResponsiveGameLayout<TStage extends HTMLElement>(
       previous &&
       previous.viewportWidth === input.viewportWidth &&
       previous.viewportHeight === input.viewportHeight &&
+      previous.rosterWidth === input.rosterWidth &&
+      previous.sideBySide === input.sideBySide &&
       previous.safeTop === input.safeTop &&
       previous.safeBottom === input.safeBottom
     ) {

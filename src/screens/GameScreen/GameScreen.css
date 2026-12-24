@@ -100,6 +100,51 @@ html.is-capacitor-ios .game-screen {
   --tv-zone-viewport-min-height: var(--game-screen-tv-viewport-min-height);
 }
 
+@media (min-width: 720px) and (min-height: 900px) {
+  .app-shell--wide-player:has(.game-screen-shell) {
+    max-width: 620px;
+  }
+
+  .app-shell--wide-player .game-screen-shell {
+    --game-wide-layout: stacked;
+  }
+
+  .app-shell--wide-player .game-screen-shell > .tv-zone {
+    width: 100%;
+  }
+}
+
+@media (min-width: 960px) and (min-height: 640px) {
+  .app-shell--wide-player:has(.game-screen-shell) {
+    max-width: 1120px;
+  }
+
+  .app-shell--wide-player .game-screen-shell {
+    --game-wide-layout: side-by-side;
+    display: grid;
+    grid-template: 'tv roster' minmax(0, 1fr) / minmax(0, 7fr) minmax(0, 5fr);
+    column-gap: clamp(16px, 2vw, 28px);
+    padding-inline: clamp(16px, 2vw, 28px);
+  }
+
+  .app-shell--wide-player .game-screen-shell > .tv-zone {
+    grid-area: tv;
+    align-self: center;
+    width: 100%;
+    min-width: 0;
+    --tv-zone-viewport-min-height: max(
+      var(--game-screen-tv-viewport-min-height),
+      clamp(220px, 32vh, 340px)
+    );
+  }
+
+  .app-shell--wide-player .game-screen-shell > [data-houseguest-roster='true'] {
+    grid-area: roster;
+    align-self: center;
+    min-width: 0;
+  }
+}
+
 body:has(.game-screen-shell) .app-shell {
   background-color: var(--color-bg);
   background-image: url('../../assets/bb-gameplay-bg.webp');

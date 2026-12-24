@@ -212,6 +212,40 @@ body:has(.homehub-shell) .app-shell {
   font-size: 0.88rem;
 }
 
+@media (min-width: 720px) and (min-height: 640px) {
+  .app-shell--wide-player:has(.homehub-shell) {
+    max-width: 1240px;
+  }
+
+  .app-shell--wide-player .homehub-frame {
+    width: 100%;
+  }
+
+  .app-shell--wide-player .homehub-content {
+    max-width: 560px;
+  }
+
+  .app-shell--wide-player .home-hub__buttons[aria-label='Main menu'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: center;
+  }
+
+  .app-shell--wide-player
+    .home-hub__buttons[aria-label='Main menu']
+    > :is(:first-child, :last-child) {
+    grid-column: 1 / -1;
+  }
+
+  .app-shell--wide-player .home-hub__buttons[aria-label='Main menu'] > .game-btn {
+    width: min(100%, 248px);
+  }
+
+  .app-shell--wide-player .home-hub__buttons[aria-label='Main menu'] > .game-btn:first-child {
+    width: min(100%, 320px);
+  }
+}
+
 /* Responsive: smaller screens */
 @media (max-width: 420px) {
   .home-hub__title {
