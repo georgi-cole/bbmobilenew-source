@@ -181,3 +181,84 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
     .toBe(true)
   expect((await readAppState(page)).game.gameId).toBe(gameId)
 })
+
+test('a competition reflows its briefing, arena, reference and results on wide screens', async ({
+  page,
+}) => {
+  test.setTimeout(180_000)
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto(
+    './#/minigame-lab?game=colorMatch&players=12&skipRules=0&skipCountdown=1&freeze=1'
+  )
+  await closeDebugPanelIfOpen(page)
+  const competition = page.getByRole('dialog', { name: 'Color Match minigame' })
+  const briefing = page.getByRole('dialog', { name: 'Color Match rules' })
+  const rulesCard = briefing.locator('.minigame-rules-modal--briefing')
+  await expect(rulesCard).toHaveCSS('display', 'grid')
+  await clickVisibleCenter(page, briefing.getByRole('button', { name: 'Start competition' }))
+  const demo = page.getByRole('dialog', { name: 'Color Match example turn' })
+  await clickVisibleCenter(page, demo.getByRole('button', { name: 'Lock Colour' }))
+  await clickVisibleCenter(page, demo.getByRole('button', { name: 'Got it' }))
+
+  const arena = competition.locator('.minigame-host-playing')
+  const desk = competition.getByRole('complementary', { name: 'Competition info' })
+  await expect(arena.locator('.cm__card--play')).toBeVisible()
+  await expect(desk.getByRole('listitem')).toHaveCount(12)
+  await expect
+    .poll(async () => {
+      const [field, sidebar] = await Promise.all([arena.boundingBox(), desk.boundingBox()])
+      return Boolean(field && sidebar && field.width > 600 && field.x + field.width < sidebar.x)
+    })
+    .toBe(true)
+  await clickVisibleCenter(page, desk.getByRole('button', { name: 'View rules' }))
+  await expect(briefing.getByRole('button', { name: 'Return to game' })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(rulesCard).toHaveCSS('display', 'flex')
+  await expect(desk).toBeHidden()
+  await clickVisibleCenter(page, briefing.getByRole('button', { name: 'Return to game' }))
+  await expect(arena).toBeVisible()
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await clickVisibleCenter(page, page.getByRole('button', { name: 'Open minigame menu' }))
+  await clickVisibleCenter(page, page.getByRole('menuitem', { name: /Leave competition/i }))
+  await clickVisibleCenter(page, page.getByRole('button', { name: 'Exit with 0' }))
+  const results = competition.locator('.minigame-host-results')
+  await expect(results.getByRole('heading', { name: 'Exited early' })).toBeVisible()
+  await expect.poll(async () => (await results.boundingBox())?.width ?? 0).toBeGreaterThan(700)
+
+  await page.goto('./#/minigame-lab?game=timingBar&players=12&skipRules=1&skipCountdown=1&freeze=1')
+  await page.reload()
+  const timingBar = page.getByRole('dialog', { name: 'Timing Bar minigame' }).locator('.tbg__card')
+  await expect(timingBar).toBeVisible()
+  await expect.poll(async () => (await timingBar.boundingBox())?.width ?? 0).toBeGreaterThan(650)
+})
+
+test('the rules handbook places the broadcast and reference side by side on desktop', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('./#/rules')
+  await closeDebugPanelIfOpen(page)
+  const handbook = page.locator('.rules-broadcast')
+  const broadcast = handbook.locator('.rules-broadcast__monitor')
+  const reference = handbook.getByRole('region', { name: 'Behind the scenes' })
+  await expect(handbook).toHaveCSS('display', 'grid')
+  await expect
+    .poll(async () => {
+      const [monitor, chapters] = await Promise.all([
+        broadcast.boundingBox(),
+        reference.boundingBox(),
+      ])
+      return Boolean(monitor && chapters && monitor.x + monitor.width <= chapters.x)
+    })
+    .toBe(true)
+  const secondChannel = handbook
+    .getByRole('navigation', { name: 'Browse the guide' })
+    .getByRole('button')
+    .nth(1)
+  await clickVisibleCenter(page, secondChannel)
+  await expect(secondChannel).toHaveAttribute('aria-pressed', 'true')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(handbook).toHaveCSS('display', 'block')
+  await expect(secondChannel).toHaveAttribute('aria-pressed', 'true')
+})

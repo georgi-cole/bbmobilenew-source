@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useRef } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import NavBar from './NavBar'
 import { useAppSelector } from '../../store/hooks'
@@ -38,6 +38,29 @@ const LANDSCAPE_FRIENDLY_MINIGAMES = new Set([
   'castleRescue2Remastered',
 ])
 
+function subscribeToDisplaySize(onChange: () => void) {
+  const viewport = window.visualViewport
+  window.addEventListener('resize', onChange)
+  viewport?.addEventListener('resize', onChange)
+  return () => {
+    window.removeEventListener('resize', onChange)
+    viewport?.removeEventListener('resize', onChange)
+  }
+}
+
+function hasRoomForWideLayout() {
+  const width = Math.min(
+    window.visualViewport?.width ?? window.innerWidth,
+    document.documentElement.clientWidth || window.innerWidth
+  )
+  return width >= 720
+}
+
+function hasRoomForLandscape() {
+  const { width, height } = window.screen
+  return Math.min(width, height) >= 600 || (window.innerWidth >= 720 && window.innerHeight >= 560)
+}
+
 /**
  * AppShell — persistent wrapper around every screen.
  *
@@ -60,7 +83,14 @@ export default function AppShell() {
   const searchParams = new URLSearchParams(location.search)
   const phonePreview =
     searchParams.get('phonePreview') === 'true' || window.name.startsWith('phone-preview:')
-  const canUseWideLayout = !phonePreview && !isPracticeDayRuntime && !practiceDayOpen
+  const supportsAdaptiveLayout = !phonePreview && !isPracticeDayRuntime && !practiceDayOpen
+  const wideViewport = useSyncExternalStore(
+    subscribeToDisplaySize,
+    hasRoomForWideLayout,
+    () => false
+  )
+  const canUseWideLayout = supportsAdaptiveLayout && wideViewport
+  const wideDisplay = useSyncExternalStore(subscribeToDisplaySize, hasRoomForLandscape, () => false)
   const debugToolsVisible =
     !IS_RELEASE_BUILD &&
     !isPracticeDayRuntime &&
@@ -89,10 +119,11 @@ export default function AppShell() {
     ((pendingMinigameKey != null && LANDSCAPE_FRIENDLY_MINIGAMES.has(pendingMinigameKey)) ||
       (pendingChallengeKey != null && LANDSCAPE_FRIENDLY_MINIGAMES.has(pendingChallengeKey)))
   const activePlay = location.pathname === '/game' || practiceDayOpen
+  const allowLandscapeDisplay = allowsLandscape || (supportsAdaptiveLayout && wideDisplay)
 
   // Gameplay owns the full native display. Menus restore the phone controls;
   // measured cutout and gesture insets still protect interactive content.
-  useGameMode(activePlay, allowsLandscape)
+  useGameMode(activePlay, allowLandscapeDisplay)
 
   useLayoutEffect(() => {
     if (isPracticeDayRuntime) return inheritPracticeDayDisplay()
@@ -218,7 +249,7 @@ export default function AppShell() {
           <VoxPopuliFinaleOverlay key={presentationRunKey} />
         </Suspense>
       )}
-      {!allowsLandscape && <PortraitOrientationGuard />}
+      {!allowLandscapeDisplay && <PortraitOrientationGuard />}
       {!practiceDayOpen && <SaveRecoveryNotice />}
       <PhonePreviewSystemChrome immersive={activePlay} />
     </div>

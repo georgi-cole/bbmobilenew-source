@@ -85,6 +85,7 @@ import { resetHostedMinigameState } from '../../minigames/resetHostedMinigameSta
 import { completeRetryMetrics, selectCompetitionLastPlaceIds } from './competitionRetryEligibility'
 import { lazyWithChunkRecovery } from '../../utils/lazyWithChunkRecovery'
 import './MinigameHost.css'
+import './MinigameWide.css'
 
 const COUNTDOWN_TIMER_KEY = 'minigame:all_3_seconds_timer'
 
@@ -1647,6 +1648,40 @@ export default function MinigameHost({
               <span className="minigame-host-ready-go">GO!</span>
             )}
           </div>
+        )}
+
+        {phase === 'playing' && (
+          <>
+            <header className="minigame-competition-header">
+              <h2>{rulesGame.title}</h2>
+              <p>{rulesGame.category}</p>
+            </header>
+            <aside className="minigame-competition-desk" aria-label="Competition info">
+              <dl className="minigame-competition-desk__scoring">
+                <dt>Scoring</dt>
+                <dd>{rulesGame.metricLabel}</dd>
+              </dl>
+              <button
+                type="button"
+                className="minigame-competition-desk__rules"
+                onClick={() => setUtilityView('rules')}
+              >
+                View rules
+              </button>
+              {Boolean(participants?.length) && (
+                <section className="minigame-competition-desk__cast" aria-label="Competitors">
+                  <h3>Competitors</h3>
+                  <ul>
+                    {participants?.map((participant) => (
+                      <li key={participant.id} data-human={participant.isHuman || undefined}>
+                        {participant.name}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </aside>
+          </>
         )}
 
         {phase === 'playing' && (
