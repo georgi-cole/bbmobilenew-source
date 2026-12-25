@@ -163,12 +163,6 @@
   white-space: nowrap;
 }
 
-.sp2-consult-alliance-picker__empty {
-  color: #aaa2b7;
-  font-size: 0.76rem;
-  font-weight: 650;
-}
-
 .sp2-alliance-clear,
 .sp2-former-alliances > summary {
   margin-top: 0.5rem;
@@ -473,6 +467,16 @@
   color: var(--color-gold-primary, #fbbf24);
   background: rgba(251, 191, 36, 0.12);
   border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.sp2-resource-label,
+.sp2-focus__read-close,
+.sp2-focus__full-read--relationship[open] .sp2-focus__read-open {
+  display: none;
+}
+
+.sp2-focus__full-read--relationship[open] .sp2-focus__read-close {
+  display: inline;
 }
 
 .sp2-resource-chip--influence {
@@ -1848,6 +1852,36 @@
   margin-top: 0.38rem;
 }
 
+.sp2-focus--active > .sp2-focus__portrait {
+  align-self: start;
+  margin-top: 0.18rem;
+}
+
+.sp2-focus__full-read--relationship[open] {
+  padding: 0.32rem;
+  border: 1px solid rgba(216, 197, 244, 0.16);
+  border-radius: 0.65rem;
+  background: rgba(15, 11, 22, 0.64);
+}
+
+.sp2-focus__full-read--relationship > summary {
+  padding: 0.28rem 0.4rem;
+  border-radius: 0.35rem;
+}
+
+.sp2-focus__full-read--relationship[open] > summary {
+  background: rgba(216, 197, 244, 0.08);
+}
+
+.sp2-focus__full-read--relationship .reality-ledger__relationship {
+  gap: 0.25rem;
+  padding: 0.45rem 0.55rem;
+}
+
+.sp2-focus__full-read--relationship .reality-ledger__relationship > div:empty {
+  display: none;
+}
+
 .sp2-focus__prompt {
   position: absolute;
   right: 0.7rem;
@@ -3103,4 +3137,218 @@
 .sp2-backdrop--live-season .sp2-body .sp2-action-grid {
   flex: 0 0 auto;
   overflow: visible;
+}
+
+@media (min-width: 700px) {
+  .sp2-backdrop > .sp2-modal:not(.sp2-modal--live) {
+    width: calc(100% - 2rem);
+    max-width: var(--game-frame-width, 76rem);
+    height: var(--game-frame-height, calc(100dvh - 2rem));
+    max-height: var(--game-frame-height, 48rem);
+    margin: auto;
+    border-radius: 18px;
+    border-bottom: 1px solid rgba(222, 190, 119, 0.17);
+  }
+
+  .sp2-header__resources {
+    gap: 0.45rem;
+  }
+
+  .sp2-energy-chip,
+  .sp2-resource-chip {
+    gap: 0.32rem;
+    padding-inline: 0.55rem;
+  }
+
+  .sp2-resource-label {
+    display: inline;
+  }
+
+  .sp2-modal > #sp2-body {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: minmax(16rem, 1fr) minmax(0, 1.5fr);
+    grid-template-rows: auto auto minmax(10rem, 1fr);
+    grid-template-areas:
+      'hubmates focus'
+      'hubmates conversation'
+      'hubmates moves';
+    gap: 0.6rem;
+    padding: 0.6rem;
+    overflow-y: auto;
+  }
+
+  #sp2-body > .sp2-hubmates {
+    display: flex;
+    min-height: 0;
+    padding: 0.6rem;
+  }
+
+  #sp2-body .sp2-hubmates .player-list {
+    display: grid;
+    min-height: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(min-content, 1fr);
+    gap: 0.5rem;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-snap-type: none;
+    scrollbar-width: thin;
+    scrollbar-color: #67536d transparent;
+  }
+
+  #sp2-body .sp2-hubmates .player-list::-webkit-scrollbar {
+    display: block;
+  }
+
+  #sp2-body .player-list > div {
+    display: grid;
+  }
+
+  #sp2-body .pc-container {
+    display: flex;
+    flex-direction: column;
+  }
+
+  #sp2-body .sp2-hubmates .pc {
+    flex: 1 0 auto;
+    height: auto;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 6rem;
+    padding: 0.6rem;
+  }
+
+  #sp2-body .sp2-hubmates .pc__row {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    padding: 0;
+  }
+
+  #sp2-body .sp2-hubmates .pc__row .pa {
+    width: 3.05rem;
+    height: 3.05rem;
+    flex-basis: 3.05rem;
+    margin: 0;
+  }
+
+  #sp2-body .sp2-hubmates .pc__name {
+    overflow-wrap: anywhere;
+    font-size: 1rem;
+    line-height: 1.15;
+  }
+
+  #sp2-body .pc__status {
+    display: none;
+  }
+
+  #sp2-body .pc__roster-mood {
+    display: block;
+    background: none;
+    font-size: 0.72rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  #sp2-body .pc__roster-mood.pc__mood--neutral {
+    color: #bfb0c9;
+  }
+
+  #sp2-body .pc__roster-badges {
+    display: flex;
+    min-height: 1.18rem;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
+
+  #sp2-body .pc__roster-badge {
+    padding: 0.15rem 0.35rem;
+    border: 1px solid currentColor;
+    border-radius: 0.32rem;
+    color: #c3b4cf;
+    font-size: 0.64rem;
+    font-weight: 750;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  #sp2-body .pc__roster-badge--loh {
+    color: #edcc83;
+    background: #d6a44016;
+  }
+
+  #sp2-body .pc__roster-badge--pos {
+    color: #89dbbc;
+    background: #56ad8516;
+  }
+
+  #sp2-body .pc__roster-badge--nominated {
+    color: #fab2ba;
+    background: #e38a9816;
+  }
+
+  #sp2-body .pc__roster-badge--place {
+    color: #bfb0f4;
+    background: #9c7ee218;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #sp2-body > .sp2-focus {
+    max-height: min(28dvh, 15rem);
+    overflow-y: auto;
+  }
+
+  #sp2-body > .sp2-focus:has(.sp2-focus__full-read--relationship[open]) {
+    max-height: none;
+    overflow: visible;
+  }
+
+  #sp2-body > :not(.sp2-hubmates, .sp2-focus, .sp2-moves) {
+    grid-area: conversation;
+    min-width: 0;
+  }
+
+  #sp2-body:not(:has(> :not(.sp2-hubmates, .sp2-focus, .sp2-moves))) {
+    grid-template-rows: auto minmax(10rem, 1fr);
+    grid-template-areas:
+      'hubmates focus'
+      'hubmates moves';
+  }
+
+  #sp2-body > .sp2-moves {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  #sp2-body .sp2-moves__top {
+    position: sticky;
+    top: -0.52rem;
+    z-index: 1;
+    background: #17101e;
+  }
+
+  #sp2-body .sp2-move-filters button {
+    min-height: 2.25rem;
+    font-size: 0.72rem;
+  }
+
+  #sp2-body .ac-card__description {
+    font-size: 0.75rem;
+  }
+
+  .sp2-modal > .sp2-footer--unified .ra-content {
+    max-height: min(25dvh, 12rem);
+  }
+}
+
+@media (min-width: 1200px) {
+  #sp2-body .sp2-hubmates .player-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  #sp2-body .sp2-moves .sp2-action-grid:has(> :nth-child(3)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

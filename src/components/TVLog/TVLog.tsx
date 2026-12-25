@@ -40,6 +40,7 @@ export interface TVLogProps {
   maxVisible?: number
   mobileTwoLineMode?: boolean
   inlineVisible?: boolean
+  expandedInline?: boolean
   launcherHidden?: boolean
   launcherSuppressed?: boolean
   suppressLauncher?: boolean
@@ -73,6 +74,7 @@ export default function TVLog({
   maxVisible = MAX_ADAPTIVE_VISIBLE_ROWS,
   mobileTwoLineMode = false,
   inlineVisible = false,
+  expandedInline = false,
   launcherHidden = false,
   launcherSuppressed = false,
   suppressLauncher = false,
@@ -159,36 +161,38 @@ export default function TVLog({
     })
   }
 
-  const openFullLogFromInlineFeed = refined && inlineVisible
+  const openFullLogFromInlineFeed = expandedInline || (refined && inlineVisible)
 
-  const activityContent = (isInlineFeed = false) => (
+  const activityContent = (isInlineFeed = false, showToolbar = true) => (
     <>
-      <div className="tv-log__toolbar">
-        <div className="tv-log__heading-group">
-          <span className="tv-log__heading" id="tv-log-heading">
-            Game log
-          </span>
-          <span className="tv-log__count" aria-label={`${visible.length} visible events`}>
-            {visible.length}
-          </span>
+      {showToolbar && (
+        <div className="tv-log__toolbar">
+          <div className="tv-log__heading-group">
+            <span className="tv-log__heading" id="tv-log-heading">
+              Game log
+            </span>
+            <span className="tv-log__count" aria-label={`${visible.length} visible events`}>
+              {visible.length}
+            </span>
+          </div>
+          <div className="tv-log__filters" role="group" aria-label="Filter game events">
+            {FILTERS.map((filter) => (
+              <button
+                key={filter.value}
+                type="button"
+                className={`tv-log__filter${activityFilter === filter.value ? ' tv-log__filter--active' : ''}`}
+                aria-pressed={activityFilter === filter.value}
+                onClick={() => {
+                  setActivityFilter(filter.value)
+                  setRenderedEventCount(INITIAL_LOG_EVENT_WINDOW)
+                }}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="tv-log__filters" role="group" aria-label="Filter game events">
-          {FILTERS.map((filter) => (
-            <button
-              key={filter.value}
-              type="button"
-              className={`tv-log__filter${activityFilter === filter.value ? ' tv-log__filter--active' : ''}`}
-              aria-pressed={activityFilter === filter.value}
-              onClick={() => {
-                setActivityFilter(filter.value)
-                setRenderedEventCount(INITIAL_LOG_EVENT_WINDOW)
-              }}
-            >
-              {filter.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
       <ul
         className="tv-log"
         data-testid="tv-feed"
@@ -280,14 +284,27 @@ export default function TVLog({
       document.body
     )
 
-  if (!refined || inlineVisible) {
+  if (expandedInline || !refined || inlineVisible) {
     return (
       <>
         <section
-          className={`tv-log-shell${refined ? ' tv-log-shell--inline' : ''}`}
-          aria-labelledby="tv-log-heading"
+          className={`tv-log-shell${expandedInline ? ' tv-log-shell--expanded' : refined ? ' tv-log-shell--inline' : ''}`}
+          aria-label={expandedInline ? 'Recent game events' : undefined}
+          aria-labelledby={expandedInline ? undefined : 'tv-log-heading'}
         >
-          {activityContent(openFullLogFromInlineFeed)}
+          {expandedInline && (
+            <header className="tv-log__summary">
+              <h3>Game log</h3>
+              <button
+                type="button"
+                data-onboarding-target="game-log"
+                onClick={() => setLogOpen(true)}
+              >
+                View all <span aria-hidden="true">↗</span>
+              </button>
+            </header>
+          )}
+          {activityContent(openFullLogFromInlineFeed, !expandedInline)}
         </section>
         {logModal}
       </>

@@ -223,9 +223,16 @@ function HomeHubAssetLayer({
   return (
     <>
       <div className="homehub-content home-hub">
-        <div className="home-hub__hero" aria-hidden="true" />
+        <div className="home-hub__hero">
+          {menuVisible && (
+            <h1 className="home-hub__tablet-title">{submenu?.label ?? 'The Big Eye'}</h1>
+          )}
+        </div>
         {menuVisible && (
-          <nav className="home-hub__buttons" aria-label={submenu?.label ?? 'Main menu'}>
+          <nav
+            className={`home-hub__buttons ${submenu ? 'home-hub__buttons--submenu' : 'home-hub__buttons--main'}`}
+            aria-label={submenu?.label ?? 'Main menu'}
+          >
             {submenu ? (
               submenu.buttons.map(
                 ({ key, label, description, icon, badge, className, variant, onClick }) => (
@@ -248,6 +255,7 @@ function HomeHubAssetLayer({
                   <GameButton
                     key={to}
                     label={label}
+                    className={to === '/game' ? 'home-hub__play' : undefined}
                     icon={icon ? <HomeHubButtonIcon name={icon} /> : undefined}
                     variant={variant}
                     holidayTheme={to === '/game' ? holidayTheme : null}
@@ -1141,14 +1149,18 @@ export default function HomeHub() {
               className={`homehub-intro-bg homehub-intro-bg--previous${backgroundLayers.currentVisible ? ' homehub-intro-bg--fading' : ''}`}
               style={{ backgroundImage: `url("${backgroundLayers.previousUrl}")` }}
               aria-hidden="true"
-            />
+            >
+              <img className="homehub-intro-bg__art" src={backgroundLayers.previousUrl} alt="" />
+            </div>
           )}
           {backgroundLayers.currentUrl && (
             <div
               className={`homehub-intro-bg homehub-intro-bg--active${backgroundLayers.currentVisible ? ' homehub-intro-bg--visible' : ''}`}
               style={{ backgroundImage: `url("${backgroundLayers.currentUrl}")` }}
               aria-hidden="true"
-            />
+            >
+              <img className="homehub-intro-bg__art" src={backgroundLayers.currentUrl} alt="" />
+            </div>
           )}
 
           {remoteOverlayOpacity != null && remoteOverlayOpacity > 0 && (
@@ -1210,7 +1222,7 @@ export default function HomeHub() {
             onAssetStateChange={handleHubAssetStateChange}
           />
 
-          <div id="intro-hub" hidden={!menuVisible} />
+          <div id="intro-hub" role="group" aria-label="Home utilities" hidden={!menuVisible} />
           {/* The legacy Players sheet clones these controls into its DOM. */}
           <div id="intro-hub-players-controls" hidden>
             <GameBackButton label="Back to Intro Hub" data-players-back="home" />

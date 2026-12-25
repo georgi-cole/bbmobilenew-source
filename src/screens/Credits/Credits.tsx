@@ -409,7 +409,7 @@ export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
 
   return (
     <div
-      className={`credits-container${isExiting ? ' is-exiting' : ''}`}
+      className={`credits-container${onComplete ? '' : ' credits-container--standalone'}${isExiting ? ' is-exiting' : ''}`}
       data-presentation-root="credits"
       hidden={!isOwner}
       style={isOwner ? undefined : { display: 'none' }}
@@ -473,6 +473,22 @@ export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
             />
           </div>
         </div>
+        {!onComplete && (
+          <aside className="credits-reading-panel" aria-labelledby="credits-reading-title">
+            <h1 id="credits-reading-title">Credits</h1>
+            <ul>
+              {creditCards.map((card) => (
+                <li key={card.id}>
+                  {card.lines.map((line, index) => (
+                    <p key={`${index}-${line.text}`} data-credit-style={line.style}>
+                      {line.text}
+                    </p>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
       </div>
 
       <button

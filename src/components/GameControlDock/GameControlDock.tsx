@@ -408,7 +408,11 @@ export default function GameControlDock({
           aria-label="Home"
           disabled={dockDisabled}
           onClick={dockDisabled ? undefined : onHomeClick}
-        />
+        >
+          <span className="game-control-dock__caption" aria-hidden="true">
+            Home
+          </span>
+        </button>
         <button
           className={`dock-hit-area hit-social dock-hit-area--social${chatFlash ? ' dock-hit-area--flash dock-node--flash' : ''}${spotlightSocial && socialCue.flash ? ' dock-hit-area--social-spotlight' : ''}${socialUnavailableClass}`}
           ref={socialIconRef}
@@ -430,6 +434,9 @@ export default function GameControlDock({
                 }
           }
         >
+          <span className="game-control-dock__caption" aria-hidden="true">
+            Social
+          </span>
           {socialLedActive && !socialDisabled && (
             <span className="dock-hit-area__notification-led" aria-hidden="true" />
           )}
@@ -458,6 +465,9 @@ export default function GameControlDock({
                 }
           }
         >
+          <span className="game-control-dock__caption" aria-hidden="true">
+            Requests
+          </span>
           {requestsLedActive && !incomingRequestsDisabled && (
             <span className="dock-hit-area__notification-led" aria-hidden="true" />
           )}
@@ -491,6 +501,9 @@ export default function GameControlDock({
                 }
           }
         >
+          <span className="game-control-dock__caption" aria-hidden="true">
+            Public meter
+          </span>
           {publicLedActive && !publicMeterDisabled && (
             <span className="dock-hit-area__notification-led" aria-hidden="true" />
           )}
@@ -519,6 +532,9 @@ export default function GameControlDock({
                 }
           }
         >
+          <span className="game-control-dock__caption" aria-hidden="true">
+            Confessional
+          </span>
           {confessionalLedActive && !confessionalDisabled && (
             <span className="dock-hit-area__notification-led" aria-hidden="true" />
           )}
@@ -542,7 +558,11 @@ export default function GameControlDock({
           aria-expanded={moreOpen && !dockDisabled}
           disabled={dockDisabled}
           onClick={dockDisabled ? undefined : () => setMoreOpen((open) => !open)}
-        />
+        >
+          <span className="game-control-dock__caption" aria-hidden="true">
+            More
+          </span>
+        </button>
         {moreOpen && !dockDisabled && (
           <div
             ref={moreMenuRef}
@@ -589,6 +609,9 @@ export default function GameControlDock({
                 }}
               >
                 <img src={icon} alt="" aria-hidden="true" draggable={false} />
+                <span className="game-control-dock__caption" aria-hidden="true">
+                  {label}
+                </span>
               </button>
             ))}
           </div>

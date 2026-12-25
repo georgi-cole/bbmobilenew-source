@@ -769,6 +769,120 @@ test.describe('Real player core journeys', () => {
     await waitForHome(page)
   })
 
+  test('Social keeps the roster next to the selected hubmate and actions on tablet', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await startFreshCampaign(page, 'Social Tablet QA')
+    await skipOpeningTour(page)
+    await advanceToFirstSocialPhase(page)
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await page
+      .getByRole('toolbar', { name: 'Game actions' })
+      .getByRole('button', { name: /^Social(?: \(\d+\))?$/ })
+      .click()
+
+    const social = page.getByRole('dialog', { name: 'Social Phase' })
+    const tutorial = page.getByTestId('reality-social-tutorial-prompt')
+    if (await tutorial.isVisible()) await tutorial.getByRole('button', { name: 'Skip' }).click()
+    const roster = social.getByRole('region', { name: 'Player roster' })
+    const focus = social.locator('.sp2-focus--active')
+    const actions = social.getByRole('region', { name: 'Social actions' })
+    if (!(await focus.isVisible())) await roster.locator('.pc').first().click()
+
+    for (const viewport of [
+      { width: 1024, height: 768 },
+      { width: 800, height: 1280 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport)
+      await expect(focus).toBeVisible()
+      await expect(roster).toBeVisible()
+      const rosterBox = (await roster.boundingBox())!
+      const focusBox = (await focus.boundingBox())!
+      const actionsBox = (await actions.boundingBox())!
+      expect(rosterBox.x + rosterBox.width).toBeLessThan(focusBox.x)
+      expect(focusBox.x).toBeCloseTo(actionsBox.x, 0)
+      expect(focusBox.y).toBeCloseTo(rosterBox.y, 0)
+    }
+
+    const rosterGrid = roster.locator('.player-list')
+    const lastHubmate = rosterGrid.locator('.pc').last()
+    const gridBox = (await rosterGrid.boundingBox())!
+    const lastHubmateBox = (await lastHubmate.boundingBox())!
+    expect(gridBox.y + gridBox.height - lastHubmateBox.y - lastHubmateBox.height).toBeLessThan(3)
+
+    await page.setViewportSize({ width: 1024, height: 480 })
+    await lastHubmate.scrollIntoViewIfNeeded()
+    expect(await rosterGrid.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+    await expect(focus).toBeInViewport()
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(focus).toBeVisible()
+    await expect(roster).toBeHidden()
+    await social.getByRole('button', { name: /^Deselect .+ and show roster$/ }).click()
+    await expect(roster).toBeVisible()
+    await social.getByRole('button', { name: 'Close social panel' }).click()
+
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await incomingDockButton(page).click()
+    const inbox = page.getByRole('dialog', { name: 'Incoming interactions' })
+    const inboxGuide = page.getByRole('dialog', { name: 'They came to you' })
+    if (await inboxGuide.isVisible())
+      await inboxGuide.getByRole('button', { name: 'Got it' }).click()
+    await expect(inbox).toBeVisible()
+    const inboxPanel = inbox.locator('.inbox-panel')
+    expect((await inboxPanel.boundingBox())!.width).toBeGreaterThan(900)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(inboxPanel).toHaveCSS('border-bottom-left-radius', '0px')
+    await inbox.getByRole('button', { name: 'Close inbox' }).click()
+
+    const gameFrame = page.locator('.game-screen-shell')
+    const viewports = [
+      { width: 800, height: 1280 },
+      { width: 1024, height: 768 },
+      { width: 1440, height: 900 },
+    ]
+    const gameBounds = []
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport)
+      await expect(page.locator('.app-shell')).toHaveClass(/app-shell--wide-game/)
+      gameBounds.push({ viewport, bounds: (await gameFrame.boundingBox())! })
+    }
+
+    await page
+      .getByRole('toolbar', { name: 'Game actions' })
+      .getByRole('button', { name: /^Confessional(?: \(\d+\))?$/ })
+      .click()
+    const confessional = page.getByTestId('diary-room-shell')
+    const composer = confessional.getByRole('textbox', { name: 'Diary entry' })
+    await expect(composer).toBeVisible()
+    for (const { viewport, bounds } of gameBounds) {
+      await page.setViewportSize(viewport)
+      const confessionalBounds = (await confessional.boundingBox())!
+      for (const edge of ['x', 'y', 'width', 'height'] as const) {
+        expect(confessionalBounds[edge]).toBeCloseTo(bounds[edge], 0)
+      }
+    }
+    await expect(confessional.locator('.diary-room__body')).toHaveCSS('display', 'grid')
+    await expect(composer).toBeInViewport()
+    const openingMessage = confessional.locator('.diary-room__chat .diary-room__bubble').last()
+    await expect(openingMessage).toBeVisible()
+    const messageBox = (await openingMessage.boundingBox())!
+    const composerBox = (await composer.boundingBox())!
+    expect(composerBox.y - messageBox.y - messageBox.height).toBeLessThan(110)
+    const sendBox = (await confessional
+      .getByRole('button', { name: 'Send message' })
+      .boundingBox())!
+    const roomBox = (await confessional.boundingBox())!
+    expect(roomBox.y + roomBox.height - sendBox.y - sendBox.height).toBeLessThan(60)
+    await composer.fill('Draft survives the layout changing')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(confessional.locator('.diary-room__body')).toHaveCSS('display', 'flex')
+    await expect(composer).toHaveValue('Draft survives the layout changing')
+  })
+
   test('social cards scroll below the fixed controls and a repeated action charges once @smoke @core-journey @economy @mobile @release', async ({
     page,
   }) => {

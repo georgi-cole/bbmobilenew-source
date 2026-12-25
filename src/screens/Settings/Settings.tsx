@@ -299,14 +299,16 @@ export default function Settings() {
     },
   ]
 
-  // One flat player-facing list, with tutorials between core controls and comfort.
-  const settingOrder = [
+  const gameplaySettingIds = [
     'houseFeed',
     'publicMode',
     'dramaMode',
     'realityModePreset',
     'romanceStorylines',
     'weekends',
+  ]
+  const settingOrder = [
+    ...gameplaySettingIds,
     'compactRoster',
     'animations',
     'animationMode',
@@ -503,28 +505,34 @@ export default function Settings() {
             {isVipActive ? t('common.owned') : t('common.view')}
           </span>
         </button>
-        {orderedItems.slice(0, 8).map(renderItem)}
-        <div className="settings-row settings-row--col">
-          <div className="settings-row settings-row--nested">
-            <label className="settings-row__label" htmlFor="setting-replay-tutorial">
-              Replay tutorials
-            </label>
-            <input
-              id="setting-replay-tutorial"
-              type="checkbox"
-              className="settings-toggle"
-              checked={tutorialEnabled}
-              onChange={(event) => {
-                const enabled = event.target.checked
-                setTutorialReplayEnabled(activeProfileId, isGuest, enabled)
-                setTutorialEnabled(enabled)
-              }}
-              aria-label="Toggle Replay tutorials"
-            />
+        <section className="settings-layout-group" aria-labelledby="settings-game-heading">
+          <h2 id="settings-game-heading">Gameplay</h2>
+          {orderedItems.filter((item) => gameplaySettingIds.includes(item.id)).map(renderItem)}
+          <div className="settings-row settings-row--col">
+            <div className="settings-row settings-row--nested">
+              <label className="settings-row__label" htmlFor="setting-replay-tutorial">
+                Replay tutorials
+              </label>
+              <input
+                id="setting-replay-tutorial"
+                type="checkbox"
+                className="settings-toggle"
+                checked={tutorialEnabled}
+                onChange={(event) => {
+                  const enabled = event.target.checked
+                  setTutorialReplayEnabled(activeProfileId, isGuest, enabled)
+                  setTutorialEnabled(enabled)
+                }}
+                aria-label="Toggle Replay tutorials"
+              />
+            </div>
+            <p className="settings-helper-text">Show the in-game guides again.</p>
           </div>
-          <p className="settings-helper-text">Turn off and on to replay the guides.</p>
-        </div>
-        {orderedItems.slice(8).map(renderItem)}
+        </section>
+        <section className="settings-layout-group" aria-labelledby="settings-comfort-heading">
+          <h2 id="settings-comfort-heading">Display and accessibility</h2>
+          {orderedItems.filter((item) => !gameplaySettingIds.includes(item.id)).map(renderItem)}
+        </section>
         <button
           type="button"
           className="settings-row settings-row--legal"

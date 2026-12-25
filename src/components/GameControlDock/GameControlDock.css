@@ -2,6 +2,9 @@
 .game-control-dock-navigation {
   display: contents;
 }
+.game-control-dock__caption {
+  display: none;
+}
 .game-control-dock__presentation-action {
   position: absolute;
   z-index: 3;

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useRef } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import NavBar from './NavBar'
 import { useAppSelector } from '../../store/hooks'
@@ -23,6 +23,18 @@ import './AppShell.css'
 const lazy = lazyWithChunkRecovery
 
 const THEME_PRESETS = ['midnight', 'neon', 'sunset', 'ocean', 'surveyeval']
+const GAME_FRAME_ROUTES = new Set([
+  '/',
+  '/game',
+  '/diary-room',
+  '/settings',
+  '/profile',
+  '/rules',
+  '/vox-populi-rules',
+  '/leaderboard',
+  '/store',
+  '/credits',
+])
 const includeQaTools = import.meta.env.VITE_CINEMATIC_PACK_EXTERNAL !== 'true'
 const DebugPanel = includeQaTools ? lazy(() => import('../DebugPanel/DebugPanel')) : null
 const QaManagerShortcuts = includeQaTools
@@ -37,6 +49,29 @@ const LANDSCAPE_FRIENDLY_MINIGAMES = new Set([
   'castleRescue2',
   'castleRescue2Remastered',
 ])
+
+function subscribeToDisplaySize(onChange: () => void) {
+  const viewport = window.visualViewport
+  window.addEventListener('resize', onChange)
+  viewport?.addEventListener('resize', onChange)
+  return () => {
+    window.removeEventListener('resize', onChange)
+    viewport?.removeEventListener('resize', onChange)
+  }
+}
+
+function hasRoomForWideLayout() {
+  const width = Math.min(
+    window.visualViewport?.width ?? window.innerWidth,
+    document.documentElement.clientWidth || window.innerWidth
+  )
+  return width >= 720
+}
+
+function hasRoomForLandscape() {
+  const { width, height } = window.screen
+  return Math.min(width, height) >= 600 || (window.innerWidth >= 720 && window.innerHeight >= 560)
+}
 
 /**
  * AppShell — persistent wrapper around every screen.
@@ -60,6 +95,14 @@ export default function AppShell() {
   const searchParams = new URLSearchParams(location.search)
   const phonePreview =
     searchParams.get('phonePreview') === 'true' || window.name.startsWith('phone-preview:')
+  const supportsAdaptiveLayout = !phonePreview && !isPracticeDayRuntime && !practiceDayOpen
+  const wideViewport = useSyncExternalStore(
+    subscribeToDisplaySize,
+    hasRoomForWideLayout,
+    () => false
+  )
+  const canUseWideLayout = supportsAdaptiveLayout && wideViewport
+  const wideDisplay = useSyncExternalStore(subscribeToDisplaySize, hasRoomForLandscape, () => false)
   const debugToolsVisible =
     !IS_RELEASE_BUILD &&
     !isPracticeDayRuntime &&
@@ -88,10 +131,12 @@ export default function AppShell() {
     ((pendingMinigameKey != null && LANDSCAPE_FRIENDLY_MINIGAMES.has(pendingMinigameKey)) ||
       (pendingChallengeKey != null && LANDSCAPE_FRIENDLY_MINIGAMES.has(pendingChallengeKey)))
   const activePlay = location.pathname === '/game' || practiceDayOpen
+  const usesGameFrame = GAME_FRAME_ROUTES.has(location.pathname)
+  const allowLandscapeDisplay = allowsLandscape || (supportsAdaptiveLayout && wideDisplay)
 
   // Gameplay owns the full native display. Menus restore the phone controls;
   // measured cutout and gesture insets still protect interactive content.
-  useGameMode(activePlay, allowsLandscape)
+  useGameMode(activePlay, allowLandscapeDisplay)
 
   useLayoutEffect(() => {
     if (isPracticeDayRuntime) return inheritPracticeDayDisplay()
@@ -170,7 +215,9 @@ export default function AppShell() {
   }, [settings.gameUX.animations])
 
   return (
-    <div className={`app-shell${allowsLandscape ? ' app-shell--landscape-game' : ''}`}>
+    <div
+      className={`app-shell${canUseWideLayout ? ' app-shell--wide-player' : ''}${canUseWideLayout && usesGameFrame ? ' app-shell--wide-game' : ''}${allowsLandscape ? ' app-shell--landscape-game' : ''}`}
+    >
       {!practiceDayOpen && remoteBroadcast && (
         <aside
           className={`app-shell__broadcast app-shell__broadcast--${remoteBroadcast.priority ?? 'normal'}`}
@@ -215,7 +262,7 @@ export default function AppShell() {
           <VoxPopuliFinaleOverlay key={presentationRunKey} />
         </Suspense>
       )}
-      {!allowsLandscape && <PortraitOrientationGuard />}
+      {!allowLandscapeDisplay && <PortraitOrientationGuard />}
       {!practiceDayOpen && <SaveRecoveryNotice />}
       <PhonePreviewSystemChrome immersive={activePlay} />
     </div>
