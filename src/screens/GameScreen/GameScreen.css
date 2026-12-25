@@ -451,6 +451,8 @@ html.is-capacitor-ios .game-screen {
     --dock-play-art-width: 98px;
     --dock-column-step: calc(100% / 7);
     --dock-side-hit-width: min(calc(100% / 7 - 12px), 142px);
+    --dock-side-hit-height: 48px;
+    --dock-side-hit-top: 24%;
     min-height: 92px;
     aspect-ratio: auto;
   }
@@ -480,15 +482,15 @@ html.is-capacitor-ios .game-screen {
     .dock-hit-area {
     --dock-badge-x: calc(50% + 15px);
     --dock-badge-y: 13%;
-    top: 24%;
-    height: 52%;
+    top: var(--dock-side-hit-top);
+    height: var(--dock-side-hit-height);
   }
 
   .app-shell--wide-player
     .game-screen-shell
     > .game-control-dock-navigation
     > .game-control-dock:not(.game-control-dock--finale-overlay)
-    .dock-hit-area:not(.hit-play) {
+    :is(.dock-hit-area:not(.hit-play), .game-control-dock__more-menu button) {
     border: 1px solid #d5c7ff2e;
     border-radius: 12px;
     background: linear-gradient(180deg, #d2c3ff11, #1d173519 55%, #09081533);
@@ -535,8 +537,39 @@ html.is-capacitor-ios .game-screen {
     > .game-control-dock-navigation
     > .game-control-dock:not(.game-control-dock--finale-overlay)
     .game-control-dock__more-menu {
-    right: 6px;
-    bottom: calc(100% + 7px);
+    --more-menu-button-size: var(--dock-side-hit-height);
+    right: auto;
+    left: calc(50% + 3 * var(--dock-column-step));
+    bottom: calc(100% - var(--dock-side-hit-top) + 4px);
+    translate: -50% 0;
+    width: var(--dock-side-hit-width);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    scrollbar-width: none;
+    max-height: min(58svh, 380px);
+  }
+
+  .app-shell--wide-player .game-screen-shell .game-control-dock__more-menu button {
+    width: 100%;
+    min-width: 0;
+    background: linear-gradient(180deg, #332852, #19142e);
+  }
+
+  .app-shell--wide-player .game-screen-shell .game-control-dock__more-menu button:hover {
+    background: linear-gradient(180deg, #463761, #281b44);
+  }
+
+  .app-shell--wide-player .game-screen-shell .game-control-dock__more-menu button img {
+    position: absolute;
+    top: 41%;
+    left: 50%;
+    translate: -50% -50%;
+    width: 16px;
+    height: 16px;
   }
 }
 

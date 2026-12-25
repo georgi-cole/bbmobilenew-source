@@ -609,6 +609,9 @@ export default function GameControlDock({
                 }}
               >
                 <img src={icon} alt="" aria-hidden="true" draggable={false} />
+                <span className="game-control-dock__caption" aria-hidden="true">
+                  {label}
+                </span>
               </button>
             ))}
           </div>

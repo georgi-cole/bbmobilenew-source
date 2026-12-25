@@ -150,6 +150,23 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
     await expect.poll(() => visibleHitPoint(lastPlayer)).not.toBeNull()
     await clickVisibleCenter(page, more)
     await expect(moreMenu).toBeVisible()
+    const destinations = moreMenu.locator('.game-control-dock__caption')
+    await expect(destinations).toHaveText([
+      'Settings',
+      'Profile',
+      'Rules',
+      'Hall of Fame',
+      'Store',
+      'Report a bug',
+    ])
+    await expect(destinations.first()).toBeVisible()
+    const moreBox = (await more.boundingBox())!
+    const menuBox = (await moreMenu.boundingBox())!
+    const firstItem = (await moreMenu.getByRole('menuitem').first().boundingBox())!
+    expect(menuBox.x).toBeCloseTo(moreBox.x, 0)
+    expect(moreBox.y - menuBox.y - menuBox.height).toBeCloseTo(4, 0)
+    expect(firstItem.width).toBeCloseTo(moreBox.width, 0)
+    expect(firstItem.height).toBeCloseTo(moreBox.height, 0)
     await clickVisibleCenter(page, more)
     await expect(moreMenu).toBeHidden()
   }
