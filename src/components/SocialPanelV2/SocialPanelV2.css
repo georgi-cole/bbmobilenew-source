@@ -3142,9 +3142,9 @@
 @media (min-width: 700px) {
   .sp2-backdrop > .sp2-modal:not(.sp2-modal--live) {
     width: calc(100% - 2rem);
-    max-width: 76rem;
-    height: calc(100dvh - 2rem);
-    max-height: 48rem;
+    max-width: var(--game-frame-width, 76rem);
+    height: var(--game-frame-height, calc(100dvh - 2rem));
+    max-height: var(--game-frame-height, 48rem);
     margin: auto;
     border-radius: 18px;
     border-bottom: 1px solid rgba(222, 190, 119, 0.17);

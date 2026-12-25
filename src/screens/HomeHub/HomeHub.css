@@ -5,9 +5,12 @@ body:has(.homehub-shell) .app-shell {
 }
 
 .app-shell__main:has(> .homehub-shell) {
-  padding-top: 0;
   overflow: clip;
   overscroll-behavior: none;
+}
+
+.app-shell:not(.app-shell--wide-game) > .app-shell__main:has(> .homehub-shell) {
+  padding-top: 0;
 }
 
 /* Shell fills the available space and owns its own decorative paint. */
@@ -214,10 +217,6 @@ body:has(.homehub-shell) .app-shell {
 }
 
 @media (min-width: 720px) and (min-height: 540px) {
-  .app-shell--wide-player:has(.homehub-shell) {
-    max-width: 88rem;
-  }
-
   .app-shell--wide-player .homehub-frame {
     width: 100%;
   }

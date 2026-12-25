@@ -23,6 +23,18 @@ import './AppShell.css'
 const lazy = lazyWithChunkRecovery
 
 const THEME_PRESETS = ['midnight', 'neon', 'sunset', 'ocean', 'surveyeval']
+const GAME_FRAME_ROUTES = new Set([
+  '/',
+  '/game',
+  '/diary-room',
+  '/settings',
+  '/profile',
+  '/rules',
+  '/vox-populi-rules',
+  '/leaderboard',
+  '/store',
+  '/credits',
+])
 const includeQaTools = import.meta.env.VITE_CINEMATIC_PACK_EXTERNAL !== 'true'
 const DebugPanel = includeQaTools ? lazy(() => import('../DebugPanel/DebugPanel')) : null
 const QaManagerShortcuts = includeQaTools
@@ -119,6 +131,7 @@ export default function AppShell() {
     ((pendingMinigameKey != null && LANDSCAPE_FRIENDLY_MINIGAMES.has(pendingMinigameKey)) ||
       (pendingChallengeKey != null && LANDSCAPE_FRIENDLY_MINIGAMES.has(pendingChallengeKey)))
   const activePlay = location.pathname === '/game' || practiceDayOpen
+  const usesGameFrame = GAME_FRAME_ROUTES.has(location.pathname)
   const allowLandscapeDisplay = allowsLandscape || (supportsAdaptiveLayout && wideDisplay)
 
   // Gameplay owns the full native display. Menus restore the phone controls;
@@ -203,7 +216,7 @@ export default function AppShell() {
 
   return (
     <div
-      className={`app-shell${canUseWideLayout ? ' app-shell--wide-player' : ''}${canUseWideLayout && activePlay ? ' app-shell--wide-game' : ''}${allowsLandscape ? ' app-shell--landscape-game' : ''}`}
+      className={`app-shell${canUseWideLayout ? ' app-shell--wide-player' : ''}${canUseWideLayout && usesGameFrame ? ' app-shell--wide-game' : ''}${allowsLandscape ? ' app-shell--landscape-game' : ''}`}
     >
       {!practiceDayOpen && remoteBroadcast && (
         <aside

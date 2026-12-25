@@ -274,6 +274,14 @@ test('home destinations use their tablet layouts and preserve phone controls', a
   await expect(home).toHaveCSS('display', 'grid')
   await expect(page.locator('#intro-hub')).toHaveCSS('display', 'flex')
   await expect(page.getByRole('heading', { name: 'The Big Eye' })).toBeVisible()
+  const frame = (await page.locator('.homehub-shell').boundingBox())!
+  async function expectGameFrame(screen: Locator) {
+    await expect(screen).toBeVisible()
+    const bounds = (await screen.boundingBox())!
+    for (const edge of ['x', 'y', 'width', 'height'] as const) {
+      expect(bounds[edge]).toBeCloseTo(frame[edge], 0)
+    }
+  }
   await expect
     .poll(() =>
       page
@@ -293,27 +301,32 @@ test('home destinations use their tablet layouts and preserve phone controls', a
   await page.goto('./#/profile')
   const profile = page.locator('.profile-screen--overview')
   await expect(profile.getByRole('heading', { name: 'My profile' })).toBeVisible()
-  expect((await profile.boundingBox())!.width).toBeGreaterThan(750)
+  await expectGameFrame(profile)
 
   await page.goto('./#/settings')
   const settings = page.locator('.settings-content--flat')
   await expect(settings).toHaveCSS('display', 'grid')
   const gameplay = settings.getByRole('region', { name: 'Gameplay' })
   const display = settings.getByRole('region', { name: 'Display and accessibility' })
-  await expect(display.getByRole('checkbox', { name: 'Toggle Replay tutorials' })).toBeVisible()
-  expect((await gameplay.boundingBox())!.x).toBeLessThan((await display.boundingBox())!.x)
+  await expect(gameplay.getByRole('checkbox', { name: 'Toggle Replay tutorials' })).toBeVisible()
+  await expectGameFrame(page.locator('.settings-screen--basic'))
+  const gameplayBox = (await gameplay.boundingBox())!
+  const displayBox = (await display.boundingBox())!
+  expect(gameplayBox.x).toBeLessThan(displayBox.x)
+  expect(gameplayBox.height).toBeCloseTo(displayBox.height, 0)
 
   await page.goto('./#/leaderboard')
   await page.getByRole('tab', { name: 'Achievements' }).click()
   const achievements = page.getByRole('region', { name: 'Achievements' })
   await expect(achievements).toBeVisible()
-  expect((await achievements.boundingBox())!.width).toBeGreaterThan(750)
+  await expectGameFrame(page.locator('.hall-of-fame-screen'))
 
   await page.goto('./#/store')
   const marketplace = page.getByRole('navigation', { name: 'Store categories' })
   await expect(marketplace).toHaveCSS('flex-wrap', 'wrap')
   const membership = page.locator('.vip-store__vip-showcase')
   await expect(membership).toBeVisible()
+  await expectGameFrame(page.locator('.vip-store'))
   await expect(membership).toHaveCSS(
     'grid-template-areas',
     '"intro collection" "purchase collection"'
@@ -321,6 +334,7 @@ test('home destinations use their tablet layouts and preserve phone controls', a
 
   await page.goto('./#/rules')
   await expect(page.locator('.rules-broadcast')).toHaveCSS('display', 'grid')
+  await expectGameFrame(page.locator('.rules-broadcast'))
   await page.setViewportSize({ width: 800, height: 1280 })
   await expect(page.locator('.rules-broadcast')).toHaveCSS('display', 'block')
 
@@ -330,6 +344,8 @@ test('home destinations use their tablet layouts and preserve phone controls', a
   await page.goto('./#/credits')
   const creditList = page.getByRole('complementary', { name: 'Credits' })
   await expect(creditList).toBeVisible()
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await expectGameFrame(page.locator('.credits-container--standalone'))
   const film = (await page.locator('.credits-media').boundingBox())!
   expect(film.width / film.height).toBeCloseTo(9 / 16, 2)
   await page.setViewportSize({ width: 390, height: 844 })

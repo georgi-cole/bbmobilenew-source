@@ -299,14 +299,16 @@ export default function Settings() {
     },
   ]
 
-  // One flat player-facing list, with tutorials between core controls and comfort.
-  const settingOrder = [
+  const gameplaySettingIds = [
     'houseFeed',
     'publicMode',
     'dramaMode',
     'realityModePreset',
     'romanceStorylines',
     'weekends',
+  ]
+  const settingOrder = [
+    ...gameplaySettingIds,
     'compactRoster',
     'animations',
     'animationMode',
@@ -505,10 +507,7 @@ export default function Settings() {
         </button>
         <section className="settings-layout-group" aria-labelledby="settings-game-heading">
           <h2 id="settings-game-heading">Gameplay</h2>
-          {orderedItems.slice(0, 8).map(renderItem)}
-        </section>
-        <section className="settings-layout-group" aria-labelledby="settings-comfort-heading">
-          <h2 id="settings-comfort-heading">Display and accessibility</h2>
+          {orderedItems.filter((item) => gameplaySettingIds.includes(item.id)).map(renderItem)}
           <div className="settings-row settings-row--col">
             <div className="settings-row settings-row--nested">
               <label className="settings-row__label" htmlFor="setting-replay-tutorial">
@@ -527,9 +526,12 @@ export default function Settings() {
                 aria-label="Toggle Replay tutorials"
               />
             </div>
-            <p className="settings-helper-text">Turn off and on to replay the guides.</p>
+            <p className="settings-helper-text">Show the in-game guides again.</p>
           </div>
-          {orderedItems.slice(8).map(renderItem)}
+        </section>
+        <section className="settings-layout-group" aria-labelledby="settings-comfort-heading">
+          <h2 id="settings-comfort-heading">Display and accessibility</h2>
+          {orderedItems.filter((item) => !gameplaySettingIds.includes(item.id)).map(renderItem)}
         </section>
         <button
           type="button"

@@ -939,10 +939,6 @@
   font-variant-numeric: tabular-nums;
 }
 @media (min-width: 720px) {
-  .app-shell--wide-player:has(.vip-store) {
-    max-width: 78rem;
-  }
-
   .app-shell--wide-player
     .vip-store
     :is(

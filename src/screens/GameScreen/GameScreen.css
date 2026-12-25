@@ -108,10 +108,6 @@ html.is-capacitor-ios .game-screen {
 }
 
 @media (min-width: 720px) and (min-height: 900px) {
-  .app-shell--wide-game {
-    max-width: 620px;
-  }
-
   .app-shell--wide-player .game-screen-shell {
     --game-wide-layout: stacked;
   }
@@ -122,17 +118,6 @@ html.is-capacitor-ios .game-screen {
 }
 
 @media (min-width: 960px) and (min-height: 640px) {
-  .app-shell--wide-game {
-    max-width: 1316px;
-  }
-
-  .app-shell--wide-game > .app-shell__main {
-    display: flex;
-    align-items: center;
-    padding: max(16px, var(--app-safe-area-top, 0px)) max(18px, var(--safe-right, 0px))
-      max(16px, var(--safe-bottom, 0px)) max(18px, var(--safe-left, 0px));
-  }
-
   .app-shell--wide-player .game-screen.game-screen-shell {
     --game-wide-layout: side-by-side;
     --broadcast-border: #f0d7b929;
@@ -145,7 +130,6 @@ html.is-capacitor-ios .game-screen {
       'spotlight roster tv' minmax(0, 1fr)
       'actions actions actions' auto / minmax(228px, 1fr) minmax(0, 2.24fr) minmax(228px, 1fr);
     gap: var(--wide-panel-gap);
-    max-height: 700px;
     padding: 8px 0 0;
     background: transparent;
   }

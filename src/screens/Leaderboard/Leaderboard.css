@@ -493,10 +493,6 @@
   max-width: 100%;
 }
 @media (min-width: 720px) {
-  .app-shell--wide-player:has(.hall-of-fame-screen) {
-    max-width: 76rem;
-  }
-
   .app-shell--wide-player
     .hall-of-fame-screen
     :is(.hall-of-fame-screen__title-row, .hall-of-fame-screen__panel) {

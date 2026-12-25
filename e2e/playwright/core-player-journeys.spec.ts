@@ -838,7 +838,19 @@ test.describe('Real player core journeys', () => {
     await expect(inboxPanel).toHaveCSS('border-bottom-left-radius', '0px')
     await inbox.getByRole('button', { name: 'Close inbox' }).click()
 
-    await page.setViewportSize({ width: 1024, height: 768 })
+    const gameFrame = page.locator('.game-screen-shell')
+    const viewports = [
+      { width: 800, height: 1280 },
+      { width: 1024, height: 768 },
+      { width: 1440, height: 900 },
+    ]
+    const gameBounds = []
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport)
+      await expect(page.locator('.app-shell')).toHaveClass(/app-shell--wide-game/)
+      gameBounds.push({ viewport, bounds: (await gameFrame.boundingBox())! })
+    }
+
     await page
       .getByRole('toolbar', { name: 'Game actions' })
       .getByRole('button', { name: /^Confessional(?: \(\d+\))?$/ })
@@ -846,6 +858,13 @@ test.describe('Real player core journeys', () => {
     const confessional = page.getByTestId('diary-room-shell')
     const composer = confessional.getByRole('textbox', { name: 'Diary entry' })
     await expect(composer).toBeVisible()
+    for (const { viewport, bounds } of gameBounds) {
+      await page.setViewportSize(viewport)
+      const confessionalBounds = (await confessional.boundingBox())!
+      for (const edge of ['x', 'y', 'width', 'height'] as const) {
+        expect(confessionalBounds[edge]).toBeCloseTo(bounds[edge], 0)
+      }
+    }
     await expect(confessional.locator('.diary-room__body')).toHaveCSS('display', 'grid')
     await expect(composer).toBeInViewport()
     const openingMessage = confessional.locator('.diary-room__chat .diary-room__bubble').last()
@@ -853,6 +872,11 @@ test.describe('Real player core journeys', () => {
     const messageBox = (await openingMessage.boundingBox())!
     const composerBox = (await composer.boundingBox())!
     expect(composerBox.y - messageBox.y - messageBox.height).toBeLessThan(110)
+    const sendBox = (await confessional
+      .getByRole('button', { name: 'Send message' })
+      .boundingBox())!
+    const roomBox = (await confessional.boundingBox())!
+    expect(roomBox.y + roomBox.height - sendBox.y - sendBox.height).toBeLessThan(60)
     await composer.fill('Draft survives the layout changing')
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(confessional.locator('.diary-room__body')).toHaveCSS('display', 'flex')

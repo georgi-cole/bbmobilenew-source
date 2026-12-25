@@ -1012,11 +1012,7 @@ body.high-contrast {
   display: none;
 }
 
-@media (min-width: 720px) {
-  .app-shell--wide-player:has(.settings-screen--basic) {
-    max-width: 72rem;
-  }
-
+@media (min-width: 720px) and (min-height: 900px), (min-width: 960px) and (min-height: 640px) {
   .app-shell--wide-player .settings-screen--basic :is(.settings-screen__header, .settings-content) {
     width: min(100%, 64rem);
     padding-inline: clamp(1rem, 3vw, 2rem);
@@ -1025,7 +1021,8 @@ body.high-contrast {
   .app-shell--wide-player .settings-content--flat {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
+    align-content: start;
+    align-items: stretch;
     gap: 1rem;
   }
 
@@ -1038,17 +1035,52 @@ body.high-contrast {
   .app-shell--wide-player .settings-layout-group {
     display: grid;
     align-content: start;
-    gap: 0.55rem;
-    padding: 0.85rem;
+    min-width: 0;
+    overflow: hidden;
     border: 1px solid rgba(205, 190, 236, 0.16);
     border-radius: 1rem;
-    background: rgba(26, 19, 36, 0.72);
+    background: linear-gradient(160deg, #211929, #15111d 82%);
   }
 
   .app-shell--wide-player .settings-layout-group > h2 {
     display: block;
-    margin: 0 0 0.3rem;
-    font-size: 0.95rem;
+    margin: 0;
+    padding: 0.95rem 1rem;
+    border-bottom: 1px solid rgba(205, 190, 236, 0.14);
+    background: rgba(205, 190, 236, 0.045);
+    color: #eee5fa;
+    font-size: 1rem;
+  }
+
+  .app-shell--wide-player .settings-layout-group .settings-row {
+    min-height: 0;
+    gap: 0.4rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  .app-shell--wide-player .settings-layout-group > .settings-row {
+    min-height: 2.85rem;
+    padding: 0.55rem 1rem;
+  }
+
+  .app-shell--wide-player .settings-layout-group > .settings-row + .settings-row {
+    border-top: 1px solid rgba(205, 190, 236, 0.09);
+  }
+
+  .app-shell--wide-player .settings-layout-group > .settings-row:focus-within {
+    background: rgba(205, 190, 236, 0.075);
+  }
+
+  .app-shell--wide-player .settings-layout-group .settings-row::before {
+    display: none;
+  }
+
+  .app-shell--wide-player .settings-layout-group .settings-row__label {
+    font-size: 0.87rem;
   }
 
   .app-shell--wide-player .settings-layout-group .settings-select {

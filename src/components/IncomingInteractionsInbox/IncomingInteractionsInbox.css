@@ -924,11 +924,20 @@
 @media (min-width: 720px) {
   .app-shell--wide-player .inbox-panel {
     width: calc(100% - 2rem);
-    max-width: 66rem;
-    max-height: min(calc(100dvh - 2rem), 48rem);
+    max-width: var(--game-frame-width, 66rem);
+    height: var(--game-frame-height, auto);
+    max-height: var(--game-frame-height, min(calc(100dvh - 2rem), 48rem));
     margin: auto;
     border-bottom: 1px solid rgba(205, 190, 236, 0.14);
     border-radius: 1rem;
+  }
+
+  .app-shell--wide-player .inbox-list {
+    flex: 1 1 auto;
+  }
+
+  .app-shell--wide-player .inbox-list:has(> .inbox-empty) {
+    justify-content: center;
   }
 
   .app-shell--wide-player .inbox-header,
