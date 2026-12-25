@@ -848,6 +848,11 @@ test.describe('Real player core journeys', () => {
     await expect(composer).toBeVisible()
     await expect(confessional.locator('.diary-room__body')).toHaveCSS('display', 'grid')
     await expect(composer).toBeInViewport()
+    const openingMessage = confessional.locator('.diary-room__chat .diary-room__bubble').last()
+    await expect(openingMessage).toBeVisible()
+    const messageBox = (await openingMessage.boundingBox())!
+    const composerBox = (await composer.boundingBox())!
+    expect(composerBox.y - messageBox.y - messageBox.height).toBeLessThan(110)
     await composer.fill('Draft survives the layout changing')
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(confessional.locator('.diary-room__body')).toHaveCSS('display', 'flex')

@@ -118,10 +118,11 @@ body:has(.homehub-shell) .app-shell {
 
 /* Title */
 .home-hub__hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   margin-bottom: 4px;
+}
+
+.home-hub__tablet-title {
+  display: none;
 }
 
 .home-hub__title {
@@ -212,9 +213,9 @@ body:has(.homehub-shell) .app-shell {
   font-size: 0.88rem;
 }
 
-@media (min-width: 720px) and (min-height: 640px) {
+@media (min-width: 720px) and (min-height: 540px) {
   .app-shell--wide-player:has(.homehub-shell) {
-    max-width: 1240px;
+    max-width: 88rem;
   }
 
   .app-shell--wide-player .homehub-frame {
@@ -222,27 +223,125 @@ body:has(.homehub-shell) .app-shell {
   }
 
   .app-shell--wide-player .homehub-content {
-    max-width: 560px;
+    max-width: 40rem;
+    padding-bottom: 5.4rem;
   }
 
-  .app-shell--wide-player .home-hub__buttons[aria-label='Main menu'] {
+  .app-shell--wide-player .home-hub__hero {
+    display: contents;
+  }
+
+  .app-shell--wide-player .home-hub__buttons {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    justify-items: center;
+    gap: 0.65rem;
+    padding: 1rem;
+    border: 1px solid rgba(205, 190, 236, 0.18);
+    border-radius: 1.1rem;
+    background: linear-gradient(160deg, rgba(33, 25, 50, 0.86), rgba(11, 9, 21, 0.92));
+    box-shadow: 0 1.2rem 2.8rem #0005;
+    backdrop-filter: blur(14px);
   }
 
-  .app-shell--wide-player
-    .home-hub__buttons[aria-label='Main menu']
-    > :is(:first-child, :last-child) {
+  .app-shell--wide-player .home-hub__buttons > :is(:first-child, :last-child) {
     grid-column: 1 / -1;
   }
 
-  .app-shell--wide-player .home-hub__buttons[aria-label='Main menu'] > .game-btn {
-    width: min(100%, 248px);
+  .app-shell--wide-player .home-hub__buttons > .game-btn {
+    width: 100%;
+    max-width: none;
   }
 
-  .app-shell--wide-player .home-hub__buttons[aria-label='Main menu'] > .game-btn:first-child {
-    width: min(100%, 320px);
+  .app-shell--wide-player .home-hub__buttons > .game-btn:not(.game-btn--primary_large) {
+    min-height: 3.2rem;
+    border: 1px solid #c5b6ec40;
+    border-radius: 0.7rem;
+    background: linear-gradient(145deg, #3c3657, #242039);
+  }
+
+  .app-shell--wide-player .home-hub__buttons > .game-btn:not(.game-btn--primary_large)::before,
+  .app-shell--wide-player .home-hub__buttons > .game-btn:not(.game-btn--primary_large)::after,
+  .app-shell--wide-player .home-hub__buttons > .game-btn:not(.game-btn--primary_large) .btn-bg {
+    display: none;
+  }
+
+  .app-shell--wide-player .home-hub__buttons .btn-content {
+    padding-inline: 0.65rem;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .app-shell--wide-player #intro-hub:not([hidden]) {
+    position: absolute;
+    inset: auto 1rem max(0.9rem, var(--safe-bottom, 0px));
+    display: flex;
+    justify-content: center;
+    gap: clamp(0.25rem, 0.8vw, 0.6rem);
+  }
+
+  .app-shell--wide-player #intro-hub .hub-chip {
+    position: relative;
+    inset: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    width: auto;
+    height: 2.65rem;
+    padding: 0.4rem clamp(0.35rem, 0.9vw, 0.65rem);
+  }
+
+  .app-shell--wide-player #intro-hub .hub-chip__icon {
+    position: relative;
+    inset: auto;
+    flex: 0 0 1.2rem;
+    width: 1.2rem;
+    height: 1.2rem;
+  }
+
+  .app-shell--wide-player #intro-hub .hub-chip::after {
+    content: attr(aria-label);
+    position: relative;
+    inset: auto;
+    z-index: 3;
+    display: block;
+    background: none;
+    color: #f0e9fa;
+    font-size: 0.65rem;
+    font-weight: 750;
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 980px) and (min-height: 540px) and (orientation: landscape) {
+  .app-shell--wide-player .homehub-frame {
+    justify-content: end;
+  }
+
+  .app-shell--wide-player .homehub-content {
+    position: static;
+    width: min(43%, 35rem);
+    margin-inline-end: clamp(2rem, 5vw, 4.5rem);
+    padding-bottom: 2.9rem;
+  }
+
+  .app-shell--wide-player .home-hub__tablet-title {
+    position: absolute;
+    inset-inline-start: 7%;
+    top: 39%;
+    display: block;
+    margin: 0;
+    color: #fff3da;
+    font:
+      600 clamp(2.8rem, 5.2vw, 5.3rem) / 1 Georgia,
+      serif;
+    letter-spacing: -0.035em;
+    text-shadow: 0 0.2rem 1.6rem #10091b;
+  }
+
+  .app-shell--wide-player .homehub-intro-bg::after {
+    inset: 0;
+    height: 100%;
+    background: linear-gradient(90deg, transparent 30%, #09061333 60%, #090613aa);
   }
 }
 

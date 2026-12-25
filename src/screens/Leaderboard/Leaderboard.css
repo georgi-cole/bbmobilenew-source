@@ -492,3 +492,47 @@
 .hall-of-fame-screen > * {
   max-width: 100%;
 }
+@media (min-width: 720px) {
+  .app-shell--wide-player:has(.hall-of-fame-screen) {
+    max-width: 76rem;
+  }
+
+  .app-shell--wide-player
+    .hall-of-fame-screen
+    :is(.hall-of-fame-screen__title-row, .hall-of-fame-screen__panel) {
+    max-width: 66rem;
+  }
+
+  .app-shell--wide-player .hall-of-fame-screen__tabs {
+    max-width: 28rem;
+  }
+
+  .app-shell--wide-player .hall-of-fame-screen__season-list:has(> :nth-child(2)),
+  .app-shell--wide-player .hall-of-fame-screen__achievement-sections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 0.8rem;
+  }
+
+  .app-shell--wide-player .hall-of-fame-screen__season-card:has([aria-expanded='true']) {
+    grid-column: 1 / -1;
+  }
+
+  .app-shell--wide-player .hall-of-fame-screen__season-main {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .app-shell--wide-player .hall-of-fame-screen__winner-block {
+    grid-column: 1 / -1;
+  }
+
+  .app-shell--wide-player .hall-of-fame-screen__season-facts {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .app-shell--wide-player .hall-of-fame-screen__featured-grid {
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  }
+}

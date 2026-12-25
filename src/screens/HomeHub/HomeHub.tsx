@@ -223,7 +223,9 @@ function HomeHubAssetLayer({
   return (
     <>
       <div className="homehub-content home-hub">
-        <div className="home-hub__hero" aria-hidden="true" />
+        <div className="home-hub__hero">
+          {menuVisible && !submenu && <h1 className="home-hub__tablet-title">The Big Eye</h1>}
+        </div>
         {menuVisible && (
           <nav className="home-hub__buttons" aria-label={submenu?.label ?? 'Main menu'}>
             {submenu ? (

@@ -1004,3 +1004,54 @@ body.high-contrast {
   color: #a5b4fc;
   font-size: 1.4rem;
 }
+.settings-layout-group {
+  display: contents;
+}
+
+.settings-layout-group > h2 {
+  display: none;
+}
+
+@media (min-width: 720px) {
+  .app-shell--wide-player:has(.settings-screen--basic) {
+    max-width: 72rem;
+  }
+
+  .app-shell--wide-player .settings-screen--basic :is(.settings-screen__header, .settings-content) {
+    width: min(100%, 64rem);
+    padding-inline: clamp(1rem, 3vw, 2rem);
+  }
+
+  .app-shell--wide-player .settings-content--flat {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1rem;
+  }
+
+  .app-shell--wide-player
+    .settings-content--flat
+    > :not(.settings-layout-group, .settings-row--legal) {
+    grid-column: 1 / -1;
+  }
+
+  .app-shell--wide-player .settings-layout-group {
+    display: grid;
+    align-content: start;
+    gap: 0.55rem;
+    padding: 0.85rem;
+    border: 1px solid rgba(205, 190, 236, 0.16);
+    border-radius: 1rem;
+    background: rgba(26, 19, 36, 0.72);
+  }
+
+  .app-shell--wide-player .settings-layout-group > h2 {
+    display: block;
+    margin: 0 0 0.3rem;
+    font-size: 0.95rem;
+  }
+
+  .app-shell--wide-player .settings-layout-group .settings-select {
+    max-width: min(11.5rem, 48%);
+  }
+}

@@ -262,3 +262,81 @@ test('the rules handbook places the broadcast and reference side by side on desk
   await expect(handbook).toHaveCSS('display', 'block')
   await expect(secondChannel).toHaveAttribute('aria-pressed', 'true')
 })
+
+test('home destinations use their tablet layouts and preserve phone controls', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('./')
+  const home = page.getByRole('navigation', { name: 'Main menu' })
+  await expect(home).toBeVisible({ timeout: 45_000 })
+  await closeDebugPanelIfOpen(page)
+  await dismissPermissionPromptIfPresent(page)
+  await expect(home).toHaveCSS('display', 'grid')
+  await expect(page.locator('#intro-hub')).toHaveCSS('display', 'flex')
+  await expect(page.getByRole('heading', { name: 'The Big Eye' })).toBeVisible()
+  await expect
+    .poll(() =>
+      page
+        .locator('#intro-hub')
+        .getByRole('button', { name: 'Settings' })
+        .evaluate((element) => getComputedStyle(element, '::after').content)
+    )
+    .toContain('Settings')
+
+  await openProfileCreationForm(page)
+  await page.getByLabel('Display Name').fill('Tablet Profile')
+  await page.getByRole('spinbutton', { name: 'Character age', exact: true }).fill('28')
+  await page.getByRole('spinbutton', { name: 'Your real age', exact: true }).fill('28')
+  await page.getByLabel('Location', { exact: false }).first().fill('QA Test City')
+  await page.getByLabel('Sex (Reality storylines)').selectOption('Male')
+  await page.getByRole('button', { name: 'Save Profile', exact: true }).click()
+  await page.goto('./#/profile')
+  const profile = page.locator('.profile-screen--overview')
+  await expect(profile.getByRole('heading', { name: 'My profile' })).toBeVisible()
+  expect((await profile.boundingBox())!.width).toBeGreaterThan(750)
+
+  await page.goto('./#/settings')
+  const settings = page.locator('.settings-content--flat')
+  await expect(settings).toHaveCSS('display', 'grid')
+  const gameplay = settings.getByRole('region', { name: 'Gameplay' })
+  const display = settings.getByRole('region', { name: 'Display and accessibility' })
+  await expect(display.getByRole('checkbox', { name: 'Toggle Replay tutorials' })).toBeVisible()
+  expect((await gameplay.boundingBox())!.x).toBeLessThan((await display.boundingBox())!.x)
+
+  await page.goto('./#/leaderboard')
+  await page.getByRole('tab', { name: 'Achievements' }).click()
+  const achievements = page.getByRole('region', { name: 'Achievements' })
+  await expect(achievements).toBeVisible()
+  expect((await achievements.boundingBox())!.width).toBeGreaterThan(750)
+
+  await page.goto('./#/store')
+  const marketplace = page.getByRole('navigation', { name: 'Store categories' })
+  await expect(marketplace).toHaveCSS('flex-wrap', 'wrap')
+  const membership = page.locator('.vip-store__vip-showcase')
+  await expect(membership).toBeVisible()
+  await expect(membership).toHaveCSS(
+    'grid-template-areas',
+    '"intro collection" "purchase collection"'
+  )
+
+  await page.goto('./#/rules')
+  await expect(page.locator('.rules-broadcast')).toHaveCSS('display', 'grid')
+  await page.setViewportSize({ width: 800, height: 1280 })
+  await expect(page.locator('.rules-broadcast')).toHaveCSS('display', 'block')
+
+  await page.route('**/*', (route) =>
+    route.request().resourceType() === 'media' ? route.fulfill({ status: 204 }) : route.continue()
+  )
+  await page.goto('./#/credits')
+  const creditList = page.getByRole('complementary', { name: 'Credits' })
+  await expect(creditList).toBeVisible()
+  const film = (await page.locator('.credits-media').boundingBox())!
+  expect(film.width / film.height).toBeCloseTo(9 / 16, 2)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(creditList).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Skip credits' })).toBeInViewport()
+
+  await page.goto('./#/settings')
+  await expect(settings).toHaveCSS('display', 'flex')
+  await expect(settings.getByRole('checkbox', { name: 'Toggle Replay tutorials' })).toBeVisible()
+})

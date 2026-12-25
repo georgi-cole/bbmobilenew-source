@@ -33,7 +33,7 @@
 
   .app-shell--wide-player .diary-room__shell {
     width: 100%;
-    max-width: 72rem;
+    max-width: 65rem;
     margin-inline: auto;
   }
 
@@ -48,49 +48,50 @@
 
   .app-shell--wide-player .diary-room__body:has(> .diary-room__confess) {
     display: grid;
-    grid-template-columns: minmax(12rem, 0.62fr) minmax(0, 1.38fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    column-gap: clamp(1rem, 3vw, 2rem);
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 0.75rem;
   }
 
   .app-shell--wide-player .diary-room__tabs {
-    grid-column: 1 / -1;
+    width: min(100%, 22rem);
   }
 
   .app-shell--wide-player .diary-room__body::before {
     display: none;
   }
 
-  .app-shell--wide-player .diary-room__body:has(> .diary-room__confess)::before {
-    display: block;
-    position: relative;
-    inset: auto;
-    grid-area: 2 / 1;
-    align-self: center;
-    width: 100%;
-    max-height: 100%;
-    aspect-ratio: 2 / 3;
-    box-sizing: border-box;
-    border-width: 6px;
-    border-radius: 0.65rem;
-    opacity: 0.75;
-  }
-
   .app-shell--wide-player .diary-room__confess {
-    grid-area: 2 / 2;
+    --diary-scene-art: clamp(10rem, 27%, 16rem);
+    --diary-scene-padding: clamp(0.9rem, 2vw, 1.4rem);
+    isolation: isolate;
     min-width: 0;
     min-height: 0;
-    gap: 0.8rem;
-    padding: clamp(0.75rem, 1.6vw, 1.15rem);
+    gap: 0.85rem;
+    padding: var(--diary-scene-padding);
+    padding-inline-start: calc(var(--diary-scene-art) + var(--diary-scene-padding));
     border: 1px solid rgba(205, 190, 236, 0.16);
     border-radius: 1rem;
-    background: linear-gradient(160deg, rgba(33, 24, 45, 0.68), rgba(11, 8, 18, 0.9));
-    overflow-y: auto;
+    background: linear-gradient(145deg, #20182e, #100c19 62%);
+    box-shadow: 0 1.2rem 3rem #0005;
+  }
+
+  .app-shell--wide-player .diary-room__confess::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: -1;
+    width: var(--diary-scene-art);
+    border-radius: 1rem 0 0 1rem;
+    background:
+      linear-gradient(90deg, #100c1920 35%, #1b1426 100%),
+      var(--diary-room-confessional-painting) center 40% / cover;
+    pointer-events: none;
   }
 
   .app-shell--wide-player .diary-room__chat {
-    flex-basis: 5rem;
-    min-height: 5rem;
+    flex: 0 1 auto;
+    max-height: clamp(8rem, 43dvh, 24rem);
     padding-inline: 0.2rem;
     overscroll-behavior: contain;
   }
@@ -105,6 +106,9 @@
 
   .app-shell--wide-player .diary-room__confess-form {
     flex-shrink: 0;
+    margin-top: 0;
+    padding-top: 0.65rem;
+    border-top: 1px solid rgba(205, 190, 236, 0.14);
   }
 
   .app-shell--wide-player .diary-room__textarea {
