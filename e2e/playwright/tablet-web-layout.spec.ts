@@ -299,14 +299,18 @@ test('home destinations use their tablet layouts and preserve phone controls', a
       expect(bounds[edge]).toBeCloseTo(frame[edge], 0)
     }
   }
-  await expect
-    .poll(() =>
-      page
-        .locator('#intro-hub')
-        .getByRole('button', { name: 'Settings' })
-        .evaluate((element) => getComputedStyle(element, '::after').content)
-    )
-    .toContain('Settings')
+  const homeArtwork = page.locator('.homehub-intro-bg--active .homehub-intro-bg__art')
+  await expect(homeArtwork).toBeVisible()
+  await expect(homeArtwork).toHaveCSS('object-fit', 'contain')
+  const settingsChip = page.getByRole('group', { name: 'Home utilities' }).getByRole('button', {
+    name: 'Settings',
+  })
+  await expect(settingsChip).toBeVisible()
+  const tooltipContent = () =>
+    settingsChip.evaluate((element) => getComputedStyle(element, '::after').content)
+  await expect.poll(tooltipContent).toBe('none')
+  await settingsChip.hover()
+  await expect.poll(tooltipContent).toContain('Settings')
 
   await openProfileCreationForm(page)
   await page.getByLabel('Display Name').fill('Tablet Profile')
