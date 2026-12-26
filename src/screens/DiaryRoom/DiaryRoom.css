@@ -432,6 +432,8 @@
 /* ── Tabs ────────────────────────────────────────────────────────────────── */
 .diary-room__tabs {
   display: flex;
+  flex-shrink: 0;
+  padding-inline: 16px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 

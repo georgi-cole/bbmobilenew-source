@@ -876,7 +876,7 @@ export default function LiveSeasonConversation({
             locale={bg ? 'bg' : 'en'}
             href="#/store?product=vip"
             sync={syncLiveSeasonVip}
-            onVerified={() => void liveSeasonClient.refresh()}
+            onVerified={() => void liveSeasonClient.refresh({ afterVipVerification: true })}
           />
         )}
         {!fallbackReason && !phaseOpen && (

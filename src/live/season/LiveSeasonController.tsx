@@ -149,7 +149,8 @@ export default function LiveSeasonController({
       .then(async (proof) => {
         if (!proof || request.signal.aborted) return
         const response = await syncLiveSeasonVip(proof, request.signal)
-        if (response.ok && !request.signal.aborted) await liveSeasonClient.refresh()
+        if (response.ok && !request.signal.aborted)
+          await liveSeasonClient.refresh({ afterVipVerification: true })
       })
       .catch(() => undefined)
     return () => request.abort()
