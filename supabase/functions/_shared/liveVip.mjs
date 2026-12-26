@@ -3,6 +3,8 @@ import { createHash, sign } from 'node:crypto'
 
 const googleTokenUrl = 'https://oauth2.googleapis.com/token'
 const googleScope = 'https://www.googleapis.com/auth/androidpublisher'
+const vipTrialProductId = 'com.georgicole.thebigeye.vip.trial90d'
+const vipTrialDurationMs = 90 * 24 * 60 * 60 * 1000
 
 /** Only the store can establish the purchase. The client supplies evidence, never the tier. */
 export function createLiveVipVerifier({
@@ -98,6 +100,11 @@ export function createLiveVipVerifier({
       (purchase.obfuscatedExternalAccountId && purchase.obfuscatedExternalAccountId !== owner)
     )
       return null
+    if (input.productId === vipTrialProductId) {
+      const purchasedAt = Number(purchase.purchaseTimeMillis)
+      if (!Number.isFinite(purchasedAt) || purchasedAt + vipTrialDurationMs <= Date.now())
+        return null
+    }
     return createHash('sha256')
       .update('android:' + input.proof)
       .digest('hex')
@@ -109,4 +116,5 @@ export const liveVipProductIds = (override) => [
   ...[1849, 1699, 1549, 1399, 1249, 1099, 949, 799, 649, 499].map(
     (tier) => 'com.georgicole.thebigeye.vip.upgrade' + tier
   ),
+  vipTrialProductId,
 ]

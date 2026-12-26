@@ -41,6 +41,31 @@ platform environment files. Checkout displays the localized price returned by Ap
 Set the normal VIP price below the combined price of the standalone products.
 VIP is a permanent bundle, not a subscription.
 
+### Google Play VIP tester grant
+
+The original game has no VIP subscription. For one-time tester access, create the
+Google Play in-app product `com.georgicole.thebigeye.vip.trial90d` as an active,
+non-consumable one-time product. It is intentionally excluded from the public
+store catalog and checkout. Configure its price in Play Console before creating
+the promotion; no price is implied by the client code.
+
+Create the 50 promo codes for this product with a 90-day redemption deadline.
+The app grants VIP through 90 days after Google Play's transaction purchase
+date, acknowledges the purchase, and then expires the grant without renewal.
+Each code redeems the product once, so distribute one code per tester account.
+The existing lifetime VIP SKU remains permanent.
+
+The app checks the Play purchase time and caches its expiry for offline use.
+Live Chat also verifies the tester product against Google Play and rejects it
+once its 90-day window ends.
+
+To end a tester's grant early, find its order ID in Play Console order
+management using the tester's email or order ID, then use Google Play
+Developer API `orders.refund` with `revoke=true`. This refunds the order and
+immediately revokes the one-time product in Google Play. The app removes the
+grant on its next online ownership refresh. An offline app can continue using
+its cached grant until it reconnects or the 90 days end.
+
 ### Reality Mode preview
 
 Create a separate zero-price, non-consumable **3-day Trial** in App Store Connect

@@ -91,7 +91,7 @@ import {
 } from '../services/diagnostics/gamePerformanceDiagnostics'
 import { minigameSessionMiddleware } from './minigameSessionMiddleware'
 import { eyeoleanPowerMiddleware } from './eyeoleanPowerMiddleware'
-import vipReducer, { loadVipState } from './vipSlice'
+import vipReducer, { expireVipTrial, loadVipState } from './vipSlice'
 import { saveCachedVipEntitlement } from '../vip/vipStorage'
 import {
   BROADCAST_CONFIG_STORAGE_KEY,
@@ -389,6 +389,27 @@ let prevProfiles = store.getState().profiles
 let prevAds = store.getState().ads
 // Persist permanent purchase entitlements whenever they change.
 let prevVip = store.getState().vip
+let vipTrialExpiryTimer: ReturnType<typeof setTimeout> | null = null
+const MAX_TIMEOUT_DELAY = 2_147_000_000
+function scheduleVipTrialExpiry(expiresAt: string | null | undefined): void {
+  if (vipTrialExpiryTimer !== null) clearTimeout(vipTrialExpiryTimer)
+  vipTrialExpiryTimer = null
+  if (isPracticeDayRuntime || !expiresAt) return
+  const expiry = Date.parse(expiresAt)
+  if (!Number.isFinite(expiry)) return
+  const remaining = expiry - Date.now()
+  vipTrialExpiryTimer = setTimeout(
+    () => {
+      if (expiry <= Date.now()) {
+        store.dispatch(expireVipTrial())
+      } else {
+        scheduleVipTrialExpiry(expiresAt)
+      }
+    },
+    Math.max(0, Math.min(remaining, MAX_TIMEOUT_DELAY))
+  )
+}
+scheduleVipTrialExpiry(store.getState().vip.vipTrialExpiresAt)
 // Persist active mode runs whenever the game slice changes.
 let prevGame = store.getState().game
 let prevBroadcastOverrides = store.getState().game.broadcastOverrides
@@ -475,9 +496,12 @@ store.subscribeImmediate(() => {
     prevVip = current.vip
     saveCachedVipEntitlement({
       isActive: current.vip.isActive,
+      isPermanentVipOwned: current.vip.isPermanentVipOwned === true,
+      vipTrialExpiresAt: current.vip.vipTrialExpiresAt ?? null,
       entitlements: current.vip.entitlements,
       lastVerifiedAt: current.vip.lastVerifiedAt,
     })
+    scheduleVipTrialExpiry(current.vip.vipTrialExpiresAt)
   }
   const resumableStateChanged =
     current.game !== prevGame ||
