@@ -3181,7 +3181,7 @@ export default function SocialPanelV2() {
           </section>
         </div>
 
-        <footer className="sp2-footer sp2-footer--unified" data-reality-tutorial="footer">
+        <footer className="sp2-footer sp2-footer--unified">
           {pregnancyCelebration && (
             <span className="sp2-pregnancy-burst" aria-hidden="true">
               🤰 ✨ 🍼 💜 ✨

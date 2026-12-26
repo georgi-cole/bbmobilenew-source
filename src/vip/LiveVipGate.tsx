@@ -13,6 +13,8 @@ const copy = {
     verify: 'Already VIP?',
     retry: 'Check again',
     checking: 'Checking your VIP…',
+    owned: 'VIP is active in the Marketplace.',
+    failed: 'Live Chat could not verify your VIP access. Check again to reconnect.',
     missing: 'Restore purchases in the Marketplace, then check again.',
   },
   bg: {
@@ -22,6 +24,8 @@ const copy = {
     verify: 'Вече имаш VIP?',
     retry: 'Провери отново',
     checking: 'Проверяваме твоя VIP…',
+    owned: 'VIP е активен в Marketplace.',
+    failed: 'Live Chat не успя да потвърди VIP достъпа ви. Проверете отново, за да се свържете.',
     missing: 'Възстанови покупките в магазина и провери отново.',
   },
   fr: {
@@ -31,6 +35,9 @@ const copy = {
     verify: 'Déjà VIP ?',
     retry: 'Vérifier à nouveau',
     checking: 'Vérification de votre accès VIP…',
+    owned: 'Votre accès VIP est actif dans la boutique.',
+    failed:
+      'Le chat en direct n’a pas pu vérifier votre accès VIP. Réessayez pour vous reconnecter.',
     missing: 'Restaurez vos achats dans la boutique, puis vérifiez à nouveau.',
   },
 }
@@ -50,7 +57,7 @@ export default function LiveVipGate({
   const titleId = useId()
   const ownsVip = useAppSelector((state) => state.vip?.isActive === true)
   const request = useRef<AbortController | null>(null)
-  const [state, setState] = useState<'idle' | 'checking' | 'failed'>('idle')
+  const [state, setState] = useState<'idle' | 'checking' | 'missing' | 'failed'>('idle')
 
   async function verify() {
     if (request.current && !request.current.signal.aborted) return
@@ -60,11 +67,16 @@ export default function LiveVipGate({
     try {
       const proof = await getLiveVipPurchaseProof()
       controller.signal.throwIfAborted()
-      if (!proof || !(await sync(proof, controller.signal)).ok) {
+      if (!proof) {
+        setState('missing')
+        return
+      }
+      const response = await sync(proof, controller.signal)
+      controller.signal.throwIfAborted()
+      if (!response.ok) {
         setState('failed')
         return
       }
-      controller.signal.throwIfAborted()
       setState('idle')
       onVerified()
     } catch {
@@ -80,6 +92,9 @@ export default function LiveVipGate({
     return () => request.current?.abort()
   }, [ownsVip])
 
+  const checking = state === 'checking'
+  const error = state === 'missing' || state === 'failed'
+
   return (
     <section className="live-vip-gate" aria-labelledby={titleId}>
       <div className="live-vip-gate__intro" role="status">
@@ -88,11 +103,11 @@ export default function LiveVipGate({
         </span>
         <div>
           <h4 id={titleId}>{ui.title}</h4>
-          <p>{ui.detail}</p>
+          <p>{ownsVip ? ui.owned : ui.detail}</p>
         </div>
       </div>
       <div className="live-vip-gate__actions">
-        {(!ownsVip || state === 'failed') && (
+        {!ownsVip && (
           <a className="marketplace-vip-button live-vip-gate__offer" href={href}>
             {ui.store}
           </a>
@@ -101,15 +116,15 @@ export default function LiveVipGate({
           type="button"
           className="live-vip-gate__restore"
           onClick={() => void verify()}
-          disabled={state === 'checking'}
-          aria-busy={state === 'checking'}
+          disabled={checking}
+          aria-busy={checking}
         >
-          {state === 'checking' ? ui.checking : state === 'failed' ? ui.retry : ui.verify}
+          {checking ? ui.checking : ownsVip || error ? ui.retry : ui.verify}
         </button>
       </div>
-      {state === 'failed' && (
+      {error && (
         <p className="live-vip-gate__notice" role="status">
-          {ui.missing}
+          {!ownsVip && state === 'missing' ? ui.missing : ui.failed}
         </p>
       )}
     </section>

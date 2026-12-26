@@ -19,6 +19,8 @@ const mocked = vi.hoisted(() => ({
   configure: vi.fn(),
   retry: vi.fn(),
   refresh: vi.fn(),
+  getVipProof: vi.fn(),
+  syncVip: vi.fn(),
   moves: vi.fn(),
   dispatch: vi.fn(),
   reportFrom: vi.fn(),
@@ -52,6 +54,14 @@ vi.mock('./runtime', () => ({
   get isLiveSeasonRuntime() {
     return mocked.local
   },
+}))
+vi.mock('../../vip/vipPurchaseService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../vip/vipPurchaseService')>()),
+  getLiveVipPurchaseProof: mocked.getVipProof,
+}))
+vi.mock('./pilotTransport', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./pilotTransport')>()),
+  syncLiveSeasonVip: mocked.syncVip,
 }))
 vi.mock('./commands', () => ({ getLiveConversationMoves: mocked.moves }))
 vi.mock('./context', () => ({
@@ -121,6 +131,8 @@ beforeEach(() => {
   mocked.configure.mockResolvedValue(undefined)
   mocked.retry.mockResolvedValue(undefined)
   mocked.refresh.mockResolvedValue(undefined)
+  mocked.getVipProof.mockReset().mockResolvedValue(null)
+  mocked.syncVip.mockReset()
   mocked.moves.mockReturnValue({
     social: {},
     alliances: {},
@@ -871,6 +883,47 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(history.compareDocumentPosition(gate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(gate).getByRole('button', { name: 'Already VIP?' })).toBeVisible()
     expect(screen.queryByRole('textbox', { name: 'Your message' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the owned VIP purchase visible and retries Live verification after a failed sync', async () => {
+    mocked.language = 'en-US'
+    mocked.state.vip = { ...mocked.state.vip, isActive: true }
+    mocked.client.session!.available = false
+    mocked.client.session!.reason = 'vip_required'
+    const proof = { platform: 'ios', productId: 'vip', proof: 'store-proof' }
+    mocked.getVipProof.mockResolvedValue(proof)
+    mocked.syncVip
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ active: true }))
+    render(<LiveSeasonConversation target={lia} />)
+
+    const gate = within(screen.getByRole('region', { name: 'Live Chat pauses here' }))
+    expect(gate.getByText('VIP is active in the Marketplace.')).toBeVisible()
+    expect(await gate.findByText(/could not verify your VIP access/)).toBeVisible()
+    expect(gate.queryByRole('link', { name: 'Explore VIP' })).not.toBeInTheDocument()
+    expect(gate.queryByText(/restore purchases/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Your message' })).not.toBeInTheDocument()
+    expect(mocked.refresh).not.toHaveBeenCalled()
+
+    fireEvent.click(gate.getByRole('button', { name: 'Check again' }))
+    await waitFor(() =>
+      expect(mocked.refresh).toHaveBeenCalledExactlyOnceWith({ afterVipVerification: true })
+    )
+    expect(mocked.syncVip).toHaveBeenNthCalledWith(2, proof, expect.any(AbortSignal))
+    expect(gate.queryByText(/could not verify your VIP access/)).not.toBeInTheDocument()
+  })
+
+  it('offers purchase recovery when the Marketplace has no active VIP and no proof is found', async () => {
+    mocked.language = 'en-US'
+    mocked.client.session!.available = false
+    mocked.client.session!.reason = 'vip_required'
+    render(<LiveSeasonConversation target={lia} />)
+
+    const gate = within(screen.getByRole('region', { name: 'Live Chat pauses here' }))
+    fireEvent.click(gate.getByRole('button', { name: 'Already VIP?' }))
+    expect(await gate.findByText(/restore purchases in the Marketplace/i)).toBeVisible()
+    expect(gate.getByRole('link', { name: 'Explore VIP' })).toBeVisible()
+    expect(mocked.syncVip).not.toHaveBeenCalled()
   })
 
   it('offers only the exact pending request for recovery', async () => {

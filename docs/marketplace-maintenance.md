@@ -44,6 +44,10 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-26 reviewed the VIP verification prompt in Live Chat. The prompt
+  acknowledges an active Marketplace purchase and lets the player retry Live
+  access verification. The existing VIP offer and reply limits apply.
+
 - 2026-12-22 reviewed the VIP Live reply allowances and optional ad recharge.
   The included game-day allowance follows the remaining cast, with a 90-reply
   UTC ceiling. After five free Social turns, Live Social replies cost one Energy.

@@ -232,9 +232,11 @@ export class LiveSeasonClient {
     )
   }
 
-  async refresh(): Promise<void> {
+  async refresh({ afterVipVerification = false } = {}): Promise<void> {
     const { seasonId, day } = this.state
     if (!this.enabled() || !seasonId) return
+    // A status request already in flight may have read the previous entitlement.
+    if (afterVipVerification) this.mutationSequence += 1
     const epoch = this.scopeEpoch
     const inFlight = this.refreshInFlight
     if (inFlight) {
@@ -294,7 +296,11 @@ export class LiveSeasonClient {
         return
       this.update({ session, error: this.state.pending ? this.state.error : null })
     } catch (error) {
-      if (epoch === this.scopeEpoch && sequence === this.refreshSequence) {
+      if (
+        epoch === this.scopeEpoch &&
+        sequence === this.refreshSequence &&
+        mutation === this.mutationSequence
+      ) {
         const access =
           error instanceof LiveSeasonPreflightRejection &&
           error.message === 'tester_access_required'

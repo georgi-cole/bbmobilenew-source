@@ -144,6 +144,28 @@ describe('full-season local AI client', () => {
     expect(client.getSnapshot().session?.limit.vipReplies).toBeUndefined()
   })
 
+  it('reads Live access again when VIP was verified during an in-flight status request', async () => {
+    let finishPreviousRequest!: (result: Response) => void
+    const previousRequest = new Promise<Response>((resolve) => {
+      finishPreviousRequest = resolve
+    })
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(previousRequest)
+      .mockResolvedValueOnce(response(status()))
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+
+    const previousRefresh = client.refresh()
+    const vipRefresh = client.refresh({ afterVipVerification: true })
+    expect(fetchImpl).toHaveBeenCalledOnce()
+    finishPreviousRequest(response({ ...status(), available: false, reason: 'vip_required' }))
+    await Promise.all([previousRefresh, vipRefresh])
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(client.getSnapshot().session?.available).toBe(true)
+  })
+
   it('refreshes Confessional Power after a reply and skips generation once depleted', async () => {
     const before = status()
     before.limit.confessionalPower = { daily: 5, remaining: 1 }
