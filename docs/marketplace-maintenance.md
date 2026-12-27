@@ -44,6 +44,10 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-27 reviewed Live Chat follow-ups about nominations and Safety.
+  Housemates use the recorded game decision and their previous answer.
+  The existing VIP offer and Live Chat reply limits apply.
+
 - 2026-12-26 reviewed the VIP verification prompt in Live Chat. The prompt
   acknowledges an active Marketplace purchase and lets the player retry Live
   access verification. The existing VIP offer and reply limits apply.

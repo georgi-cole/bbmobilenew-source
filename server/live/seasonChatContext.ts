@@ -1,3 +1,5 @@
+import { getLohDecisionStage } from '../../src/social/lohReplacementWindow'
+import { compareSocialClock } from '../../src/social/reality/clock'
 import { Buffer } from 'node:buffer'
 import {
   LIVE_SEASON_TEST_POLICY,
@@ -348,8 +350,25 @@ const currentTargetTopic =
   /\b(?:(?:your|main|real|preferred)\s+(?:(?:main|real|preferred)\s+)?target|(?:are you|you are)\s+targeting)\b|(?:целта|мишената) ти|основната ти цел/u
 const explicitReplacement =
   /\b(?:replac\w*|backup|renominat\w*|backdoor)\b|заместни|замест[ив]|резервн/u
+const directPowerQuestion =
+  /^(?:who|what|which|whom|tell me|can you tell me|could you tell me|any (?:idea|clue)|do you know|кого|кой|кои|какъв|какви|кажи|можеш ли)(?:\s|[?:,])/u
 const nominationTopic =
-  /\b(?:nominat\w*|nominees?|noms|targets?|block|pawn|replacement)\b|put(?:ting)? (?:up|on the block)|want out|номин|мишен|цел|пешка/u
+  /\b(?:nominat\w*|noms|block|pawn|replacement|targets?)\b|\b(?:go(?:es|ing)? up|put(?:ting)? (?:up|on)|put(?:ting)? [\p{L}'’-]+ up|want out|tak(?:e|es|ing) (?:their|her|his) (?:place|spot))\b|номин|мишен|цел|пешка/u
+const speculativeOrPast =
+  /\b(?:if|would|should|maybe|did|was|were|happened|yesterday|already)\b|(?:^|\s)(?:ако|вчера|вече|бих|трябва)(?:\s|[?,])/u
+const powerClarification =
+  /^(?:(?:and|but|so|а|но)[,\s]+)*(?:huh|eh|what|why|how|who|which (?:one|of them)|what (?:do you mean|names)|(?:how|what|who) exactly|какво|как|кой|кого|защо|как точно)[?.!\s]*$/u
+const planningCorrection =
+  /^(?:that['’]?s why i(?: am|['’]m) asking[?.!\s]*$|i (?:know|said) (?:that )?(?:no one|nobody)(?: is| has been|['’]s)? (?:up|on the block|nomm?ed|nominated)\b)/u
+const nominationTiming =
+  /\b(?:noms|nominations?)\b.{0,45}\b(?:next|soon|haven['’]t happened|not yet|coming up)\b/u
+const recallPowerAnswer =
+  /\b(?:you (?:said|told me)|your (?:earlier|last) answer)\b.*\b(?:still|what did you mean|do you mean)\b/u
+const safetyReference =
+  /\b(?:use|using|play|playing|hold|keep) (?:it|the power)\b|(?:използваш|запазиш) (?:ли )?я/u
+const replacementTopic = /\btak(?:e|es|ing) (?:their|her|his) (?:place|spot)\b/u
+const congratulations =
+  /^(?:congrats|grats|congratulations|well done|well deserved|честито|браво)(?:[,!\s]+(?:baby|babe|well deserved|well done|on (?:your|the) win)){0,2}[\s!.,]*$/u
 const nominationClaim =
   /\b(?:nominat\w*|noms?|nominees?|targets?|block|pawn|replacement|on my (?:radar|list)|leaning toward)\b|\bput(?:ting)?\b[^.!?]{0,80}\bup\b|номинир|мишен|пешк|резерв/iu
 const assertedNomination =
@@ -535,33 +554,294 @@ function asksAboutSafetyPreference(text: string) {
   return safetyTopic.test(text) && safetyUse.test(text) && safetyPreference.test(text)
 }
 
-function followedANominationQuestion(
-  context: LiveSeasonContext,
+type PowerDecision = 'nomination' | 'safety'
+
+function powerQuestion(question: string): PowerDecision | undefined {
+  if (speculativeOrPast.test(question) || asksForEvictionOpinion(question)) return
+  if (safetyTopic.test(question)) {
+    if (
+      !asksAboutSafetyPreference(question) &&
+      ((directPowerQuestion.test(question) && safetyUse.test(question)) ||
+        ownSafetyQuestion.test(question) ||
+        /^(?:are|will|do|can) (?:you|u)\b.*\b(?:save|use|play|hold|keep)\b/u.test(question))
+    )
+      return 'safety'
+    return
+  }
+  if (
+    personalNominationQuestion.test(question) ||
+    nominationClarification.test(question) ||
+    (directPowerQuestion.test(question) && nominationTopic.test(question))
+  )
+    return 'nomination'
+}
+
+function isPowerFollowUp(question: string) {
+  return (
+    powerClarification.test(question) ||
+    planningCorrection.test(question) ||
+    nominationTiming.test(question) ||
+    safetyReference.test(question) ||
+    (namesRequest.test(question) && !/\b(?:group|alliance|pact)\b/u.test(question))
+  )
+}
+
+/** Only uninterrupted clarifications inherit a decision, even across a phase change. */
+function previousPowerQuestion(context: LiveSeasonContext, messages: readonly LiveSeasonMessage[]) {
+  const playerTurns = new Map(
+    messages
+      .filter(
+        (line) =>
+          line.role === 'user' &&
+          line.targetId === context.actor.id &&
+          line.day === context.day &&
+          !line.allianceId
+      )
+      .map(
+        (line) =>
+          [
+            line.requestId,
+            line.text ? { day: line.day, phase: line.phase, userText: line.text } : null,
+          ] as const
+      )
+  )
+  const outcomes = new Map(
+    (context.actor.canonicalConversation ?? [])
+      .filter((entry) => entry.day === context.day && !entry.allianceId)
+      .map((entry) => [entry.requestId, entry] as const)
+  )
+  // Both sources are chronological. Canonical entries overwrite provisional
+  // dialogue for the same request and may include actions taken outside the chat.
+  const turns = [...new Set([...playerTurns.keys(), ...outcomes.keys()])]
+    .map((id) => {
+      const row = outcomes.get(id)
+      const line = playerTurns.get(id)
+      return row ? { ...row, userText: row.userText ?? line?.userText } : line
+    })
+    .filter((line) => line != null)
+    .sort(compareSocialClock)
+  for (const turn of turns.slice(-5).reverse()) {
+    const text = questionWithoutGreeting(turn.userText ?? '')
+    const recorded = 'powerDecision' in turn ? turn.powerDecision : undefined
+    const kind = powerQuestion(text) ?? recorded?.kind
+    if (kind) return { kind, text, phase: turn.phase }
+    if (!isPowerFollowUp(text)) return
+  }
+}
+
+export function groundPowerDecision(
+  request: LiveSeasonChatRequest,
   messages: readonly LiveSeasonMessage[]
-) {
-  const recentQuestions = messages
-    .filter(
-      (message) =>
-        message.day === context.day &&
-        message.role === 'user' &&
-        message.targetId === context.actor.id &&
-        !message.allianceId
+): NonNullable<ReturnType<typeof parseLiveSeasonReply>> | undefined {
+  const c = request.context
+  if (request.kind !== 'chat' || c.alliance) return
+  const question = questionForSpeaker(request)
+  if (asksAboutLiveVote(question) || isLiveAllianceRecruitmentQuestion(question)) return
+  const effect = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
+  const localized = (en: string, bg: string) => ({ text: c.language === 'bg' ? bg : en, effect })
+  if (
+    (['loh_results', 'democracia_results'].includes(c.phase) && c.actor.id === c.lohId) ||
+    (c.phase === 'pos_results' && c.actor.id === c.safetyWinnerId)
+  ) {
+    if (congratulations.test(question))
+      return localized('Thanks! I’m glad I pulled it off.', 'Благодаря! Радвам се, че успях.')
+  }
+  const direct =
+    powerQuestion(question) ??
+    (recallPowerAnswer.test(question)
+      ? safetyTopic.test(question)
+        ? 'safety'
+        : nominationTopic.test(question)
+          ? 'nomination'
+          : undefined
+      : undefined)
+  const prior =
+    !direct && isPowerFollowUp(question) ? previousPowerQuestion(c, messages) : undefined
+  const kind = direct ?? prior?.kind
+  if (
+    !kind ||
+    (prior?.kind === 'safety' && nominationTiming.test(question)) ||
+    (prior?.kind === 'nomination' && safetyReference.test(question)) ||
+    asksForCurrentEvictionPreference(c, question, prior?.text)
+  )
+    return
+
+  const openSafety = ['pos_results', 'pos_ceremony'].includes(c.phase)
+  const stage = c.nominationStage ?? getLohDecisionStage({ phase: c.phase })
+  const replacement = (value: string) =>
+    explicitReplacement.test(value) || replacementTopic.test(value)
+  const asksForReplacement = replacement(question) || (!!prior && replacement(prior.text))
+  const pastOpening = prior && getLohDecisionStage({ phase: prior.phase }) === 'opening'
+  if (kind === 'nomination') {
+    const publicBlock = revealedNominees(c)
+    if (
+      publicBlock.length &&
+      (stage === 'locked' ||
+        pastOpening ||
+        (stage === 'conditional_replacement' && !asksForReplacement && !prior))
+    ) {
+      const names = new Intl.ListFormat(c.language).format(
+        publicBlock.map((id) => c.cast.find((person) => person.id === id)?.name ?? id)
+      )
+      return localized(`The block right now is ${names}.`, `В момента номинираните са ${names}.`)
+    }
+    if (asksForReplacement || stage === 'replacement') {
+      if (c.activeIds.length === 4)
+        return localized(
+          'There’s no replacement nominee in the Final Four.',
+          'Във финалната четворка няма заместваща номинация.'
+        )
+      if (['diamond', 'coup'].includes(c.specialSafety ?? '') && c.safetyWinnerId) {
+        const holder = c.cast.find((person) => person.id === c.safetyWinnerId)
+        if (holder?.id === c.actor.id)
+          return localized(
+            'Safety gives me the replacement decision this time.',
+            'Този път Силата ми дава правото да избера заместник.'
+          )
+        if (holder && holder.id !== c.actor.id)
+          return holder.isHuman
+            ? localized(
+                'Safety gives you the replacement decision this time.',
+                'Този път Силата ти дава правото да избереш заместник.'
+              )
+            : localized(
+                `Safety gives ${holder.name} the replacement decision this time.`,
+                `Този път Силата дава на ${holder.name} правото да избере заместник.`
+              )
+      }
+    }
+    if (c.actor.id !== c.lohId) {
+      if (c.coLohIds?.includes(c.actor.id))
+        return localized(
+          'I share the leadership. I can only speak for my own part of the decision.',
+          'Делим лидерството. Мога да говоря само за моята част от решението.'
+        )
+      const holder = c.cast.find((person) => person.id === c.lohId)
+      if (!holder) return
+      return holder.isHuman
+        ? localized('You have that call as Leader.', 'Решението е твое като Лидер.')
+        : localized(
+            `${holder.name} has that call as Leader.`,
+            `Като Лидер, ${holder.name} взема решението.`
+          )
+    }
+    if (asksForReplacement && stage === 'opening')
+      return localized(
+        'I still have to name my opening nominees. There’s no replacement to name yet.',
+        'Още трябва да обявя първите си номинации. Засега няма кого да заменям.'
+      )
+  } else {
+    if (c.actor.id !== c.safetyWinnerId) {
+      const holder = c.cast.find((person) => person.id === c.safetyWinnerId)
+      if (!holder || !openSafety) return
+      return holder.isHuman
+        ? localized('You hold Safety. It’s your call.', 'Силата за спасение е у теб. Ти решаваш.')
+        : localized(
+            `${holder.name} holds Safety. It’s their call.`,
+            `Силата за спасение е у ${holder.name}. Решението е тяхно.`
+          )
+    }
+    if (!openSafety) {
+      const record = [...c.actor.events]
+        .reverse()
+        .find(
+          (event) =>
+            event.day === c.day &&
+            event.actorId === c.actor.id &&
+            ['CEREMONY_SAFETY_USED', 'CEREMONY_SAFETY_DECLINED'].includes(event.kind)
+        )
+      if (record?.kind === 'CEREMONY_SAFETY_DECLINED')
+        return localized(
+          'I held Safety and left the nominations as they were.',
+          'Запазих Силата и оставих номинациите така, както бяха.'
+        )
+      if (record && record.targetIds.length > 1) {
+        const names = new Intl.ListFormat(c.language).format(
+          record.targetIds.map((id) => c.cast.find((person) => person.id === id)?.name ?? id)
+        )
+        return localized(`I used Safety on ${names}.`, `Използвах Силата за ${names}.`)
+      }
+      const saved = c.cast.find((person) => person.id === (record?.targetIds[0] ?? c.safetySavedId))
+      if (saved?.id === c.actor.id)
+        return localized('I used Safety on myself.', 'Използвах Силата за себе си.')
+      if (saved?.isHuman)
+        return localized(
+          'I used Safety to take you off the block.',
+          'Използвах Силата, за да те сваля от блока.'
+        )
+      if (saved)
+        return localized(
+          `I used Safety to save ${saved.name}.`,
+          `Използвах Силата, за да спася ${saved.name}.`
+        )
+      if (
+        revealedNominees(c).length &&
+        ['pos_ceremony_results', 'social_2', 'live_vote'].includes(c.phase)
+      )
+        return localized(
+          'The Safety ceremony is over. The current nominees are set.',
+          'Церемонията за Силата приключи. Номинациите вече са ясни.'
+        )
+      return
+    }
+  }
+
+  const remembered = [...(c.actor.canonicalConversation ?? [])]
+    .reverse()
+    .find(
+      (entry) =>
+        !entry.allianceId &&
+        entry.day === c.day &&
+        entry.speakerId === c.actor.id &&
+        entry.powerDecision?.kind === kind &&
+        (entry.status === 'completed' || entry.status === 'declined')
     )
-    .slice(-4)
-    .map((message) => message.text)
-  const recentDecisions = (context.actor.canonicalConversation ?? [])
-    .filter((entry) => entry.day === context.day && !entry.allianceId)
-    .slice(-4)
-    .map((entry) => entry.userText ?? '')
-  return [...recentQuestions, ...recentDecisions].some((text) => {
-    const question = questionWithoutGreeting(text)
-    return (
-      personalNominationQuestion.test(question) ||
-      nominationClarification.test(question) ||
-      (/^(?:who|what|which|tell me|ask loh)\b/u.test(question) &&
-        /\b(?:nominat\w*|noms|targets?|block|replacement)\b/u.test(question))
+  if (remembered?.powerDecision?.current) {
+    if (nominationTiming.test(question) && stage === 'opening')
+      return localized(
+        'The ceremony is still ahead. I’m making the opening nominations, and my answer from earlier still stands.',
+        'Церемонията още предстои. Аз решавам първите номинации и отговорът ми от по-рано остава в сила.'
+      )
+    if (/^(?:eh|huh|what|какво)[?.!\s]*$/u.test(question))
+      return localized(
+        `Here’s what I meant. ${remembered.reply}`,
+        `Ето какво имах предвид. ${remembered.reply}`
+      )
+    const lead =
+      kind === 'safety'
+        ? localized(
+            'It’s still my call at the Safety ceremony.',
+            'Решението на церемонията за Силата е мое.'
+          )
+        : stage === 'opening'
+          ? localized('I’m making the opening nominations.', 'Аз решавам първите номинации.')
+          : stage === 'replacement'
+            ? localized(
+                'I’m making the replacement decision.',
+                'Аз решавам кой влиза на мястото на спасения.'
+              )
+            : localized(
+                'That’s my backup plan if a spot opens.',
+                'Това е резервният ми план, ако се отвори място.'
+              )
+    return { ...lead, text: `${lead.text} ${remembered.reply}`.slice(0, 1200) }
+  }
+  if (prior && remembered)
+    return localized(
+      'That was my earlier answer. The decision has changed since then.',
+      'Това беше отговорът ми по-рано. Оттогава решението се промени.'
     )
-  })
+  const actionId = kind === 'nomination' ? 'ask_loh_target' : 'ask_safety_plan'
+  const intent = { kind: 'social' as const, actionId }
+  if (!bindLiveConversationMove(c, intent))
+    return localized(
+      'I can talk about what’s been announced. I can’t give you a plan at this point.',
+      'Мога да говоря за обявеното, но засега не мога да ти кажа какво планирам.'
+    )
+  return {
+    ...localized('I can tell you where I stand.', 'Мога да ти кажа какво мисля.'),
+    intent,
+  }
 }
 
 function hasUnconfirmedNominationNames(
@@ -1254,10 +1534,7 @@ function groundLiveSeasonReply(
     c.actor.id === c.lohId &&
     ((isDirectQuestion && !hypotheticalOrPast && asksAboutNominations) ||
       nominationClarification.test(question) ||
-      personalNominationQuestion.test(question) ||
-      (namesRequest.test(question) &&
-        !/\b(?:group|alliance|pact)\b/u.test(question) &&
-        followedANominationQuestion(c, messages)))
+      personalNominationQuestion.test(question))
   )
     return planInquiry({ kind: 'social', actionId: 'ask_loh_target' })
   const groundedReply = hasUnconfirmedNominationNames(c, reply.text, request.text)
@@ -1560,7 +1837,8 @@ export function prepareLiveSeasonReply(
         : { text: votePromiseQuestion(vote.subject.name, c.language), effect: zero }
     }
   }
-  const grounded = groundLiveSeasonReply(request, reply, messages)
+  const grounded =
+    groundPowerDecision(request, messages) ?? groundLiveSeasonReply(request, reply, messages)
   if (!grounded.intent || !request.context.moves) return grounded
   const intent = bindLiveConversationMove(request.context, grounded.intent)
   if (intent?.kind === 'alliance' && intent.actionId === 'found') {
@@ -1608,5 +1886,7 @@ export function resolveLiveSeasonReply(
   messages: readonly LiveSeasonMessage[]
 ): ReturnType<typeof prepareLiveSeasonReply> | null {
   const parsed = replyText && parseLiveSeasonReply(replyText, request.kind === 'initiative')
-  return parsed ? prepareLiveSeasonReply(request, parsed, messages) : liveAllianceLohReply(request)
+  return parsed
+    ? prepareLiveSeasonReply(request, parsed, messages)
+    : (groundPowerDecision(request, messages) ?? liveAllianceLohReply(request))
 }

@@ -5,9 +5,10 @@ import {
   buildLohConsultationSummary,
   executeHumanRealityAction,
 } from '../../social/reality/humanFlow'
-import { getEligibleNominationTargets, getLohDialogueCandidateIds } from '../../store/gameSlice'
+import { getEligibleNominationTargets } from '../../store/gameSlice'
 import { isCanonicalPlanningDay } from '../../ai/lohNominationPlan'
-import { getLohDecisionKey, getLohDecisionStage } from '../../social/lohReplacementWindow'
+import { getLohDecisionStage } from '../../social/lohReplacementWindow'
+import { inquiryDecisionKey, lohDecisionKey } from './powerDecision'
 import { getRuntimeSocialActionById } from '../../social/socialActionManager'
 import { validateSocialExecution } from '../../social/socialExecutionGuard'
 import { getSocialModuleAvailability } from '../../social/socialModuleAvailability'
@@ -95,51 +96,6 @@ function conversationAvailability(state: RootState, targetId: string): string | 
   const target = state.game.players.find((player) => player.id === targetId)
   if (!target || target.isUser || !active(target.status)) return 'That housemate is unavailable.'
   return null
-}
-
-function lohDecisionKey(state: RootState, targetId: string): string {
-  const stage = getLohDecisionStage(state.game)
-  const plan = state.game.lohSocialPlan
-  const currentTarget =
-    stage === 'replacement' || stage === 'conditional_replacement'
-      ? plan?.backupTargetId
-      : plan?.currentTargetId
-  return getLohDecisionKey(
-    state.game,
-    currentTarget ?? null,
-    getLohDialogueCandidateIds(state.game, targetId, stage)
-  )
-}
-
-function inquiryDecisionKey(
-  state: RootState,
-  targetId: string,
-  actionId: string | undefined
-): string | undefined {
-  if (actionId === 'ask_loh_target' && state.game.lohId === targetId)
-    return JSON.stringify([actionId, state.game.week, targetId, lohDecisionKey(state, targetId)])
-  if (actionId === 'ask_safety_plan' && state.game.posWinnerId === targetId) {
-    const changedRequest = [...(state.social.actionHistory ?? [])]
-      .reverse()
-      .find(
-        (entry) =>
-          entry.week === state.game.week &&
-          entry.targetId === targetId &&
-          ['ask_use_safety', 'ask_hold_safety'].includes(entry.actionId) &&
-          entry.outcome === 'success'
-      )
-    return JSON.stringify([
-      actionId,
-      state.game.week,
-      targetId,
-      [...state.game.nomineeIds].sort(),
-      state.game.povSavedId ?? null,
-      [...(state.game.povProtectedIds ?? [])].sort(),
-      ['pos_results', 'pos_ceremony'].includes(state.game.phase) ? 'open' : 'closed',
-      changedRequest?.id ?? null,
-    ])
-  }
-  return undefined
 }
 
 function cachedInquiry(

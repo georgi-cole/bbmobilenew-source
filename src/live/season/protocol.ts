@@ -1,3 +1,4 @@
+import type { LohDecisionStage } from '../../social/lohReplacementWindow'
 import type { LiveConversationIntent, LiveConversationMoves } from './conversationTypes'
 
 /** Shared transport for the opt-in, loopback full-season playtest. No credentials in saves. */
@@ -56,6 +57,7 @@ export interface LiveSeasonContext {
   cast: LiveSeasonCastMember[]
   activeIds: string[]
   lohId: string | null
+  nominationStage?: LohDecisionStage
   nomineeIds: string[]
   safetyWinnerId: string | null
   safetySavedId: string | null
@@ -167,6 +169,7 @@ export interface LiveSeasonContext {
       reply: string
       status: string
       speakerId?: string
+      powerDecision?: { kind: 'nomination' | 'safety'; current: boolean }
       allianceId?: string
       audienceIds?: string[]
     }>

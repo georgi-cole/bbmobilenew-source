@@ -265,7 +265,7 @@ function validActorContinuity(actor: Record<string, unknown>): boolean {
           fields(
             entry,
             ['requestId', 'day', 'phase', 'reply', 'status'],
-            ['userText', 'speakerId', 'allianceId', 'audienceIds']
+            ['userText', 'speakerId', 'allianceId', 'audienceIds', 'powerDecision']
           ) &&
           isLiveSeasonId(entry.requestId) &&
           isLiveSeasonDay(entry.day) &&
@@ -274,6 +274,11 @@ function validActorContinuity(actor: Record<string, unknown>): boolean {
           text(entry.status, 32) &&
           (entry.userText === undefined || text(entry.userText, 800)) &&
           (entry.speakerId === undefined || isLiveSeasonId(entry.speakerId)) &&
+          (entry.powerDecision === undefined ||
+            (fields(entry.powerDecision, ['kind', 'current']) &&
+              object(entry.powerDecision) &&
+              ['nomination', 'safety'].includes(String(entry.powerDecision.kind)) &&
+              typeof entry.powerDecision.current === 'boolean')) &&
           (entry.allianceId === undefined || isLiveSeasonId(entry.allianceId)) &&
           (entry.audienceIds === undefined || strings(entry.audienceIds, 24))
       )) &&
@@ -348,6 +353,7 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
       ],
       [
         'coLohIds',
+        'nominationStage',
         'specialSafety',
         'doubleEviction',
         'socialAvailable',
@@ -377,6 +383,10 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
         strings(c.alliance.memberIds, 24)
       )) ||
     (c.coLohIds !== undefined && !strings(c.coLohIds, 4)) ||
+    (c.nominationStage !== undefined &&
+      !['opening', 'conditional_replacement', 'replacement', 'locked'].includes(
+        String(c.nominationStage)
+      )) ||
     (c.specialSafety !== undefined &&
       c.specialSafety !== null &&
       !['vip', 'diamond', 'coup', 'spotlight'].includes(String(c.specialSafety))) ||
