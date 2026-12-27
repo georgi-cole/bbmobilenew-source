@@ -180,6 +180,9 @@ describe('double-elimination social planning', () => {
 
     expect(plan?.agenda).toBe('nominations')
     expect(plan?.summary).toContain('Ally recommends Nova and Dex')
+    expect(plan?.recommendations).toEqual([{ advisorId: 'ally', targetIds: ['nova', 'dex'] }])
+    expect(plan?.sharedSummary).toContain('Ally recommends Nova and Dex')
+    expect(plan?.sharedSummary).not.toContain('previously told you')
     expect(plan?.summary).toContain(
       'Ally previously told you: “My nomination advice is Nova and Dex.”'
     )

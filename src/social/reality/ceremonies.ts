@@ -14,7 +14,7 @@ import { reconcileNemesisWithVoluntarySafety } from './relationshipAutonomy'
 import { evaluateRelationshipViolation } from '../relationshipViolation'
 import { getActiveFacadeAgreement } from './facadeAgreements'
 import { getDecisionRelationshipTags } from './decisionRelationships'
-import { getRealityProtectionAlliances } from './relationshipFacts'
+import { getRealityProtectionAlliances, openRealityAllianceBreaches } from './relationshipFacts'
 import { allianceKind, isCurrentAlliance } from './allianceIdentity'
 import {
   adjustRealityAllianceCommitment,
@@ -53,6 +53,7 @@ export interface RealityCeremonyInput extends RealityClock {
   targetIds: string[]
   participantIds?: string[]
   witnessIds: string[]
+  humanActorIds?: readonly string[]
   reason?: string
   tags?: string[]
   /** Complete legal alternatives at decision time, when the host has them. */
@@ -65,6 +66,8 @@ export interface RealityCeremonyInput extends RealityClock {
   /** Nominees the holder could save at this decision, including a possible self-save. */
   safetyEligibleTargetIds?: string[]
   safetyDecisionComplete?: boolean
+  /** Matched to the actual recipient after the ceremony executes. */
+  safetySaveChoices?: readonly import('../../ai/safetyDecision').SafetySaveReason[]
   publicEligible: boolean
 }
 
@@ -343,6 +346,50 @@ function applyAllianceSafetyCommitment(
       ) {
         continue
       }
+      const breach =
+        kind === 'SAFETY_USED'
+          ? openRealityAllianceBreaches(state, alliance.id).find(
+              (entry) =>
+                entry.actorId === targetId &&
+                entry.targetIds.some((id) => alliance.memberIds.includes(id))
+            )
+          : undefined
+      if (breach && alliance.memberIds.length >= 3) {
+        const safetySaveChoices = event.safetySaveChoices?.filter(
+          (choice) => choice.targetId === targetId
+        )
+        const earlierPosition = (alliance.history ?? state.events).find(
+          (entry) =>
+            entry.allianceBreachEventId === breach.id &&
+            entry.type === 'ALLIANCE_BETRAYAL_REACTION' &&
+            entry.actorId === actorId &&
+            entry.tags.includes('SUPPORTS_TARGET')
+        )
+        appendRealityEvent(state, {
+          day: event.day,
+          phase: event.phase,
+          type: 'ALLIANCE_SAFETY_FALLOUT',
+          allianceId: alliance.id,
+          allianceBreachEventId: breach.id,
+          actorId,
+          targetIds: [targetId],
+          participantIds: [...alliance.memberIds],
+          witnessIds: [],
+          visibility: 'GROUP_VISIBLE',
+          outcome: 'SYSTEM',
+          reason: event.id,
+          ...(safetySaveChoices?.length ? { safetySaveChoices } : {}),
+          tags: ['ALLIANCE', 'SAFETY', ...(earlierPosition ? ['PREVIOUSLY_OBJECTED'] : [])],
+          relatedFactIds: [],
+          relatedPromiseIds: [],
+          relatedThreadIds: [],
+          publicEligible: false,
+          juryEligible: true,
+        })
+        // The successful rescue creates personal gratitude, while shared trust
+        // follows the group's discussion and its existing commitments.
+        continue
+      }
       const targets = affectedByAlliance.get(alliance.id) ?? new Set<string>()
       targets.add(targetId)
       affectedByAlliance.set(alliance.id, targets)
@@ -410,6 +457,7 @@ function applyDecisionFallout(
   targetId: string,
   kind: 'NOMINATION' | 'SAFETY_ABANDON' | 'VOTE',
   violation: ReturnType<typeof evaluateRelationshipViolation>,
+  humanActorIds?: readonly string[],
   voluntaryAlliedNomination = false
 ): void {
   if (!event.actorId || violation.classification === 'NONE') return
@@ -421,6 +469,7 @@ function applyDecisionFallout(
       at: { day: event.day, phase: event.phase },
       sourceEventId: event.id,
       voluntaryAlliedNomination,
+      humanActorIds,
     })
     // The pact handler owns both commitment and relationship fallout. Romance
     // and promises without a shared pact still need one relationship consequence.
@@ -445,6 +494,57 @@ function applyDecisionFallout(
       reliability: severe ? -32 : 0,
     },
   })
+}
+
+/** A prior breach can remove formal protection while both players still share a group. */
+function linkNominationToAllianceDispute(
+  state: RealityDomainState,
+  event: RealitySocialEvent,
+  actorId: string,
+  nomineeId: string
+): void {
+  for (const alliance of Object.values(state.alliances)) {
+    if (
+      alliance.status === 'DISSOLVED' ||
+      !alliance.memberIds.includes(actorId) ||
+      !alliance.memberIds.includes(nomineeId)
+    )
+      continue
+    const history = alliance.history ?? state.events
+    if (
+      history.some(
+        (entry) =>
+          entry.type === 'ALLIANCE_NOMINATION_FALLOUT' &&
+          entry.reason === event.id &&
+          entry.targetIds.includes(nomineeId)
+      )
+    )
+      continue
+    const earlier = openRealityAllianceBreaches(state, alliance.id).find(
+      (entry) => entry.actorId === nomineeId && entry.targetIds.includes(actorId)
+    )
+    if (!earlier) continue
+    appendRealityEvent(state, {
+      day: event.day,
+      phase: event.phase,
+      type: 'ALLIANCE_NOMINATION_FALLOUT',
+      allianceId: alliance.id,
+      allianceBreachEventId: earlier.id,
+      actorId,
+      targetIds: [nomineeId],
+      participantIds: [...alliance.memberIds],
+      witnessIds: [],
+      visibility: 'GROUP_VISIBLE',
+      outcome: 'SYSTEM',
+      reason: event.id,
+      tags: ['ALLIANCE', 'NOMINATION'],
+      relatedFactIds: [],
+      relatedPromiseIds: [],
+      relatedThreadIds: [],
+      publicEligible: false,
+      juryEligible: true,
+    })
+  }
 }
 
 function applyCeremonyAftermath(
@@ -545,8 +645,11 @@ function applyCeremonyAftermath(
         targetId,
         'NOMINATION',
         violation,
+        input.humanActorIds,
         hasOutsiderChoice && groupAllies.has(targetId) && !violation.forcedChoice
       )
+      if (!violation.consentProtected)
+        linkNominationToAllianceDispute(state, event, actorId, targetId)
     }
   }
 
@@ -634,7 +737,7 @@ function applyCeremonyAftermath(
           hasAcceptedProtectionPromise(state, actorId, targetId, ['hold_safety']),
       })
       if (violation.consentProtected) event.tags.push(`consented_safety:${targetId}`)
-      applyDecisionFallout(state, event, targetId, 'SAFETY_ABANDON', violation)
+      applyDecisionFallout(state, event, targetId, 'SAFETY_ABANDON', violation, input.humanActorIds)
     }
   }
 
@@ -691,6 +794,10 @@ export function recordRealityCeremonyOutcome(
         [...event.targetIds].sort().join('|') === targetKey
     )
   if (duplicate) return duplicate
+  const safetySaveChoices =
+    input.kind === 'SAFETY_USED' && input.actorId
+      ? input.safetySaveChoices?.filter((choice) => input.targetIds.includes(choice.targetId))
+      : undefined
   const sequence = state.nextSequence
   const eventId = `reality-event-${sequence}`
   const factId = `fact:ceremony:${sequence}`
@@ -710,6 +817,9 @@ export function recordRealityCeremonyOutcome(
     visibility: 'CEREMONY_PUBLIC',
     outcome: 'SYSTEM',
     reason: input.reason ?? input.kind.toLowerCase().replaceAll('_', ' '),
+    ...(safetySaveChoices?.length
+      ? { safetySaveChoices: safetySaveChoices.map((choice) => ({ ...choice })) }
+      : {}),
     tags: [
       ...(input.tags ?? []),
       'ceremony',

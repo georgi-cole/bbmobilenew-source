@@ -64,6 +64,34 @@ export function toLiveAllianceManagementCommand(
     return 'Formal alliances last until ended; a timed alliance is not supported.'
   if (intent.leaveAllianceId && intent.actionId !== 'accept')
     return 'Choose an alliance departure only when accepting an invitation that needs a free slot.'
+  if (intent.actionId === 'sponsor_group') {
+    const sponsor = state.game.players.find((player) => player.id === command.targetId)
+    const third = state.game.players.find((player) => player.id === intent.subjectId)
+    if (
+      command.allianceId ||
+      intent.allianceId ||
+      intent.interactionId ||
+      intent.choiceId ||
+      intent.participantIds?.length ||
+      intent.name ||
+      !sponsor ||
+      !third ||
+      sponsor.isUser ||
+      third.isUser ||
+      third.id === sponsor.id ||
+      !active(sponsor.status) ||
+      !active(third.status)
+    )
+      return 'Choose a different active Hubmate for a private three-person proposal.'
+    return {
+      ...shared,
+      actorId: sponsor.id,
+      type: 'PROPOSE',
+      kind: 'FOUND',
+      memberIds: [sponsor.id, human.id, third.id],
+      sponsoredForId: human.id,
+    }
+  }
   if (intent.actionId === 'pact') {
     if (
       command.allianceId ||

@@ -228,6 +228,7 @@ describe('Reality alliance player-facing coordination', () => {
     })
     alliance.status = 'ACTIVE'
     const novaBefore = alliance.memberCommitment.nova
+    const liaPicks = ['mara', 'zoe']
 
     holdRealityAllianceStrategyMeeting(state, {
       allianceId: alliance.id,
@@ -240,19 +241,34 @@ describe('Reality alliance player-facing coordination', () => {
       at: { day: 4, phase: 'social_1' },
       sourceEventId: 'consult-1',
       excusedAbsentIds: ['nova'],
+      recommendations: [
+        { advisorId: 'lia', targetIds: liaPicks },
+        { advisorId: 'kai', targetIds: ['zoe'] },
+        { advisorId: 'nova', targetIds: ['ava'] },
+      ],
     })
+    liaPicks.reverse()
 
     expect(alliance.currentTargetIds).toEqual(['mara'])
     expect(alliance.fallbackTargetIds).toEqual(['zoe'])
     expect(alliance.memberPlanBeliefs.lia).toEqual(['target:mara', 'fallback:zoe'])
     expect(alliance.memberCommitment.nova).toBe(novaBefore)
-    expect(
-      state.events.some(
-        (event) =>
-          event.type === 'ALLIANCE_STRATEGY_MEETING' &&
-          event.reason.includes('nominations:consult-1')
-      )
-    ).toBe(true)
+    const meeting = state.events.find((event) => event.reason.includes('nominations:consult-1'))!
+    expect(meeting).toMatchObject({
+      type: 'ALLIANCE_STRATEGY_MEETING',
+      visibility: 'GROUP_VISIBLE',
+      participantIds: ['ava', 'lia', 'kai'],
+      allianceStrategy: {
+        agenda: 'nominations',
+        targetIds: ['mara'],
+        fallbackTargetIds: ['zoe'],
+        recommendations: [
+          { advisorId: 'lia', targetIds: ['mara', 'zoe'] },
+          { advisorId: 'kai', targetIds: ['zoe'] },
+        ],
+      },
+    })
+    expect(alliance.history).toContain(meeting)
   })
 
   it('lets a member give the alliance a private custom name', () => {

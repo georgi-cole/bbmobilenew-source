@@ -863,10 +863,17 @@ export interface GameState {
     /** Same command ledger for generated dialogue and guided conversation. */
     commandIds?: string[]
     conversationEntries?: import('../live/season/conversationTypes').LiveConversationEntry[]
+    /** The Inbox opener last selected for each private conversation. */
+    incomingOpenerByActor?: Record<string, string>
+    /** Last private player turn when the opener was selected, including an explicit reopen. */
+    incomingOpenerAfterTurnByActor?: Record<string, string>
     /** Likes on replies are kept with the season and keyed by their stable request ID. */
     likedLiveReplies?: string[]
     tasks?: import('../live/season/conversationTypes').LiveConversationTask[]
-  } & ({ classicHybrid?: never; weekendsEnabled: false } | { classicHybrid: true })
+  } & (
+    | { classicHybrid?: never; weekendsEnabled: false; houseStoryVersion?: 1 }
+    | { classicHybrid: true; houseStoryVersion?: never }
+  )
   /** Optional experimental juror presentation; does not change season rules. */
   tribunalViewingMode?: 'highlights' | 'full'
   /** Onboarding belongs to this season, independently of earlier profile tours. */
@@ -1063,6 +1070,8 @@ export interface GameState {
    * Cleared after the replacement nominee is confirmed.
    */
   povSavedId?: string | null
+  /** Holder-only rationale captured by the Safety decision, before relationships are updated. */
+  safetySaveChoices?: import('../ai/safetyDecision').SafetySaveChoice[]
   /** Nominees actually added after the Safety ceremony this week. This is
    * distinct from the original nomination block and powers truthful social
    * follow-ups about replacement nominations. */

@@ -205,6 +205,41 @@ describe('TVLog — bounded rendering', () => {
   })
 })
 describe('TVLog — refined on-demand module', () => {
+  it('opens the native Stories filter from the latest scene and renders a shared scene once', () => {
+    document.body.classList.add('experiment-game-chrome-refined')
+    try {
+      const story = {
+        id: 'story-1',
+        type: 'social' as const,
+        text: 'Lux admitted making it up.',
+        day: 'Day 2',
+        label: 'A word in confidence · A deal on shaky ground',
+        headline: 'Hub story',
+        recent: true,
+      }
+      render(
+        <TVLog
+          entries={[makeEvent(story), makeEvent({ id: 'day-3', text: 'Day 3 began.' })]}
+          storyEntries={[story]}
+          inlineVisible
+        />
+      )
+      const inline = screen.getByRole('list', { name: 'Game event log' })
+      expect(within(inline).getAllByRole('button', { name: /Lux admitted/ })).toHaveLength(1)
+      fireEvent.click(within(inline).getByRole('button', { name: /Hub story event/ }))
+      const log = screen.getByRole('dialog', { name: 'Game log' })
+      expect(within(log).getByRole('button', { name: 'Stories' })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      )
+      expect(within(log).getAllByRole('button', { name: /Lux admitted/ })).toHaveLength(1)
+      expect(within(log).getByText('Day 2')).toBeVisible()
+      expect(within(log).queryByText('Day 3 began.')).toBeNull()
+    } finally {
+      document.body.classList.remove('experiment-game-chrome-refined')
+    }
+  })
+
   it('keeps events off the main screen until the Log control is opened', async () => {
     document.body.classList.add('experiment-game-chrome-refined')
     const entries: TvEvent[] = [

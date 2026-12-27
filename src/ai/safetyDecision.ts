@@ -13,6 +13,96 @@ export interface SafetyDecisionBreakdown {
   factors: Record<string, NominationDecisionFactor>
 }
 
+export const SAFETY_DECISION_REASONS = [
+  'personal_connection',
+  'coalition_value',
+  'protection_commitment',
+  'lower_threat',
+  'strategic_trade',
+  'outside_advice',
+  'close_call',
+  'only_option',
+  'family',
+  'self_preservation',
+] as const
+
+export type SafetyDecisionReason = (typeof SAFETY_DECISION_REASONS)[number]
+
+export interface SafetySaveReason {
+  targetId: string
+  reason: SafetyDecisionReason
+}
+
+export interface SafetySaveChoice extends SafetySaveReason {
+  day: number
+  actorId: string
+}
+
+export function getRecordedSafetySaveChoices(
+  game: { safetySaveChoices?: readonly SafetySaveChoice[] },
+  actorId: string | null | undefined,
+  targetIds: readonly string[],
+  day: number
+): SafetySaveReason[] {
+  return (game.safetySaveChoices ?? [])
+    .filter(
+      (choice) =>
+        choice.day === day && choice.actorId === actorId && targetIds.includes(choice.targetId)
+    )
+    .map(({ targetId, reason }) => ({ targetId, reason }))
+}
+
+const REASON_FACTORS = [
+  ['protection_commitment', ['safetyPromise', 'protection']],
+  ['personal_connection', ['affinity', 'romance']],
+  ['coalition_value', ['alliance', 'identityContribution', 'realityAllianceContribution']],
+  ['lower_threat', ['threatPenalty', 'threatContribution', 'socialInfluenceThreat']],
+  [
+    'strategic_trade',
+    [
+      'expendablePawnPenalty',
+      'betrayal',
+      'targetOrRivalry',
+      'bellaSaveBonus',
+      'knownJealousyPenalty',
+    ],
+  ],
+  ['outside_advice', ['lohRecommendation']],
+] as const
+
+/** Attribute the choice to the strongest actual advantage over the next-best nominee. */
+function explainSafetySave<P extends { id: string }>(
+  chosen: P,
+  scored: readonly { nominee: P; score: number; factors: SafetyDecisionBreakdown['factors'] }[]
+): SafetyDecisionReason {
+  const selected = scored.find((entry) => entry.nominee.id === chosen.id)!
+  const alternative = scored.reduce<(typeof scored)[number] | undefined>(
+    (best, entry) =>
+      entry.nominee.id !== chosen.id && (!best || entry.score > best.score) ? entry : best,
+    undefined
+  )
+  if (!alternative) return 'only_option'
+  if (selected.score === alternative.score) return 'close_call'
+
+  const factor = (record: SafetyDecisionBreakdown['factors'], key: string) => {
+    const value = record[key]
+    return typeof value === 'number' && Number.isFinite(value) ? value : 0
+  }
+  let dominant: SafetyDecisionReason = 'close_call'
+  let largestAdvantage = 0
+  for (const [reason, keys] of REASON_FACTORS) {
+    const advantage = keys.reduce(
+      (total, key) => total + factor(selected.factors, key) - factor(alternative.factors, key),
+      0
+    )
+    if (advantage > largestAdvantage) {
+      dominant = reason
+      largestAdvantage = advantage
+    }
+  }
+  return dominant
+}
+
 export interface SafetyScoringRead {
   threat: number
   socialRead?: NominationSocialThreatRead
@@ -330,6 +420,7 @@ export function pickSafetySaveTargetFromRead<P extends { id: string }>(
   chosen: P | null
   scored: Array<{ nominee: P; score: number; factors: SafetyDecisionBreakdown['factors'] }>
   tiedBestCount: number
+  reason?: SafetyDecisionReason
 } {
   if (input.nominees.length === 0) return { chosen: null, scored: [], tiedBestCount: 0 }
   const scored = input.nominees.map((nominee) => {
@@ -351,5 +442,10 @@ export function pickSafetySaveTargetFromRead<P extends { id: string }>(
     rng,
     tied.map((entry) => entry.nominee)
   )
-  return { chosen, scored, tiedBestCount: tied.length }
+  return {
+    chosen,
+    scored,
+    tiedBestCount: tied.length,
+    ...(chosen ? { reason: explainSafetySave(chosen, scored) } : {}),
+  }
 }

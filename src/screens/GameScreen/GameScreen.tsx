@@ -83,6 +83,7 @@ import {
   usePresentationOwner,
 } from '../../services/presentation/presentationOwnership'
 import FloatingActionBar from '../../components/FloatingActionBar/FloatingActionBar'
+import { useHouseStoryLog } from '../../components/TVLog/useHouseStoryLog'
 import { shouldRenderGameControlDock } from './gameScreenUiGuards'
 import WeekendPartyAtmosphere from '../../components/WeekendPartyAtmosphere/WeekendPartyAtmosphere'
 import { resolveWeekendVisualTheme } from '../../utils/weekendVisualTheme'
@@ -276,6 +277,7 @@ export default function GameScreen() {
 }
 
 function FullGameScreen() {
+  const storyEntries = useHouseStoryLog()
   const vipPresentationActive = useVipPresentation()
   const location = useLocation()
   const [searchParams] = useSearchParams()
@@ -3034,6 +3036,7 @@ function FullGameScreen() {
         />
         <TVLog
           entries={game.tvFeed}
+          storyEntries={storyEntries}
           launcherSuppressed
           forceOpen={rosterLogOpen}
           onLogOpenChange={setRosterLogOpen}

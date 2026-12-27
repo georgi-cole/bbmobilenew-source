@@ -12,6 +12,8 @@ const LEGACY_ALLIANCE_REASON_PREFIXES = [
   'vote_defiance',
   'nomination',
   'vote',
+  'social_betrayal',
+  'safety_abandon',
   'replacement',
   'secondary_to_stronger_pact',
 ] as const
@@ -29,6 +31,18 @@ export function canReadAllianceEvent(event: RealitySocialEvent, actorId: string)
     event.visibility === 'CEREMONY_PUBLIC'
   )
 }
+
+export const ALLIANCE_FALLOUT_EVENT_TYPES = new Set([
+  'ALLIANCE_BETRAYAL',
+  'ALLIANCE_BETRAYAL_REACTION',
+  'ALLIANCE_BREACH_CONFRONTATION',
+  'ALLIANCE_BREACH_REVIEW',
+  'ALLIANCE_NOMINATION_FALLOUT',
+  'ALLIANCE_SAFETY_FALLOUT',
+  'ALLIANCE_MEMBER_LEFT',
+  'ALLIANCE_MEMBER_EXPELLED',
+  'ALLIANCE_MEMBER_DEFECTED',
+])
 
 /** Older saves encoded IDs in reasons. Match whole IDs, including IDs containing colons. */
 export function allianceForEvent(
@@ -150,7 +164,13 @@ export function allianceEventText(
   state: RealityDomainState,
   event: RealitySocialEvent,
   humanId: string,
-  playerName: (id: string) => string
+  playerName: (id: string) => string,
+  options: {
+    audienceIds?: readonly string[]
+    addressViewer?: boolean
+    includeLinks?: boolean
+    speakerId?: string
+  } = {}
 ): string {
   const id = allianceForEvent(state, event)
   const group = id ? state.alliances[id] : undefined
@@ -161,8 +181,32 @@ export function allianceEventText(
       ? state.allianceManagement.requests[event.allianceRequestId]?.name
       : undefined) ??
     'the alliance'
-  const person = (actorId: string) => (actorId === humanId ? 'You' : playerName(actorId))
-  const listedPerson = (actorId: string) => (actorId === humanId ? 'you' : playerName(actorId))
+  const person = (actorId: string) =>
+    actorId === options.speakerId
+      ? 'I'
+      : actorId === humanId && options.addressViewer !== false
+        ? 'You'
+        : playerName(actorId)
+  const listedPerson = (actorId: string) =>
+    actorId === options.speakerId
+      ? 'me'
+      : actorId === humanId && options.addressViewer !== false
+        ? 'you'
+        : playerName(actorId)
+  const canRead = (entry: RealitySocialEvent) =>
+    (options.audienceIds ?? [humanId]).every((actorId) => canReadAllianceEvent(entry, actorId))
+  const knownBreach = (breachId?: string) => {
+    if (!breachId) return undefined
+    const breach =
+      group?.history?.find((entry) => entry.id === breachId) ??
+      state.events.find((entry) => entry.id === breachId)
+    return breach && canRead(breach) ? breach : undefined
+  }
+  const linkedBreach = (breachId?: string) => {
+    const breach = options.includeLinks === false ? undefined : knownBreach(breachId)
+    if (!breach) return ''
+    return ` Earlier, on Day ${breach.day}, ${allianceEventText(state, breach, humanId, playerName, { ...options, includeLinks: false })}`
+  }
   const actor = event.actorId ? person(event.actorId) : 'The group'
   const target = event.targetIds[0] ? person(event.targetIds[0]) : 'A member'
   const request = event.allianceRequestSnapshot
@@ -214,13 +258,13 @@ export function allianceEventText(
     case 'ALLIANCE_MEMBER_RECRUITED':
       return `${target} joined ${name}.`
     case 'ALLIANCE_MEMBER_LEFT':
-      return `${target} left ${name} ${event.allianceDepartureReason ?? (event.tags.includes('JUSTIFIED_EXIT') ? 'after being betrayed within the group' : 'without a recorded explanation in this earlier event')}.`
+      return `${target} left ${name} ${event.allianceDepartureReason ?? (event.tags.includes('JUSTIFIED_EXIT') ? 'after being betrayed within the group' : 'without a recorded explanation in this earlier event')}.${linkedBreach(event.allianceBreachEventId)}`
     case 'ALLIANCE_MEMBER_DEFECTED':
       return `${target} defected from ${name} ${event.allianceDepartureReason ?? 'to pursue a different alliance commitment'}.`
     case 'ALLIANCE_MEMBER_EVICTED':
       return `${target} left ${name} after elimination.`
     case 'ALLIANCE_MEMBER_EXPELLED':
-      return `${actor} removed ${target === 'You' ? 'you' : target} from ${name}.`
+      return `${actor} removed ${target === 'You' ? 'you' : target} from ${name}.${linkedBreach(event.allianceBreachEventId)}`
     case 'ALLIANCE_RENAMED':
       if (event.allianceSnapshot?.nameAction === 'NAMED') return `${actor} named ${name}.`
       return `${actor} renamed ${event.allianceSnapshot?.previousName ?? 'the alliance'} to ${name}.`
@@ -277,6 +321,8 @@ export function allianceEventText(
         ? `${name} agreed to welcome ${candidate === 'You' ? 'you' : candidate}.`
         : `${name} agreed to the proposal.`
     case 'ALLIANCE_REQUEST_DECLINED':
+      if (request?.kind === 'REMOVE_SUGGESTION')
+        return `${name}'s officers kept ${candidate === 'You' ? 'you' : candidate} in the group.`
       return request?.kind === 'ADMIT'
         ? event.reason.includes('candidate declined')
           ? `${candidate} turned down ${name}'s invitation.`
@@ -287,7 +333,7 @@ export function allianceEventText(
     case 'ALLIANCE_REQUEST_WITHDRAWN':
       return `${actor} withdrew the proposal for ${name}.`
     case 'ALLIANCE_REQUEST_INVALIDATED':
-      return `${name}'s proposal could no longer go ahead.`
+      return `${name}'s proposal could no longer go ahead.${request && event.reason ? ` ${event.reason}` : ''}`
     case 'ALLIANCE_STRATEGY_MEETING':
       return `${actor} consulted ${name}. ${event.allianceConsultationSummary ?? (event.targetIds.length ? `The recorded huddle focused on ${names(event.targetIds, listedPerson)}, but its recommendation details were not saved.` : 'The outcome was not recorded for this earlier huddle.')}`
     case 'ALLIANCE_TARGET_COORDINATED':
@@ -296,6 +342,7 @@ export function allianceEventText(
       return `${actor} went against ${name}'s plan.`
     case 'ALLIANCE_BETRAYAL': {
       const recipient = event.targetIds[0] ? listedPerson(event.targetIds[0]) : 'a member'
+      const joint = actor === 'I' || recipient === 'me' ? 'our' : 'their'
       const generic = `${actor} betrayed ${recipient} in ${name}.`
       const legacyKind = event.reason.split(':', 1)[0].toUpperCase()
       const betrayalKind = event.allianceBetrayal?.kind ?? legacyKind
@@ -306,29 +353,97 @@ export function allianceEventText(
           ? event.reason.slice(legacyPrefix.length)
           : undefined)
       const source = sourceId ? state.events.find((entry) => entry.id === sourceId) : undefined
-      if (source && !canReadAllianceEvent(source, humanId)) return generic
-      if (betrayalKind === 'NOMINATION')
-        return `${actor} put ${recipient} on the block, breaking an alliance commitment in ${name}.`
+      const previous = linkedBreach(event.allianceBetrayal?.priorBreachEventId)
+      if (betrayalKind === 'NOMINATION' && (!source || canRead(source)))
+        return previous
+          ? `${actor} put ${recipient} on the block after ${joint} earlier falling-out. ${joint === 'our' ? 'We both' : 'Both'} still belonged to ${name} when the nomination was made.${previous}`
+          : `${actor} put ${recipient} on the block, breaking an alliance commitment in ${name}.`
       if (betrayalKind === 'SAFETY_ABANDON') {
-        const saved = source?.type === 'CEREMONY_SAFETY_USED' ? source.targetIds : []
+        if (source && !canRead(source)) return generic
+        const saved =
+          event.allianceBetrayal?.publicSavedIds ??
+          (source?.type === 'CEREMONY_SAFETY_USED' ? source.targetIds : [])
         return saved.length
-          ? `${actor} used Safety on ${names(saved, listedPerson)} and left ${recipient} on the block, straining ${name}.`
-          : `${actor} left ${recipient} on the block when they had a chance to use Safety, straining ${name}.`
+          ? `${actor} used Safety on ${names(saved, listedPerson)} and left ${recipient} on the block, straining ${name}.${previous}`
+          : `${actor} left ${recipient} on the block when ${actor === 'I' ? 'I' : actor === 'You' ? 'you' : 'they'} had a chance to use Safety, straining ${name}.${previous}`
       }
-      if (betrayalKind === 'VOTE' && source)
+      if (betrayalKind === 'VOTE' && source && canRead(source))
         return `${actor} voted against ${recipient}, breaking the alliance commitment in ${name}.`
-      if (betrayalKind === 'SOCIAL_BETRAYAL' && source?.actionId === 'break_alliance')
-        return `${actor} broke their alliance with ${recipient} in ${name}.`
+      if (betrayalKind === 'SOCIAL_BETRAYAL') {
+        if (
+          event.allianceBetrayal?.socialMove === 'WITHDREW_SUPPORT' ||
+          source?.actionId === 'betray'
+        ) {
+          if (actor === 'I' || recipient === 'me') {
+            const stayed = actor === 'I' ? 'I stayed' : `${actor} stayed`
+            return `${actor} pulled ${actor === 'I' ? 'my' : 'their'} backing from ${recipient}. ${stayed} in ${name}.${previous}`
+          }
+          return `${actor} withdrew strategic backing from ${recipient} while keeping ${actor === 'You' ? 'your' : 'their'} place in ${name}.${previous}`
+        }
+        if (
+          event.allianceBetrayal?.socialMove === 'BROKE_PACT' ||
+          source?.actionId === 'break_alliance'
+        )
+          return `${actor} chose to walk away from the alliance commitment to ${recipient} in ${name}.${previous}`
+      }
       return generic
     }
+    case 'ALLIANCE_BREACH_CONFRONTATION': {
+      const breach = knownBreach(event.allianceBreachEventId)
+      const move = breach?.allianceBetrayal
+      const harmed = playerName(event.targetIds[0])
+      const accused = event.actorId ? playerName(event.actorId) : 'The member'
+      const questions =
+        move?.socialMove === 'WITHDREW_SUPPORT'
+          ? [
+              'You pulled your backing from me. What are the rest of us supposed to count on now?',
+              'I pulled my backing from you. Staying in this group doesn’t mean I’m handing over my game.',
+            ]
+          : move?.socialMove === 'BROKE_PACT'
+            ? [
+                'You’re walking away from the deal. Were you going to tell the rest of them?',
+                'I’m telling everyone now. I’m done with that deal.',
+              ]
+            : move?.kind === 'NOMINATION'
+              ? [
+                  'You stood there and put me up. What happened to our deal?',
+                  'I made that nomination. I’ll answer for it here.',
+                ]
+              : [
+                  'You saw me on the block and left me there. Where does that leave us?',
+                  'I made my Safety decision. We still have to talk about where we stand.',
+                ]
+      const lines = [
+        ...(event.tags.includes('HARMED_NPC') && move
+          ? [`${event.targetIds[0] === options.speakerId ? 'I' : harmed} asked, “${questions[0]}”`]
+          : []),
+        ...(event.tags.includes('ACCUSED_NPC') && move
+          ? [`${event.actorId === options.speakerId ? 'I' : accused} answered, “${questions[1]}”`]
+          : []),
+      ]
+      return lines.length
+        ? lines.join(' ')
+        : `${name} brought the dispute between ${actor === 'You' ? 'you' : actor} and ${listedPerson(event.targetIds[0])} into the open and asked ${actor === 'You' ? 'you' : actor} for an explanation.`
+    }
+    case 'ALLIANCE_BREACH_REVIEW':
+      return event.tags.includes('REMOVAL_SUGGESTED')
+        ? `${actor} asked the officers of ${name} to remove ${listedPerson(event.targetIds[0])} after the group heard the dispute.${linkedBreach(event.allianceBreachEventId)}`
+        : `${name} kept its current members after discussing the breach. Members can still protect each other or form their own plans.${linkedBreach(event.allianceBreachEventId)}`
+    case 'ALLIANCE_NOMINATION_FALLOUT': {
+      const recipient = listedPerson(event.targetIds[0])
+      return `${actor} put ${recipient} on the block after ${actor === 'I' || recipient === 'me' ? 'our' : 'their'} earlier falling-out in ${name}.${linkedBreach(event.allianceBreachEventId)}`
+    }
+    case 'ALLIANCE_SAFETY_FALLOUT':
+      return `${actor} took ${listedPerson(event.targetIds[0])} off the block with Safety. ${event.tags.includes('PREVIOUSLY_OBJECTED') ? `${actor} had already challenged ${listedPerson(event.targetIds[0])}'s conduct in ${name}. ` : ''}The save left the membership dispute open.${linkedBreach(event.allianceBreachEventId)}`
     case 'ALLIANCE_BETRAYAL_REACTION': {
       const harmed = listedPerson(event.targetIds[0])
       const betrayer = listedPerson(event.targetIds[1])
+      const possessive = betrayer === 'you' ? 'your' : `${betrayer}'s`
       if (event.tags.includes('SUPPORTS_TARGET'))
-        return `${actor} backed ${harmed === 'You' ? 'you' : harmed} and questioned ${betrayer}'s decision.`
+        return `${actor} backed ${harmed} and questioned ${possessive} decision.`
       if (event.tags.includes('BACKS_ACTOR'))
-        return `${actor} defended ${betrayer === 'you' || betrayer === 'You' ? 'your' : `${betrayer}'s`} decision despite the broken group commitment.`
-      return `${actor} was uneasy about the betrayal and avoided taking sides.`
+        return `${actor} defended ${possessive} decision despite the broken group commitment.`
+      return `${actor} asked ${harmed} and ${betrayer} to talk it through before taking sides.`
     }
     case 'ALLIANCE_LEAKED':
       return `${actor} shared ${name}'s secrets with ${names(event.targetIds, listedPerson)}.`

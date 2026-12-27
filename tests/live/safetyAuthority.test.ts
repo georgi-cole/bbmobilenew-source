@@ -230,6 +230,12 @@ describe('restricted server-authoritative ordinary Safety', () => {
     const decision = ceremonyDecision(2, true)
     expect(decision.gameplay.posWinnerId).toBe('rae')
     expect(decision.gameplay.povProtectedIds).toEqual(['rae'])
+    expect(decision.gameplay.safetySaveChoices).toEqual([
+      { day: decision.gameplay.week, actorId: 'rae', targetId: 'rae', reason: 'self_preservation' },
+    ])
+    expect(getLiveSafetyView(decision.gameplay, decision.authority)).not.toHaveProperty(
+      'safetySaveChoices'
+    )
     expect(decision.gameplay.replacementNeeded).toBe(true)
     expect(decision.gameplay.awaitingPovDecision).toBe(false)
     for (const targetId of ['rae', 'human', 'finn', 'missing'])
@@ -252,8 +258,10 @@ describe('restricted server-authoritative ordinary Safety', () => {
     const finished = finishSafetyCeremony(replaced)
     expect(
       finished.authority.domain.events.find((event) => event.type === 'CEREMONY_SAFETY_USED')
-        ?.targetIds
-    ).toEqual(['rae'])
+    ).toMatchObject({
+      targetIds: ['rae'],
+      safetySaveChoices: [{ targetId: 'rae', reason: 'self_preservation' }],
+    })
     expect(
       finished.gameplay.players.find((player) => player.id === 'lia')?.stats.timesNominated
     ).toBe(1)

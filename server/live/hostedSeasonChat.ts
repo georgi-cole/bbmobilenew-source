@@ -38,7 +38,7 @@ import {
   buildLiveConfessionalInput,
   buildLiveIncomingReplyInput,
   buildLiveSeasonChatInput,
-  groundPowerDecision,
+  getGroundedLiveDialogueText,
   isActiveHousemateCount,
   isLiveSeasonDay,
   isLiveSeasonId,
@@ -52,6 +52,7 @@ import {
 } from './seasonChatContext'
 import { boundedJson, fingerprint } from './seasonChatWire'
 import { isRepeatedLiveChat, type LiveChatSafetyTurn } from './liveChatSafety'
+import { prepareLiveGroupSponsorship } from './liveGroupSponsorship'
 
 type Turn = LiveSeasonChatRequest | LiveSeasonConfessionalRequest | LiveSeasonIncomingReplyRequest
 type Outcome =
@@ -710,9 +711,22 @@ export function createHostedSeasonChat({
     const promoCosts: Partial<Record<LiveSeasonProvider, number | null>> = {}
     const promoBlocked = new Set<LiveSeasonProvider>()
 
-    if (isDialogueTurn(turn) && groundPowerDecision(turn, history))
+    const grounded =
+      turn.kind === 'chat'
+        ? (prepareLiveGroupSponsorship(turn, history)?.text ??
+          getGroundedLiveDialogueText(turn, history))
+        : undefined
+    if (grounded)
       return {
-        outcome: prepareOutcome(turn, null, undefined, history),
+        outcome: prepareOutcome(
+          turn,
+          JSON.stringify({
+            reply: grounded,
+            effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
+          }),
+          undefined,
+          history
+        ),
         cost,
         rejectedKey,
         cooldown,

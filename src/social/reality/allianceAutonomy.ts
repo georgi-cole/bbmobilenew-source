@@ -1,6 +1,12 @@
 import { buildStrategicThreatSnapshot } from '../strategicThreat'
-import { manageAlliance, type AllianceManagementContext } from './allianceManagement'
-import { isCurrentAlliance } from './allianceIdentity'
+import {
+  isPendingAllianceRequest,
+  manageAlliance,
+  type AllianceManagementContext,
+} from './allianceManagement'
+import { allianceKind, isCurrentAlliance } from './allianceIdentity'
+import { appendRealityEvent } from './events'
+import { openRealityAllianceBreaches } from './relationshipFacts'
 import { holdRealityAllianceStrategyMeeting } from './relationshipForms'
 import type { RealityAlliance, RealityDomainState } from './types'
 
@@ -260,6 +266,107 @@ function discussSupportAgenda(
   return true
 }
 
+/** Review the underlying breach before any reciprocal move against its author. */
+function reviewAllianceBreach(
+  domain: RealityDomainState,
+  alliance: RealityAlliance,
+  context: AllianceManagementContext
+): boolean {
+  if (
+    allianceKind(alliance) !== 'GROUP' ||
+    Object.values(domain.allianceManagement.requests).some(
+      (request) =>
+        request.allianceId === alliance.id &&
+        request.kind === 'REMOVE_SUGGESTION' &&
+        isPendingAllianceRequest(request)
+    )
+  )
+    return false
+
+  const history = alliance.history ?? []
+  const breach = openRealityAllianceBreaches(domain, alliance.id)
+    .reverse()
+    .find(
+      (entry) =>
+        entry.actorId &&
+        alliance.memberIds.includes(entry.actorId) &&
+        entry.targetIds.some((id) => alliance.memberIds.includes(id)) &&
+        (entry.day !== context.at.day || entry.phase !== context.at.phase) &&
+        !entry.allianceBetrayal?.priorBreachEventId &&
+        history.some(
+          (event) =>
+            event.type === 'ALLIANCE_BREACH_CONFRONTATION' &&
+            event.allianceBreachEventId === entry.id
+        ) &&
+        !history.some(
+          (event) =>
+            event.type === 'ALLIANCE_BREACH_REVIEW' && event.allianceBreachEventId === entry.id
+        )
+    )
+  if (!breach?.actorId) return false
+  const accused = breach.actorId
+  const harmed = breach.targetIds[0]
+  const reactions = history.filter(
+    (event) =>
+      event.type === 'ALLIANCE_BETRAYAL_REACTION' &&
+      event.allianceBreachEventId === breach.id &&
+      event.actorId &&
+      alliance.memberIds.includes(event.actorId)
+  )
+  const objectors = reactions.filter((event) => event.tags.includes('SUPPORTS_TARGET'))
+  const defenders = reactions.filter((event) => event.tags.includes('BACKS_ACTOR'))
+  const ai = aiMembers(alliance, context)
+  const sponsor =
+    objectors.find((event) => ai.includes(event.actorId!))?.actorId ??
+    (ai.includes(harmed) ? harmed : undefined)
+  const officers = alliance.leaderIds.filter(
+    (id) => id !== accused && (accused !== alliance.coLeaderId || id === alliance.leaderId)
+  )
+  const suggestRemoval =
+    sponsor !== undefined &&
+    officers.length > 0 &&
+    accused !== alliance.leaderId &&
+    breach.allianceBetrayal?.kind !== 'SAFETY_ABANDON' &&
+    (objectors.length > defenders.length ||
+      (defenders.length === 0 && (alliance.memberCommitment[accused] ?? 0.5) <= 0.12))
+
+  appendRealityEvent(domain, {
+    ...context.at,
+    type: 'ALLIANCE_BREACH_REVIEW',
+    allianceId: alliance.id,
+    allianceBreachEventId: breach.id,
+    actorId: suggestRemoval ? sponsor : undefined,
+    targetIds: [accused, harmed],
+    participantIds: [...alliance.memberIds],
+    witnessIds: [],
+    visibility: 'GROUP_VISIBLE',
+    outcome: 'SYSTEM',
+    reason: breach.id,
+    tags: ['ALLIANCE', suggestRemoval ? 'REMOVAL_SUGGESTED' : 'KEPT_ROSTER'],
+    relatedFactIds: [],
+    relatedPromiseIds: [],
+    relatedThreadIds: [],
+    publicEligible: false,
+    juryEligible: true,
+  })
+  if (suggestRemoval) {
+    manageAlliance(
+      domain,
+      {
+        type: 'PROPOSE',
+        kind: 'REMOVE_SUGGESTION',
+        actorId: sponsor,
+        candidateId: accused,
+        allianceId: alliance.id,
+        allianceBreachEventId: breach.id,
+        commandId: `breach-review:${breach.id}`,
+      },
+      context
+    )
+  }
+  return true
+}
+
 /**
  * Let each AI-led faction review a durable agenda once per social window.
  * Targets come from the members’ observer-specific evidence, while meetings and
@@ -287,10 +394,16 @@ export function evaluateAllianceAutonomy(
     ...(context.juryActorIds ?? []).map((id) => ({ id, status: 'jury' })),
   ]
   const threatSnapshot = buildStrategicThreatSnapshot({ reality: domain, players })
+  const reviewedAlliances = new Set(
+    Object.values(domain.alliances)
+      .filter((entry) => isCurrentAlliance(entry) && reviewAllianceBreach(domain, entry, context))
+      .map((entry) => entry.id)
+  )
   const alliances = Object.values(domain.alliances)
     .filter(
       (entry) =>
         isCurrentAlliance(entry) &&
+        !reviewedAlliances.has(entry.id) &&
         (entry.status === 'ACTIVE' || entry.status === 'PROBATIONARY') &&
         aiMembers(entry, context).length >= 2
     )
@@ -348,6 +461,7 @@ export function evaluateAllianceAutonomy(
     const exhausted = Object.values(domain.alliances).find(
       (entry) =>
         isCurrentAlliance(entry) &&
+        !reviewedAlliances.has(entry.id) &&
         entry.memberIds.includes(actorId) &&
         (entry.memberCommitment[actorId] ?? 0.5) <= 0.08
     )

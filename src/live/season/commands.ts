@@ -563,7 +563,7 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
         : undefined
       const groupAction =
         command.intent.kind === 'alliance' &&
-        !['pact', 'found', 'renew'].includes(command.intent.actionId ?? '') &&
+        !['pact', 'found', 'renew', 'sponsor_group'].includes(command.intent.actionId ?? '') &&
         !command.intent.leaveAllianceId &&
         (command.intent.allianceId ?? request?.allianceId) === group.id
       const groupStrategy =
@@ -762,7 +762,7 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
           (request.status === 'ACCEPTED' || request.status === 'DECLINED')
             ? request.consents[command.targetId]
             : undefined
-        const housemateReply =
+        let housemateReply =
           typeof consent === 'boolean'
             ? (request?.responsesByActorId?.[command.targetId]?.reason ??
               (consent ? 'I can agree to that.' : 'I am going to pass on that offer.'))
@@ -773,6 +773,22 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
                 !result.requestId
               ? 'We already have a pact. I remember what we agreed.'
               : undefined
+        if (proposal.type === 'PROPOSE' && proposal.sponsoredForId && intent.subjectId) {
+          const third = state.game.players.find((player) => player.id === intent.subjectId)!.name
+          const bg = resolveLanguagePreference(state.settings.localization?.language) === 'bg-BG'
+          if (result.sponsorDeclined)
+            housemateReply = bg
+              ? `Още не съм готов да предложа съюз между нас и ${third}.`
+              : `I'm not ready to pitch a group with you and ${third} right now.`
+          else if (result.status !== 'REJECTED' && request?.status === 'CONSENT')
+            housemateReply = bg
+              ? `${third} се съгласи за съюз между трима ни. Предложението е във Входящи. Ти решаваш дали да се включиш.`
+              : `${third} agreed to the three of us working together. The offer is in Incoming. It's your call.`
+          else if (result.status !== 'REJECTED' && request?.consents[intent.subjectId] === false)
+            housemateReply = bg
+              ? `${third} отказа предложението за съюз между трима ни.`
+              : `I asked ${third}. They passed on the three-person group.`
+        }
         outcome = {
           status: requiredResources
             ? 'unavailable'
@@ -1012,6 +1028,7 @@ export function getLiveConversationMoves(
   const visibleAlliances = new Map(actor.sharedAlliances?.map((group) => [group.id, group]))
   const visibleOffers = new Set(actor.incomingOffers?.map((offer) => offer.id))
   moves.pact = alliancesOpen && !alliance
+  moves.sponsorGroup = alliancesOpen && !alliance
   for (const { intent, disabled, resourceShortfall } of getLiveConversationChoices(
     state,
     actor.id,

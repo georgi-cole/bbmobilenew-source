@@ -238,6 +238,25 @@ export interface RealityGrievance {
   apologyEventIds: string[]
 }
 
+export interface RealityHouseStoryBeat extends RealityClock {
+  eventId: string
+  kind:
+    | 'confidence'
+    | 'offer'
+    | 'leak'
+    | 'report'
+    | 'confrontation'
+    | 'admission'
+    | 'deflection'
+    | 'withdrawal'
+    | 'conditions'
+    | 'departure'
+  actorId: RealityActorId
+  targetId: RealityActorId
+  subjectId?: RealityActorId
+  visibility: 'PAIR_ONLY' | 'HOUSE_PUBLIC'
+}
+
 export interface RealityThread {
   id: string
   type: string
@@ -257,6 +276,8 @@ export interface RealityThread {
   jealousObserverId?: RealityActorId
   romanticPartnerId?: RealityActorId
   romanticRivalId?: RealityActorId
+  /** Bounded, audience-scoped scenes retained after the main event journal rolls over. */
+  houseStoryBeats?: RealityHouseStoryBeat[]
 }
 
 /**
@@ -525,6 +546,7 @@ export interface RealityAllianceRequest {
   name?: string
   proposedName?: string
   purpose: string
+  allianceBreachEventId?: string
   createdAt: RealityClock
   deadline: RealityClock
   candidateInvitedAt?: RealityClock
@@ -689,6 +711,14 @@ export interface RealityInteraction {
   createdSequence: number
 }
 
+/** Choices discussed at a huddle, before any holder or voter makes a decision. */
+export interface RealityAllianceStrategy {
+  agenda: string
+  targetIds: RealityActorId[]
+  fallbackTargetIds: RealityActorId[]
+  recommendations: Array<{ advisorId: RealityActorId; targetIds: RealityActorId[] }>
+}
+
 export interface RealitySocialEvent extends RealityClock {
   id: string
   sequence: number
@@ -696,6 +726,8 @@ export interface RealitySocialEvent extends RealityClock {
   actionId?: string
   interactionId?: string
   actorId?: RealityActorId
+  /** The person an action concerns, which may differ from the people it was pitched to. */
+  subjectId?: RealityActorId
   targetIds: RealityActorId[]
   participantIds: RealityActorId[]
   witnessIds: RealityActorId[]
@@ -714,12 +746,21 @@ export interface RealitySocialEvent extends RealityClock {
   allianceRequestId?: string
   /** Player-facing result of an alliance strategy huddle, saved with its history. */
   allianceConsultationSummary?: string
+  /** The advisory slate and individual advice as heard by this event's attendees. */
+  allianceStrategy?: RealityAllianceStrategy
   /** The member's departure motive, retained when the roster or relationships change. */
   allianceDepartureReason?: string
   allianceBetrayal?: {
     kind: 'NOMINATION' | 'VOTE' | 'SAFETY_ABANDON' | 'SOCIAL_BETRAYAL'
     sourceEventId: string
+    socialMove?: 'WITHDREW_SUPPORT' | 'BROKE_PACT'
+    publicSavedIds?: RealityActorId[]
+    priorBreachEventId?: string
   }
+  /** Links a group discussion, power decision, or membership change to an actual breach. */
+  allianceBreachEventId?: string
+  /** Private to the Safety holder even when the ceremony result itself is public. */
+  safetySaveChoices?: import('../../ai/safetyDecision').SafetySaveReason[]
   allianceCommitmentSnapshot?: { kind: string; status: RealityPromiseStatus }
   allianceRequestSnapshot?: {
     kind: RealityAllianceRequestKind
