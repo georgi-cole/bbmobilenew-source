@@ -1,4 +1,12 @@
 import { boundedJson, fingerprint } from './seasonChatWire'
+import { prepareLiveGroupSponsorship } from './liveGroupSponsorship'
+import {
+  localSeasonGreeting,
+  localSeasonModelRequest,
+  localSeasonModelResult,
+  localSeasonReply,
+  type LocalSeasonModel,
+} from './localSeasonDialogue'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -36,6 +44,7 @@ import {
 import {
   buildLiveConfessionalInput,
   buildLiveSeasonChatInput,
+  getGroundedLiveDialogueText,
   isLiveSeasonDay,
   isLiveSeasonId,
   parseLiveConfessionalReply,
@@ -116,6 +125,7 @@ export function createLiveSeasonChat(options: {
   credentialProtection?: { seal: (key: string) => string; unseal: (ciphertext: string) => string }
   localRecovery?: { code: string; expiresAt: number }
   managedGeminiKey?: string
+  localModel?: LocalSeasonModel
   authenticateTester?: (request: Request) => Promise<string | null>
 }) {
   const timeoutMs = options.timeoutMs ?? 20_000
@@ -123,7 +133,18 @@ export function createLiveSeasonChat(options: {
     throw new Error('Persistent local chat path required')
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000)
     throw new Error('Invalid chat timeout')
-  const { managedGeminiKey, authenticateTester } = options
+  const { managedGeminiKey, authenticateTester, localModel } = options
+  const reservation = localModel ? 0 : LIMIT.reservationMicroEur
+  if (
+    localModel &&
+    (managedGeminiKey ||
+      authenticateTester ||
+      !localModel.name.trim() ||
+      !Number.isInteger(localModel.port) ||
+      localModel.port < 1024 ||
+      localModel.port > 65535)
+  )
+    throw new Error('Invalid loopback LIVE model configuration')
   if (
     (managedGeminiKey !== undefined && !validPreviewChatKey('gemini', managedGeminiKey)) ||
     (authenticateTester && !managedGeminiKey)
@@ -340,6 +361,7 @@ export function createLiveSeasonChat(options: {
     )
   }
   function restoreCredential(session: Session) {
+    if (localModel) return
     if (managedGeminiKey) {
       if (!credentials.has(session.owner_id))
         credentials.set(session.owner_id, {
@@ -384,7 +406,7 @@ export function createLiveSeasonChat(options: {
     kind: LiveSeasonTurn['kind'] = 'chat'
   ): string | undefined {
     if (managedKeyRejected) return 'provider_auth_error'
-    if (!credentials.has(session.owner_id)) return 'provider_unconfigured'
+    if (!localModel && !credentials.has(session.owner_id)) return 'provider_unconfigured'
     const summary = summarizeLiveBudget(budget(seasonId))
     if (meta('frozen') || summary.frozen) return 'accounting_frozen'
     if (ownerPending(session)) return 'chat_in_flight'
@@ -397,6 +419,7 @@ export function createLiveSeasonChat(options: {
       return 'confessional_daily_limit'
     if (kind === 'initiative' && count.initiatives >= LIMIT.dailyInitiatives)
       return 'initiative_limit'
+    if (localModel) return kind === 'initiative' ? 'initiative_limit' : undefined
     if (globalCommitted() + LIMIT.reservationMicroEur > LIMIT.globalLimitMicroEur)
       return 'global_budget_limit'
     const pool = kind === 'initiative' ? 'npc' : 'chat'
@@ -420,10 +443,11 @@ export function createLiveSeasonChat(options: {
       csrfToken: session.csrf_token,
       available: !reason,
       ...(reason ? { reason } : {}),
-      provider: key?.provider ?? session.provider,
-      model: LIVE_PREVIEW_CHAT_PROVIDERS[key?.provider ?? session.provider].model,
-      configured: !!key,
-      ...(managedGeminiKey ? { managedConnection: true } : {}),
+      provider: localModel ? 'local' : (key?.provider ?? session.provider),
+      model:
+        localModel?.name ?? LIVE_PREVIEW_CHAT_PROVIDERS[key?.provider ?? session.provider].model,
+      configured: Boolean(localModel || key),
+      ...(managedGeminiKey || localModel ? { managedConnection: true } : {}),
       verified: key?.verified ?? false,
       ...(protection && !managedGeminiKey
         ? { credentialStorageAvailable: true, credentialRemembered: key?.remembered ?? false }
@@ -481,9 +505,11 @@ export function createLiveSeasonChat(options: {
       const row = rowFor(seasonId, requestId)
       if (!row) throw new Error('Missing request')
       if (row.outcome_json) return JSON.parse(row.outcome_json) as Outcome
-      const updated = markLiveBudgetUncertain(budget(seasonId), requestId)
-      if (updated.status === 'denied') throw new Error('Invalid uncertain reservation')
-      saveBudget(seasonId, updated.state)
+      if (row.committed > 0) {
+        const updated = markLiveBudgetUncertain(budget(seasonId), requestId)
+        if (updated.status === 'denied') throw new Error('Invalid uncertain reservation')
+        saveBudget(seasonId, updated.state)
+      }
       storeOutcome(seasonId, requestId, 'uncertain', row.committed, outcome)
       return outcome
     })
@@ -506,45 +532,58 @@ export function createLiveSeasonChat(options: {
     controllers.add(controller)
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const result = await Promise.race([
-        (async () => {
-          const wire = previewChatProviderRequest(
-            provider,
-            key,
-            prompt,
-            LIMIT.maxOutputTokens,
-            request.kind === 'confessional'
-              ? LIVE_CONFESSIONAL_REPLY_SCHEMA
-              : LIVE_SEASON_REPLY_SCHEMA
-          )
-          const received = await fetchImpl(wire.endpoint, {
-            ...wire.init,
-            redirect: 'error',
-            signal: controller.signal,
-          })
-          const retry = received.headers.get('retry-after')
-          const retrySeconds = retry && /^\d+$/.test(retry) ? Number(retry) : 0
-          return {
-            ok: received.ok,
-            status: received.status,
-            data: await boundedJson(received, 131_072),
-            retrySeconds,
-          }
-        })(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
-            controller.abort()
-            reject(new Error('Provider deadline'))
-          }, timeoutMs)
-        }),
-      ])
+      const scriptedReply =
+        (request.kind === 'chat'
+          ? (prepareLiveGroupSponsorship(request, previousMessages)?.text ??
+            getGroundedLiveDialogueText(request, previousMessages))
+          : undefined) ?? (localModel ? localSeasonGreeting(request) : undefined)
+      const result = scriptedReply
+        ? null
+        : await Promise.race([
+            (async () => {
+              const wire = localModel
+                ? localSeasonModelRequest(localModel, request, prompt)
+                : previewChatProviderRequest(
+                    provider,
+                    key,
+                    prompt,
+                    LIMIT.maxOutputTokens,
+                    request.kind === 'confessional'
+                      ? LIVE_CONFESSIONAL_REPLY_SCHEMA
+                      : LIVE_SEASON_REPLY_SCHEMA
+                  )
+              const received = await fetchImpl(wire.endpoint, {
+                ...wire.init,
+                redirect: 'error',
+                signal: controller.signal,
+              })
+              const retry = received.headers.get('retry-after')
+              const retrySeconds = retry && /^\d+$/.test(retry) ? Number(retry) : 0
+              return {
+                ok: received.ok,
+                status: received.status,
+                data: await boundedJson(received, 131_072),
+                retrySeconds,
+              }
+            })(),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => {
+                controller.abort()
+                reject(new Error('Provider deadline'))
+              }, timeoutMs)
+            }),
+          ])
       if (closed) return { status: 'fallback', reason: 'provider_result_unknown' }
-      const parsed = previewChatProviderResult(provider, result)
+      const parsed = result
+        ? localModel
+          ? localSeasonModelResult(request, result)
+          : previewChatProviderResult(provider, result)
+        : { costMicroEur: 0, reply: localSeasonReply(request, scriptedReply!) }
       if (parsed.invalidateKey) {
         if (managedGeminiKey) managedKeyRejected = true
         else forgetCredential(session.owner_id)
       }
-      if (result.status === 429)
+      if (result?.status === 429)
         setMeta(
           'cooldown',
           Math.max(
@@ -573,14 +612,16 @@ export function createLiveSeasonChat(options: {
         if (!row) throw new Error('Missing provider request')
         const deliver =
           Boolean(reply || confessionalReply) && !parsed.reason && row.state === 'pending'
-        const settled = settleLiveBudget(budget(c.seasonId), {
-          requestId: request.requestId,
-          actualCostMicroEur: parsed.costMicroEur!,
-          outcome: deliver ? 'delivered' : 'failed',
-        })
-        if (settled.status === 'denied') throw new Error('Invalid provider settlement')
-        saveBudget(c.seasonId, settled.state)
-        if (settled.status === 'overrun') setMeta('frozen', 1)
+        if (row.committed > 0) {
+          const settled = settleLiveBudget(budget(c.seasonId), {
+            requestId: request.requestId,
+            actualCostMicroEur: parsed.costMicroEur!,
+            outcome: deliver ? 'delivered' : 'failed',
+          })
+          if (settled.status === 'denied') throw new Error('Invalid provider settlement')
+          saveBudget(c.seasonId, settled.state)
+          if (settled.status === 'overrun') setMeta('frozen', 1)
+        }
         let outcome: Outcome = {
           status: 'fallback',
           reason:
@@ -642,7 +683,7 @@ export function createLiveSeasonChat(options: {
           )
           outcome = { status: 'ok', receipt }
         }
-        if (deliver) {
+        if (deliver && result) {
           const configured = credentials.get(session.owner_id)
           if (configured && configured.key === key && configured.provider === provider)
             configured.verified = true
@@ -731,13 +772,15 @@ export function createLiveSeasonChat(options: {
     const denial = transaction(() => {
       const reason = unavailable(session, c.seasonId, c.day, request.kind)
       if (reason) return reason
-      const reserved = reserveLiveBudget(budget(c.seasonId), {
-        requestId: request.requestId,
-        purpose: request.kind === 'initiative' ? 'npc' : 'chat',
-        maxCostMicroEur: LIMIT.reservationMicroEur,
-      })
-      if (reserved.status !== 'reserved') return 'budget_unavailable'
-      saveBudget(c.seasonId, reserved.state)
+      if (reservation > 0) {
+        const reserved = reserveLiveBudget(budget(c.seasonId), {
+          requestId: request.requestId,
+          purpose: request.kind === 'initiative' ? 'npc' : 'chat',
+          maxCostMicroEur: reservation,
+        })
+        if (reserved.status !== 'reserved') return 'budget_unavailable'
+        saveBudget(c.seasonId, reserved.state)
+      }
       db.prepare('INSERT INTO live_season_chat_requests VALUES(?,?,?,?,?,?,?,?,NULL)').run(
         c.seasonId,
         request.requestId,
@@ -746,18 +789,18 @@ export function createLiveSeasonChat(options: {
         c.day,
         Date.now(),
         'pending',
-        LIMIT.reservationMicroEur
+        reservation
       )
       return undefined
     })
     if (denial) return reject(denial)
-    const key = credentials.get(session.owner_id)!
+    const key = credentials.get(session.owner_id)
     const work = dispatch(
       session,
       request,
       prompt,
-      key.provider,
-      key.key,
+      key?.provider ?? session.provider,
+      key?.key ?? '',
       previousMessages
     ).finally(() => pending.delete(pendingKey))
     pending.set(pendingKey, work)
@@ -786,7 +829,10 @@ export function createLiveSeasonChat(options: {
         '/live-season/reconnect',
         '/live-season/disconnect',
       ].includes(url.pathname)
-      if ((managedGeminiKey && credentialRoute) || (managedAccess && !authenticateTester))
+      if (
+        ((managedGeminiKey || localModel) && credentialRoute) ||
+        (managedAccess && !authenticateTester)
+      )
         return response({ status: 'rejected', reason: 'not_found' }, 404)
       const isGet = url.pathname === '/live-season/session'
       if (

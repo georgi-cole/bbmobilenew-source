@@ -15,13 +15,14 @@ import {
   hydrateGame,
   activateCupidArrowNow,
   activateVoxPopuliNow,
+  configureLiveSeason,
   setCupidArrowSchedule,
   setVoxPopuliSchedule,
   setSeasonExpansion,
 } from '../../store/gameSlice'
 import { loadSeasonArchives } from '../../store/archivePersistence'
-import { withSeasonLaunchIntent } from '../../modes/seasonLaunchIntent'
-import { isLiveSeasonRuntime } from '../../live/season/runtime'
+import { withLiveSeasonLaunch, withSeasonLaunchIntent } from '../../modes/seasonLaunchIntent'
+import { isLiveSeasonRuntime, isLocalLiveSeasonRuntime } from '../../live/season/runtime'
 import { hydrateFinale } from '../../store/finaleSlice'
 import { hydrateSocial } from '../../social/socialSlice'
 import { hydratePublicOpinion } from '../../publicOpinion/publicOpinionSlice'
@@ -635,7 +636,10 @@ export default function HomeHub() {
     navigate(gameRoute)
   }
 
-  async function startSeasonRun(ruleset: SeasonRuleset, standard = false) {
+  async function startSeasonRun(mode: SeasonRuleset | 'live', standard = false) {
+    const live = mode === 'live'
+    if (live && !isLocalLiveSeasonRuntime) return
+    const ruleset = live ? 'classic' : mode
     SoundManager.unlockFromGesture()
 
     if (localLiveGuestActive) {
@@ -665,6 +669,7 @@ export default function HomeHub() {
     let welcomeAccountId: string | undefined
     let welcomeSeasonId: string | undefined
     if (
+      !live &&
       !standard &&
       !ownsRealityMode &&
       isPlayerSignInConfigured() &&
@@ -705,11 +710,15 @@ export default function HomeHub() {
         ruleset,
         () => {
           if (!isGuest && !activeProfileId) dispatch(enterGuestMode())
-          if (!isGuest && activeProfileId) {
-            dispatch(resetGame(archives))
-          } else {
-            dispatch(resetGame(undefined))
+          const savedArchives = !isGuest && activeProfileId ? archives : undefined
+          if (live) {
+            withLiveSeasonLaunch(() => {
+              dispatch(resetGame(savedArchives))
+              dispatch(configureLiveSeason({ houseStories: true }))
+            })
+            return
           }
+          dispatch(resetGame(savedArchives))
 
           const expansion = rulesetExpansion(ruleset)
           dispatch(setSeasonExpansion(expansion))
@@ -900,6 +909,15 @@ export default function HomeHub() {
       })
     }
   } else if (!localLiveGuestActive) {
+    if (isLocalLiveSeasonRuntime) {
+      playSelectionButtons.push({
+        key: 'live',
+        label: 'LIVE',
+        icon: <HomeHubButtonIcon name="campaign" />,
+        variant: 'secondary_wide',
+        onClick: () => startSeasonRun('live'),
+      })
+    }
     playSelectionButtons.push(
       {
         key: 'classic',

@@ -23,9 +23,10 @@ import {
 } from '../src/store/gameSlice'
 import { mulberry32 } from '../src/store/rng'
 import { store } from '../src/store/store'
-import type { GameState, Player } from '../src/types'
+import type { GameState, Player, TvEvent } from '../src/types'
 import { withLiveSeasonLaunch } from '../src/modes/seasonLaunchIntent'
 import { applyLiveConversationReceipt } from '../src/live/season/coordinator'
+import { houseStoryThreadIds, visibleHouseStories } from '../src/live/season/houseStoryCopy'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from '../src/live/season/context'
 import {
   executeLiveConversationCommand,
@@ -247,13 +248,15 @@ function aiSocialMetrics(
   }
 }
 
-function startSeededSeason(seeds: SimulationSeeds, live = false): void {
+type LiveSimulation = 'chat' | 'stories'
+
+function startSeededSeason(seeds: SimulationSeeds, live?: LiveSimulation): void {
   window.__E2E__ = true
   window.__bbE2ENewSeason = { rosterSeed: seeds.roster, seasonSeed: seeds.season }
   SocialEngine.init(store)
   if (live) {
     withLiveSeasonLaunch(() => store.dispatch(resetGame([])))
-    store.dispatch(configureLiveSeason())
+    store.dispatch(configureLiveSeason(live === 'stories' ? { houseStories: true } : undefined))
   } else store.dispatch(resetGame([]))
   store.dispatch(setLive(true))
   // Weekends, confessionals, and minigame animations are presentation or
@@ -451,7 +454,7 @@ async function runOneSeason(
   batchRuns: number,
   seeds: SimulationSeeds,
   skill: keyof typeof HUMAN_COMPETITION_SKILL,
-  live = false
+  live?: LiveSimulation
 ): Promise<SimulationReport> {
   const originalRandom = Math.random
   const originalDateNow = Date.now
@@ -476,7 +479,7 @@ async function runOneSeason(
     if (resolvingIncoming) return
     resolvingIncoming = true
     try {
-      resolveRequiredSimulationConversation(live)
+      resolveRequiredSimulationConversation(Boolean(live))
     } finally {
       resolvingIncoming = false
     }
@@ -522,7 +525,7 @@ async function runOneSeason(
           const currentPhase = store.getState().game.phase
           if (currentPhase === 'social_1' || currentPhase === 'social_2') {
             SocialEngine.startPhase(currentPhase)
-            if (live) {
+            if (live === 'chat') {
               const game = store.getState().game
               const target = game.players.find(
                 (player) =>
@@ -586,7 +589,7 @@ async function runOneSeason(
             }
           }
           aiSocialActions += socialAIDriver.runCurrentPhaseSynchronously()
-          if (live && (currentPhase === 'social_1' || currentPhase === 'social_2')) {
+          if (live === 'chat' && (currentPhase === 'social_1' || currentPhase === 'social_2')) {
             const state = store.getState()
             for (const actor of state.game.players.filter(
               (p) => !p.isUser && !['evicted', 'jury'].includes(p.status)
@@ -779,7 +782,7 @@ test('completes a full LIVE Classic season with real social effects, autonomous 
       1,
       { roster: 0x4f1bbcdc, season: 0x6d2b79f5, actor: 0x7a11ce42 },
       'competent',
-      true
+      'chat'
     )
     const game = store.getState().game
     expect(game.liveSeason).toMatchObject({ version: 1, enabled: true, weekendsEnabled: false })
@@ -802,6 +805,70 @@ test('completes a full LIVE Classic season with real social effects, autonomous 
     expect(game.players.some((player) => player.status === 'jury')).toBe(true)
     expect(game.weekendInterlude?.active).not.toBe(true)
   } finally {
+    muted.forEach((spy) => spy.mockRestore())
+  }
+}, 120_000)
+
+test('resolves two connected house stories in a full LIVE season without a model', async () => {
+  const muted = ['log', 'info', 'debug', 'table', 'groupCollapsed', 'groupEnd'].map((method) =>
+    vi.spyOn(console, method as 'log').mockImplementation(() => undefined)
+  )
+  const fetchAttempts = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(new Response(null, { status: 503 }))
+  const storyLog = new Map<string, TvEvent>()
+  let latestFeed: TvEvent[] | undefined
+  const unsubscribe = store.subscribeImmediate(() => {
+    const { tvFeed } = store.getState().game
+    if (tvFeed === latestFeed) return
+    latestFeed = tvFeed
+    for (const event of tvFeed) {
+      if (event.id.startsWith('live-story:')) storyLog.set(event.id, event)
+    }
+  })
+  try {
+    const report = await runOneSeason(
+      1,
+      'live-house-stories-regression',
+      1,
+      { roster: 0x4f1bbcdc, season: 0x6d2b79f5, actor: 0x7a11ce42 },
+      'competent',
+      'stories'
+    )
+    const { game, social } = store.getState()
+    const human = game.players.find((player) => player.isUser)!
+    const ids = houseStoryThreadIds(game.gameId)
+    const { threads, promises, grievances } = social.reality
+    const confidence = threads[ids.confidence]
+    const cooperation = threads[ids.cooperation]
+    expect([confidence?.status, cooperation?.status]).toEqual(['RESOLVED', 'RESOLVED'])
+    expect(promises[confidence.relatedPromiseIds[0]]?.status).toBe('BROKEN')
+    expect(grievances[`${confidence.relatedPromiseIds[0]}:grievance`]).toBeDefined()
+    expect([...confidence.participantIds, ...cooperation.participantIds]).not.toContain(human.id)
+    expect(confidence.houseStoryBeats?.map(({ day }) => day)).toContain(3)
+    const publicStories = visibleHouseStories(social.reality, game.gameId, human.id)
+    expect(publicStories).toHaveLength(2)
+    expect(publicStories.flatMap(({ beats }) => beats.map(({ kind }) => kind))).not.toContain(
+      'leak'
+    )
+    const confrontation = publicStories[0].beats.find(({ kind }) => kind === 'confrontation')
+    expect(confrontation?.day).toBe(2)
+    expect(publicStories[1].beats.some(({ eventId }) => eventId === confrontation?.eventId)).toBe(
+      true
+    )
+    expect(['WITHDRAWN', 'CONDITIONAL']).toContain(cooperation.stage)
+    const loggedScenes = [...storyLog.values()]
+    expect(loggedScenes).toHaveLength(4)
+    expect(loggedScenes.every(({ channels }) => channels?.includes('mainLog'))).toBe(true)
+    expect(loggedScenes.some(({ text }) => text.includes('When did I ever say that?'))).toBe(true)
+    expect(loggedScenes.some(({ text }) => text.includes('round up votes against you'))).toBe(false)
+    expect(report.outcome?.resolved).toBe(true)
+    expect(report.outcome?.winnerId).toBeTruthy()
+    expect(game.liveSeason?.appliedReplyIds).toEqual([])
+    expect(fetchAttempts).not.toHaveBeenCalled()
+  } finally {
+    unsubscribe()
+    fetchAttempts.mockRestore()
     muted.forEach((spy) => spy.mockRestore())
   }
 }, 120_000)

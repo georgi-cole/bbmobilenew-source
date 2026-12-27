@@ -5,9 +5,12 @@ import { getAiThreatScoreFromRead } from '../../src/ai/nominationScoring'
 import {
   decideAiSafetyUseFromRead,
   getCurrentLohSafetyAdviceFromRead,
+  getRecordedSafetySaveChoices,
   getSafetyRelationshipBreakdownFromRead,
   pickSafetySaveTargetFromRead,
+  SAFETY_DECISION_REASONS,
   type LohSafetyAdvice,
+  type SafetySaveChoice,
 } from '../../src/ai/safetyDecision'
 import {
   getStrategicReplacementNomineeBreakdownFromRead,
@@ -93,6 +96,8 @@ export interface LiveSafetyState extends Omit<
   strategicCheckpoints: 'PAUSED_EMPTY'
   posWinnerId: string | null
   povSavedId: string | null
+  /** Private scorer provenance, omitted from the public Safety view. */
+  safetySaveChoices?: SafetySaveChoice[]
   povProtectedIds: string[]
   replacementNomineeIds: string[]
   replacementNeeded: boolean
@@ -204,6 +209,7 @@ export function assertLiveSafetyState(
     'strategicCheckpoints',
     'posWinnerId',
     'povSavedId',
+    'safetySaveChoices',
     'povProtectedIds',
     'replacementNomineeIds',
     'replacementNeeded',
@@ -247,6 +253,22 @@ export function assertLiveSafetyState(
     (game.povSavedId !== null && !game.povProtectedIds.includes(game.povSavedId)) ||
     game.povProtectedIds.some((id) => game.nomineeIds.includes(id)) ||
     game.replacementNomineeIds.some((id) => !game.nomineeIds.includes(id) || original.includes(id))
+  )
+    fail()
+  if (
+    game.safetySaveChoices !== undefined &&
+    (!Array.isArray(game.safetySaveChoices) ||
+      game.safetySaveChoices.length !== 1 ||
+      !game.safetySaveChoices.every(
+        (choice) =>
+          choice &&
+          Object.keys(choice).sort().join(',') === 'actorId,day,reason,targetId' &&
+          choice.day === game.week &&
+          choice.actorId === game.posWinnerId &&
+          choice.actorId !== authority.humanActorId &&
+          game.povProtectedIds.includes(choice.targetId) &&
+          SAFETY_DECISION_REASONS.includes(choice.reason)
+      ))
   )
     fail()
   if (
@@ -754,6 +776,7 @@ function recordSafety(game: LiveSafetyState, authority: LiveAuthoritySnapshot): 
     witnessIds: [...authority.context.activeActorIds],
     safetyEligibleTargetIds: [...original],
     safetyDecisionComplete: true,
+    safetySaveChoices: getRecordedSafetySaveChoices(game, game.posWinnerId, saved, game.week),
     automaticTargetIds: [],
     nominationStage: 'INITIAL_NOMINATION',
     acceptedPromiseTargetIds: [],
@@ -795,6 +818,11 @@ function enterCeremonyResult(game: LiveSafetyState, authority: LiveAuthoritySnap
   const loh = game.players.find((player) => player.id === game.lohId)!
   if (game.nomineeIds.includes(holder.id)) {
     saveNominee(game, holder.id)
+    if (!holder.isUser) {
+      game.safetySaveChoices = [
+        { day: game.week, actorId: holder.id, targetId: holder.id, reason: 'self_preservation' },
+      ]
+    }
     const plural = holder.name.includes('&')
     broadcast(
       game,
@@ -833,14 +861,19 @@ function enterCeremonyResult(game: LiveSafetyState, authority: LiveAuthoritySnap
           { nominees, advice: getCurrentLohSafetyAdviceFromRead(input) },
           mulberry32(game.seed),
           reads.safetyScore
-        ).chosen
+        )
       : null
-    if (choice) {
-      saveNominee(game, choice.id)
+    if (choice?.chosen) {
+      const { chosen, reason } = choice
+      saveNominee(game, chosen.id)
+      if (reason)
+        game.safetySaveChoices = [
+          { day: game.week, actorId: holder.id, targetId: chosen.id, reason },
+        ]
       broadcast(
         game,
         'safety.used',
-        `${holder.name} used the Power of Safety on ${choice.name}. ⚡`
+        `${holder.name} used the Power of Safety on ${chosen.name}. ⚡`
       )
       replacementPending(game, authority)
     } else

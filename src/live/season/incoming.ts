@@ -168,11 +168,13 @@ export function recordLiveIncomingOpener(
   game: GameState,
   id: string,
   actorId: string,
-  text: string
+  text: string,
+  focus = true
 ) {
   const requestId = liveIncomingEntryId(id)
   return recordLiveConversationEntry({
     seasonId: game.gameId,
+    focusIncoming: focus,
     entry: {
       id: requestId,
       requestId,
@@ -207,7 +209,13 @@ export function finishLiveIncoming(id: string, choice: 'open' | 'ignore', bg: bo
       return
 
     dispatch(
-      recordLiveIncomingOpener(game, id, actor.id, incomingConversationText(game, interaction))
+      recordLiveIncomingOpener(
+        game,
+        id,
+        actor.id,
+        incomingConversationText(game, interaction),
+        choice === 'open'
+      )
     )
     if (choice === 'open') {
       dispatch(markIncomingInteractionRead(id))

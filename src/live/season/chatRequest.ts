@@ -5,6 +5,7 @@ import {
 } from './protocol'
 import { LIVE_CONVERSATION_SOCIAL_ACTIONS } from './conversationTypes'
 import { LIVE_CONVERSATION_ALLIANCE_ACTIONS } from './allianceActions'
+import { SAFETY_DECISION_REASONS } from '../../ai/safetyDecision'
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 export const PHASES = new Set([
@@ -113,7 +114,7 @@ function validMoveProjection(value: unknown) {
         'investigationContacts',
         'reportContacts',
       ],
-      ['incoming']
+      ['incoming', 'sponsorGroup']
     ) &&
     validMoveSubjects(value.social, socialMoveIds) &&
     object(value.alliances) &&
@@ -129,6 +130,7 @@ function validMoveProjection(value: unknown) {
         ))) &&
     typeof value.pact === 'boolean' &&
     typeof value.found === 'boolean' &&
+    (value.sponsorGroup === undefined || typeof value.sponsorGroup === 'boolean') &&
     strings(value.voteTargets) &&
     strings(value.investigationContacts) &&
     strings(value.reportContacts)
@@ -188,6 +190,47 @@ function validActorContinuity(actor: Record<string, unknown>): boolean {
         (d.targetId === null || isLiveSeasonId(d.targetId)) &&
         Number.isSafeInteger(d.askCount) &&
         number(d.askCount, 0, 100000))) &&
+    (actor.ownPacts === undefined ||
+      rows(
+        actor.ownPacts,
+        64,
+        (pact) =>
+          fields(pact, ['partnerId', 'knownToListener']) &&
+          isLiveSeasonId(pact.partnerId) &&
+          typeof pact.knownToListener === 'boolean'
+      )) &&
+    (actor.incomingTopic === undefined ||
+      (fields(
+        actor.incomingTopic,
+        ['requestId', 'day', 'phase', 'kind', 'text', 'status'],
+        ['purpose', 'subjectId', 'basis', 'sourceId', 'detail', 'openedAfterRequestId']
+      ) &&
+        object(actor.incomingTopic) &&
+        isLiveSeasonId(actor.incomingTopic.requestId) &&
+        (actor.incomingTopic.openedAfterRequestId === undefined ||
+          isLiveSeasonId(actor.incomingTopic.openedAfterRequestId)) &&
+        isLiveSeasonDay(actor.incomingTopic.day) &&
+        typeof actor.incomingTopic.phase === 'string' &&
+        PHASES.has(actor.incomingTopic.phase) &&
+        text(actor.incomingTopic.kind, 96) &&
+        text(actor.incomingTopic.text, 360) &&
+        ['open', 'resolved', 'recorded'].includes(String(actor.incomingTopic.status)) &&
+        (actor.incomingTopic.purpose === undefined ||
+          ['protection', 'warning', 'strategy', 'intel', 'relationship'].includes(
+            String(actor.incomingTopic.purpose)
+          )) &&
+        (actor.incomingTopic.subjectId === undefined ||
+          isLiveSeasonId(actor.incomingTopic.subjectId)) &&
+        (actor.incomingTopic.basis === undefined ||
+          [
+            'risk_read',
+            'public_nomination',
+            'witnessed_campaign',
+            'confidential_campaign',
+          ].includes(String(actor.incomingTopic.basis))) &&
+        (actor.incomingTopic.sourceId === undefined ||
+          isLiveSeasonId(actor.incomingTopic.sourceId)) &&
+        (actor.incomingTopic.detail === undefined || text(actor.incomingTopic.detail, 240)))) &&
     (actor.incomingOffers === undefined ||
       rows(
         actor.incomingOffers,
@@ -419,6 +462,8 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
       [
         'ownNominationPlan',
         'listenerDisclosure',
+        'incomingTopic',
+        'ownPacts',
         'incomingOffers',
         'sharedAlliances',
         'namedInvitationGroups',
@@ -497,7 +542,11 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
       a.events,
       16,
       (e) =>
-        fields(e, ['day', 'phase', 'kind', 'actorId', 'targetIds', 'outcome'], ['detail']) &&
+        fields(
+          e,
+          ['day', 'phase', 'kind', 'actorId', 'targetIds', 'outcome'],
+          ['detail', 'incidentId', 'allianceStrategy', 'safetySaveChoices']
+        ) &&
         Number.isSafeInteger(e.day) &&
         Number(e.day) >= 0 &&
         text(e.phase, 64) &&
@@ -505,7 +554,41 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
         (e.actorId === '' || isLiveSeasonId(e.actorId)) &&
         strings(e.targetIds, 16) &&
         text(e.outcome, 96) &&
-        (e.detail === undefined || text(e.detail, 400))
+        (e.detail === undefined || text(e.detail, 400)) &&
+        (e.incidentId === undefined || isLiveSeasonId(e.incidentId)) &&
+        (e.allianceStrategy === undefined ||
+          (e.kind === 'ALLIANCE_STRATEGY_MEETING' &&
+            fields(e.allianceStrategy, [
+              'agenda',
+              'targetIds',
+              'fallbackTargetIds',
+              'recommendations',
+            ]) &&
+            object(e.allianceStrategy) &&
+            text(e.allianceStrategy.agenda, 48) &&
+            strings(e.allianceStrategy.targetIds, 8) &&
+            strings(e.allianceStrategy.fallbackTargetIds, 8) &&
+            rows(
+              e.allianceStrategy.recommendations,
+              24,
+              (recommendation) =>
+                fields(recommendation, ['advisorId', 'targetIds']) &&
+                isLiveSeasonId(recommendation.advisorId) &&
+                strings(recommendation.targetIds, 8)
+            ))) &&
+        (e.safetySaveChoices === undefined ||
+          (e.actorId === a.id &&
+            ['CEREMONY_SAFETY_USED', 'ALLIANCE_SAFETY_FALLOUT'].includes(String(e.kind)) &&
+            rows(
+              e.safetySaveChoices,
+              8,
+              (choice) =>
+                fields(choice, ['targetId', 'reason']) &&
+                isLiveSeasonId(choice.targetId) &&
+                Array.isArray(e.targetIds) &&
+                e.targetIds.includes(choice.targetId) &&
+                (SAFETY_DECISION_REASONS as readonly unknown[]).includes(choice.reason)
+            )))
     ) ||
     !rows(
       a.memories,
@@ -545,6 +628,18 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
     context.actor.events.some((event) => event.day > context.day) ||
     context.actor.memories.some((memory) => memory.day > context.day) ||
     context.actor.canonicalConversation?.some((entry) => entry.day > context.day) ||
+    (context.actor.ownPacts !== undefined &&
+      (context.alliance ||
+        context.actor.ownPacts.some(
+          ({ partnerId }) =>
+            partnerId === context.actor.id || !context.activeIds.includes(partnerId)
+        ))) ||
+    (context.actor.incomingTopic &&
+      (context.alliance ||
+        context.actor.incomingTopic.day > context.day ||
+        [context.actor.incomingTopic.subjectId, context.actor.incomingTopic.sourceId].some(
+          (id) => id !== undefined && !ids.has(id)
+        ))) ||
     (context.alliance &&
       (input.kind !== 'chat' ||
         context.alliance.memberIds.length < 2 ||
@@ -614,7 +709,12 @@ export function prepareLiveSeasonChatRequest(
   const repaired = { ...request, context: { ...context, socialRevision, actor, moves: safeMoves } }
   if (!fits(repaired)) return null
 
-  for (const key of ['ownNominationPlan', 'listenerDisclosure'] as const) {
+  for (const key of [
+    'incomingTopic',
+    'ownPacts',
+    'ownNominationPlan',
+    'listenerDisclosure',
+  ] as const) {
     Object.assign(actor, { [key]: fullActor[key] })
     if (!fits(repaired)) delete actor[key]
   }

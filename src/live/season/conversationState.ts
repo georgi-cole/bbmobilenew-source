@@ -11,6 +11,7 @@ export const markLiveConversationCommandPending = createAction<{
 export const recordLiveConversationEntry = createAction<{
   seasonId: string
   entry: LiveConversationEntry
+  focusIncoming?: boolean
 }>('game/recordLiveConversationEntry')
 
 export const voiceLiveIncomingEntry = createAction<{

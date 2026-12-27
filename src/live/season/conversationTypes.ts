@@ -39,6 +39,7 @@ export interface LiveConversationMoves {
   incoming?: Record<string, string[]>
   pact: boolean
   found: boolean
+  sponsorGroup?: boolean
   voteTargets: string[]
   investigationContacts: string[]
   reportContacts: string[]

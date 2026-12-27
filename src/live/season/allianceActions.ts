@@ -1,6 +1,7 @@
 /** Shared data-only allowlist; every operation still passes native governance and consent. */
 export const LIVE_CONVERSATION_ALLIANCE_ACTIONS = [
   'pact',
+  'sponsor_group',
   'found',
   'admit',
   'accept',

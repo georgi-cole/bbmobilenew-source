@@ -7,10 +7,13 @@ import { shouldShowWeatherPermissionRationale } from '../../../services/location
 import type { RemoteConfig } from '../../../remoteConfig/remoteConfigTypes'
 
 const mockNavigate = vi.fn()
-const mockLiveRuntime = vi.hoisted(() => ({ enabled: false }))
+const mockLiveRuntime = vi.hoisted(() => ({ enabled: false, local: false }))
 vi.mock('../../../live/season/runtime', () => ({
   get isLiveSeasonRuntime() {
     return mockLiveRuntime.enabled
+  },
+  get isLocalLiveSeasonRuntime() {
+    return mockLiveRuntime.local
   },
 }))
 const mockDispatch = vi.fn()
@@ -231,6 +234,7 @@ function enableAccountWarnings() {
 describe('HomeHub', () => {
   beforeEach(() => {
     mockLiveRuntime.enabled = false
+    mockLiveRuntime.local = false
     sessionStorage.clear()
     localStorage.clear()
     localStorage.setItem('bb:locationPermissionRequested', 'true')
@@ -687,6 +691,7 @@ describe('HomeHub', () => {
 
   it('continues a restored guest LIVE season without resetting it', async () => {
     mockLiveRuntime.enabled = true
+    mockLiveRuntime.local = true
     mockState.game.liveSeason = {
       version: 1,
       enabled: true,
@@ -705,6 +710,22 @@ describe('HomeHub', () => {
     expect(mockDispatch).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'game/resetGame' })
     )
+  })
+
+  it('starts the house-story pilot from the local LIVE mode selection', async () => {
+    mockLiveRuntime.enabled = true
+    mockLiveRuntime.local = true
+    renderHomeHub()
+    fireEvent.click(screen.getByTestId('kolequant-splash'))
+    await waitForMenuReady()
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+    fireEvent.click(screen.getByRole('button', { name: /^live$/i }))
+    expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'game/resetGame' }))
+    expect(mockDispatch).toHaveBeenCalledWith({
+      type: 'game/configureLiveSeason',
+      payload: { houseStories: true },
+    })
+    expect(screen.getByTestId('asset-preloader-overlay')).toBeInTheDocument()
   })
 
   it('warns signed-out players before starting without account-linked VIP access', async () => {

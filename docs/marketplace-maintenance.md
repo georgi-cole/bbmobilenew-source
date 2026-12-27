@@ -44,6 +44,10 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-27 reviewed the Hub stories, alliance fallout, and LIVE conversation
+  changes. Story and conversation responses use the existing game roles,
+  permissions, and reply limits. The VIP offer and pricing stay the same.
+
 - 2026-12-27 reviewed Live Chat follow-ups about nominations and Safety.
   Housemates use the recorded game decision and their previous answer.
   The existing VIP offer and Live Chat reply limits apply.

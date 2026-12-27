@@ -58,6 +58,32 @@ export function getRealityBetrayalStatus(
   return 'REPAIRED'
 }
 
+/** Only this alliance's recorded harm may drive its membership decisions. */
+export function openRealityAllianceBreaches(
+  state: RealityDomainState,
+  allianceId: string
+): RealitySocialEvent[] {
+  const events = new Map(
+    [...state.events, ...(state.alliances[allianceId]?.history ?? [])]
+      .filter((event) => event.allianceId === allianceId && event.type === 'ALLIANCE_BETRAYAL')
+      .map((event) => [event.id, event])
+  )
+  return [...events.values()]
+    .filter((event) => {
+      const actorId = event.actorId
+      const targetId = event.targetIds[0]
+      if (!actorId || !targetId) return false
+      const sourceId = event.allianceBetrayal?.sourceEventId
+      const grievance = sourceId
+        ? state.grievances[`grievance:alliance:${sourceId}:${actorId}:${targetId}`]
+        : undefined
+      return grievance
+        ? grievance.status !== 'RESOLVED'
+        : getRealityBetrayalStatus(state, targetId, actorId) === 'UNRESOLVED'
+    })
+    .sort((left, right) => right.sequence - left.sequence)
+}
+
 /** Explicit acceptance owns romance; mutually romantic old saves remain compatible. */
 export function hasRealityRomanticBond(
   state: RealityDomainState,

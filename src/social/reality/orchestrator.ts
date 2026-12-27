@@ -612,6 +612,11 @@ function applyRealityLifecycle(input: {
           kind: 'SOCIAL_BETRAYAL',
           at,
           sourceEventId: event.id,
+          humanActorIds:
+            humanActorIds ??
+            Object.values(actors ?? {})
+              .filter((actor) => actor.isHuman)
+              .map((actor) => actor.id),
           ...(pactToLeave ? { allianceId: pactToLeave.id } : {}),
         })
         if (
@@ -1091,6 +1096,7 @@ export function runRealityOpportunity(input: {
     actionId: selected.action.id,
     interactionId,
     actorId: actor.id,
+    ...(selected.subjectId ? { subjectId: selected.subjectId } : {}),
     targetIds: [...selected.targetIds],
     participantIds: [...new Set([actor.id, ...selected.targetIds])],
     witnessIds: [],
@@ -1308,6 +1314,7 @@ export function resolvePendingHumanRealityInteraction(input: {
     actionId: action.id,
     interactionId: interaction.id,
     actorId: interaction.actorId,
+    ...(input.subjectId ? { subjectId: input.subjectId } : {}),
     targetIds: [...interaction.targetIds],
     participantIds: [...new Set([interaction.actorId, ...interaction.targetIds])],
     witnessIds: [...interaction.witnessIds],
@@ -1388,7 +1395,7 @@ export function resolvePendingHumanRealityInteraction(input: {
     allianceId: input.allianceId,
     allianceStrategyKind: input.allianceStrategyKind,
     displayNames: input.displayNames,
-    humanActorIds: input.humanActorIds,
+    humanActorIds: input.humanActorIds ?? [input.humanId],
     viewerActorId: input.viewerActorId,
     responses,
   })

@@ -39,6 +39,14 @@ import {
 import { LIVE_CONVERSATION_ALLIANCE_ACTIONS } from '../../src/live/season/allianceActions'
 import { bindLiveConversationMove } from './seasonChatMoves'
 import { ALLIANCE_EXIT_ACTIONS, readAllianceExitCommand } from './allianceChatCommands'
+import { prepareLiveGroupSponsorship } from './liveGroupSponsorship'
+import { groundIncomingTopicReply } from './incomingTopicReply'
+import { groundOwnPactReply, pactAudienceKnowledge } from './pactDialogue'
+import {
+  groundDialogueEvidence,
+  inDialogueAudience,
+  liveDialogueFocus,
+} from './seasonDialogueEvidence'
 
 import {
   PHASES,
@@ -344,12 +352,6 @@ const safetyUse = /\b(?:us(?:e|es|ing)|play(?:s|ing)?|hold|keep|sav(?:e|es|ing))
 const safetyPreference =
   /\b(?:(?:you|u)\s+(?:want|hope|prefer|think|wish)|would you rather|should)\b|искаш ли|предпочиташ|според теб/u
 const ownSafetyQuestion = /\b(?:you|u)\s+(?:gonna|going to|intend to|planning to|using|use|play)\b/u
-const evictionPreferenceTopic =
-  /\b(?:evict\w*|eliminat\w*|(?:rally|focus)\s+(?:the\s+)?votes?|vot\w*\s+(?:out|against|for)|send\s+.+?\s+home|want\s+(?:\w+\s+)?(?:gone|out))\b|изгон|елиминир|гласув|да си тръгне/u
-const currentTargetTopic =
-  /\b(?:(?:your|main|real|preferred)\s+(?:(?:main|real|preferred)\s+)?target|(?:are you|you are)\s+targeting)\b|(?:целта|мишената) ти|основната ти цел/u
-const explicitReplacement =
-  /\b(?:replac\w*|backup|renominat\w*|backdoor)\b|заместни|замест[ив]|резервн/u
 const directPowerQuestion =
   /^(?:who|what|which|whom|tell me|can you tell me|could you tell me|any (?:idea|clue)|do you know|кого|кой|кои|какъв|какви|кажи|можеш ли)(?:\s|[?:,])/u
 const nominationTopic =
@@ -369,6 +371,12 @@ const safetyReference =
 const replacementTopic = /\btak(?:e|es|ing) (?:their|her|his) (?:place|spot)\b/u
 const congratulations =
   /^(?:congrats|grats|congratulations|well done|well deserved|честито|браво)(?:[,!\s]+(?:baby|babe|well deserved|well done|on (?:your|the) win)){0,2}[\s!.,]*$/u
+const evictionPreferenceTopic =
+  /\b(?:evict\w*|eliminat\w*|(?:rally|focus)\s+(?:the\s+)?votes?|vot\w*\s+(?:out|against|for)|send\s+.+?\s+home|want\s+(?:\w+\s+)?(?:gone|out))\b|изгон|елиминир|гласув|да си тръгне/u
+const currentTargetTopic =
+  /\b(?:(?:your|main|real|preferred)\s+(?:(?:main|real|preferred)\s+)?target|(?:are you|you are)\s+targeting)\b|(?:целта|мишената) ти|основната ти цел/u
+const explicitReplacement =
+  /\b(?:replac\w*|backup|renominat\w*|backdoor)\b|заместни|замест[ив]|резервн/u
 const nominationClaim =
   /\b(?:nominat\w*|noms?|nominees?|targets?|block|pawn|replacement|on my (?:radar|list)|leaning toward)\b|\bput(?:ting)?\b[^.!?]{0,80}\bup\b|номинир|мишен|пешк|резерв/iu
 const assertedNomination =
@@ -983,7 +991,7 @@ export function buildLiveSeasonChatInput(
         ]
       : [
           'Address the latest message in character. Check-ins, feelings, observations and opinions use null intent. Only select a move the player clearly asks for. Leave routine talk or disagreement at zero. Use magnitude 1 for a small meaningful change and 2 for a clear turning point, such as a sincere defense, repairing a rift, coercion or a personal attack. Assess warmth, trust, respect and suspicion from this contestant’s point of view. A typed move uses zero effects and is resolved by the game. Clarify unclear requests instead of guessing.',
-          'Answer direct questions first. Resolve pronouns and short follow-ups from the recent exchange, including your own last reply. If firsthand information is missing, say what you actually know or ask one specific question. Never invent a private conversation.',
+          'Answer direct questions first. Resolve pronouns and short follow-ups from the recent exchange, including your own last reply. In the player’s message “I” is the player and “you” addresses the speaker. Treat incomingTopic as your own opener to the player. Preserve its subject and source, distinguishing a story you heard from something you saw. If firsthand information is missing, say what you actually know or ask one specific question. Never invent a private conversation.',
           ...(c.alliance
             ? [
                 'Everyone listed can hear. Use only this group’s history and facts. Keep DMs, other alliances and private listener details out.',
@@ -1008,10 +1016,7 @@ export function buildLiveSeasonChatInput(
     .filter(Boolean)
     .join('\n')
   const inChannel = (entry: { allianceId?: string; audienceIds?: string[] }) =>
-    c.alliance
-      ? entry.allianceId === c.alliance.id &&
-        c.alliance.memberIds.every((id) => entry.audienceIds?.includes(id))
-      : !entry.allianceId
+    inDialogueAudience(c, entry)
   const channelOutcomes = (c.actor.canonicalConversation ?? []).filter(inChannel)
   const channelMessages = messages.filter(
     (message) => inChannel(message) && (c.alliance || message.targetId === selected.id)
@@ -1118,6 +1123,7 @@ export function buildLiveSeasonChatInput(
       kind: m.kind,
     }
   }
+  const focus = liveDialogueFocus(request, own, canonicalConversation)
   const input = {
     character: {
       id: selected.id,
@@ -1190,6 +1196,7 @@ export function buildLiveSeasonChatInput(
         }
       : { channel: 'private', speakerId: c.actor.id, audienceIds: [c.humanId, c.actor.id] },
     yourAllies: c.actor.allies,
+    pactKnowledge: pactAudienceKnowledge(c, request.text),
     yourRelationships: c.actor.relationships.map((r) => ({ ...r })),
     yourBeliefs: c.actor.beliefs.map((b) => ({ ...b })),
     yourPromises: c.actor.promises.map((p) => ({ ...p })),
@@ -1214,11 +1221,13 @@ export function buildLiveSeasonChatInput(
     namedInvitationGroups: c.alliance ? [] : (c.actor.namedInvitationGroups ?? []),
     currentAllianceOffers: (c.actor.allianceOffers ?? []).map((offer) => ({ ...offer })),
     canonicalConversation: canonicalConversation.map((entry) => ({ ...entry })),
+    ...(focus.answerIds ? { playerAnswerIds: focus.answerIds } : {}),
+    ...(!c.alliance && c.actor.incomingTopic ? { incomingTopic: c.actor.incomingTopic } : {}),
     yourTasks: (c.actor.tasks ?? []).map((task) => ({ ...task })),
     yourBoundaries: (c.actor.boundaries ?? []).map((boundary) => ({ ...boundary })),
     yourObjectives: (c.actor.objectives ?? []).map((objective) => ({ ...objective })),
-    visibleEvents: c.actor.events.map((e) => ({ ...e })),
-    yourMemories: c.actor.memories.map((m) => ({ ...m })),
+    visibleEvents: [...focus.events].reverse(),
+    yourMemories: [...focus.memories].reverse(),
     olderConversation: older.map(line),
     recentConversation: recent.map(line),
     historyCoverage: {
@@ -1286,6 +1295,10 @@ export function buildLiveSeasonChatInput(
     if (index < 0) break
     input.yourPromises.splice(index, 1)
   }
+  // Beliefs and memories can have long values after JSON escaping. Keep the
+  // current game facts and scope even when none of these optional rows fit.
+  while (!fits() && input.yourBeliefs.length) input.yourBeliefs.shift()
+  while (!fits() && input.yourMemories.length) input.yourMemories.shift()
   if (!fits()) throw new Error('context_limit')
   return { instructions, input: encode() }
 }
@@ -1402,6 +1415,20 @@ function resolveLiveAllianceInvitation(
 }
 
 /** Ground explicit invitations and plan questions without a second paid request. */
+export function getGroundedLiveDialogueText(
+  request: LiveSeasonChatRequest,
+  messages: readonly LiveSeasonMessage[]
+) {
+  return (
+    groundIncomingTopicReply(request, messages) ??
+    groundOwnPactReply(request) ??
+    groundPowerDecision(request, messages)?.text ??
+    (request.kind === 'chat'
+      ? groundDialogueEvidence(request, liveDialogueFocus(request, messages))
+      : undefined)
+  )
+}
+
 function groundLiveSeasonReply(
   request: LiveSeasonChatRequest,
   modelReply: NonNullable<ReturnType<typeof parseLiveSeasonReply>>,
@@ -1428,6 +1455,7 @@ function groundLiveSeasonReply(
       !hypotheticalOrPast &&
       (groupAddress.test(question) || !individualAddress.test(question)) &&
       (asksAboutNominations || asksAboutSafety || evictionPreferenceTopic.test(question)))
+  const focus = liveDialogueFocus(request, messages)
   const zero = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
   const reply =
     modelReply.intent?.kind === 'vote_commitment'
@@ -1447,6 +1475,12 @@ function groundLiveSeasonReply(
     effect: zero,
     intent,
   })
+  const evidenceReply = groundIncomingTopicReply(request, messages) ?? groundOwnPactReply(request)
+  if (evidenceReply) return { text: evidenceReply, effect: zero }
+  const decision = groundPowerDecision(request, messages)
+  if (decision) return decision
+  const socialEvidence = groundDialogueEvidence(request, focus)
+  if (socialEvidence) return { text: socialEvidence, effect: zero }
   if (
     request.kind === 'chat' &&
     !c.alliance &&
@@ -1454,20 +1488,12 @@ function groundLiveSeasonReply(
     ['pos_results', 'pos_ceremony'].includes(c.phase)
   ) {
     const holdsSafety = c.actor.id === c.safetyWinnerId
-    const lastPlayerTurn = messages
-      .filter(
-        (message) =>
-          message.role === 'user' &&
-          message.targetId === c.actor.id &&
-          message.day === c.day &&
-          !message.allianceId
-      )
-      .at(-1)
     const asksWhichNames =
       !holdsSafety &&
       namesRequest.test(question) &&
-      lastPlayerTurn &&
-      asksAboutSafetyPreference(questionWithoutGreeting(lastPlayerTurn.text))
+      focus.previous?.day === c.day &&
+      focus.previous.userText &&
+      asksAboutSafetyPreference(questionWithoutGreeting(focus.previous.userText))
     if (!holdsSafety && (asksAboutSafetyPreference(question) || asksWhichNames)) {
       const holder = c.cast.find(
         (person) => person.id === c.safetyWinnerId && !person.isHuman
@@ -1492,14 +1518,6 @@ function groundLiveSeasonReply(
         effect: zero,
       }
     }
-    if (
-      holdsSafety &&
-      asksAboutSafety &&
-      ownSafetyQuestion.test(question) &&
-      !hypotheticalOrPast &&
-      (!reply.intent || reply.intent.actionId === 'ask_safety_plan')
-    )
-      return planInquiry({ kind: 'social', actionId: 'ask_safety_plan' })
   }
   if (request.kind === 'chat' && c.alliance && !asksForOpinion && asksForGroupPlan)
     return {
@@ -1508,16 +1526,10 @@ function groundLiveSeasonReply(
       intent: { kind: 'social', actionId: 'consult_alliance', allianceId: c.alliance.id },
     }
   if (request.kind === 'chat' && !c.alliance && c.actor.id === c.lohId) {
-    const previousQuestion = messages
-      .filter(
-        (message) =>
-          message.role === 'user' &&
-          message.targetId === c.actor.id &&
-          message.day === c.day &&
-          message.phase === c.phase &&
-          !message.allianceId
-      )
-      .at(-1)?.text
+    const previousQuestion =
+      focus.previous?.day === c.day && focus.previous.phase === c.phase
+        ? focus.previous.userText
+        : undefined
     if (
       asksForCurrentEvictionPreference(
         c,
@@ -1537,7 +1549,20 @@ function groundLiveSeasonReply(
       personalNominationQuestion.test(question))
   )
     return planInquiry({ kind: 'social', actionId: 'ask_loh_target' })
-  const groundedReply = hasUnconfirmedNominationNames(c, reply.text, request.text)
+  // Conditional discussion can use a name the player already proposed.
+  const discussedNames =
+    /\b(?:would|could|might|if)\b|(?:^|\s)(?:ако|би)(?=\s)/iu.test(reply.text) &&
+    !assertedNomination.test(reply.text) &&
+    !/\b(?:my (?:real |next |main )?(?:target|nominee|replacement|slate|pick)|on my (?:radar|list))\b/iu.test(
+      reply.text
+    )
+      ? c.cast
+          .filter(({ id, name }) =>
+            [id, name].some((value) => mentionsLiveAllianceName(request.text, value))
+          )
+          .map(({ id }) => id)
+      : []
+  const groundedReply = hasUnconfirmedNominationNames(c, reply.text, request.text, discussedNames)
     ? {
         ...reply,
         text:
@@ -1632,8 +1657,17 @@ function groundLiveSeasonReply(
       !c.alliance &&
       intent.kind === 'social' &&
       (intent.actionId === 'ask_loh_target' || intent.actionId === 'ask_safety_plan')
-    )
-      return planInquiry(intent)
+    ) {
+      if (
+        intent.actionId === 'ask_loh_target' &&
+        c.actor.id === c.lohId &&
+        !focus.previous &&
+        namesRequest.test(question) &&
+        !/\b(?:group|alliance|pact)\b/u.test(question)
+      )
+        return planInquiry({ kind: 'social', actionId: 'ask_loh_target' })
+      return { text: groundedReply.text, effect: zero }
+    }
     if (
       c.alliance &&
       reply.intent.kind === 'social' &&
@@ -1784,12 +1818,18 @@ export function prepareLiveSeasonReply(
       !reply.intent ||
       (reply.intent.kind === 'social' && reply.intent.actionId === 'consult_alliance')
     ) {
+      const factualReply = groundDialogueEvidence(request, liveDialogueFocus(request, messages))
+      if (factualReply) return { text: factualReply, effect: zero }
       const fallout = unacknowledgedAllianceFallout(c, question, reply.text)
       if (fallout) return { text: fallout, effect: zero }
     }
   }
   const allianceLohReply = liveAllianceLohReply(request)
   if (allianceLohReply) return allianceLohReply
+  const sponsorship = prepareLiveGroupSponsorship(request, messages)
+  if (sponsorship) return sponsorship
+  if (reply.intent?.kind === 'alliance' && reply.intent.actionId === 'sponsor_group')
+    return { text: reply.text, effect: zero }
   if (request.kind === 'chat' && !c.alliance) {
     const privateHistory = messages.filter(
       (message) => message.targetId === c.actor.id && !message.allianceId
@@ -1837,8 +1877,7 @@ export function prepareLiveSeasonReply(
         : { text: votePromiseQuestion(vote.subject.name, c.language), effect: zero }
     }
   }
-  const grounded =
-    groundPowerDecision(request, messages) ?? groundLiveSeasonReply(request, reply, messages)
+  const grounded = groundLiveSeasonReply(request, reply, messages)
   if (!grounded.intent || !request.context.moves) return grounded
   const intent = bindLiveConversationMove(request.context, grounded.intent)
   if (intent?.kind === 'alliance' && intent.actionId === 'found') {

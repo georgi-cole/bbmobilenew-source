@@ -12,7 +12,9 @@ export default function LiveSeasonSettings() {
   const bg = language.startsWith('bg')
   const id = useId()
   const client = useLiveSeasonClient()
-  const [provider, setProvider] = useState<LiveSeasonProvider>(client.session?.provider ?? 'gemini')
+  const [provider, setProvider] = useState<LiveSeasonProvider>(
+    client.session?.provider === 'openai' ? 'openai' : 'gemini'
+  )
   const [apiKey, setApiKey] = useState('')
   const [recoveryCode, setRecoveryCode] = useState('')
   const [remember, setRemember] = useState(true)

@@ -74,10 +74,13 @@ export type AllianceManagementCommand =
       allianceId?: string
       memberIds?: string[]
       basePactId?: string
+      /** A human asks this NPC to float a founding proposal with one other NPC. */
+      sponsoredForId?: string
       name?: string
       leaderId?: string
       coLeaderId?: string
       purpose?: string
+      allianceBreachEventId?: string
       commandId?: string
     }
   | {
@@ -109,6 +112,7 @@ export type AllianceManagementCommand =
 
 export interface AllianceManagementResult {
   receiptRecorded?: boolean
+  sponsorDeclined?: true
   status: 'APPLIED' | 'NO_OP' | 'REJECTED'
   reason: string
   allianceId?: string
@@ -557,6 +561,7 @@ function finalize(
       actorId: officerId,
       kind: 'EXPELLED',
       at: context.at,
+      sourceEventId: request.allianceBreachEventId,
     })
     request.resultAllianceId = alliance.id
   }
@@ -959,8 +964,27 @@ function aiDecision(
     otherIds.reduce((sum, id) => sum + (state.relationships[actorId]?.[id]?.trust ?? 0), 0) /
     Math.max(1, otherIds.length)
   if (request.kind === 'PACT') return pactDecision(state, request, actorId, seed, context)
-  if (request.kind === 'REMOVE_SUGGESTION')
-    return { accepted: (state.relationships[actorId]?.[request.candidateId!]?.trust ?? 0) < -10 }
+  if (request.kind === 'REMOVE_SUGGESTION') {
+    const accepted = (state.relationships[actorId]?.[request.candidateId!]?.trust ?? 0) < -10
+    return {
+      accepted,
+      ...(request.allianceBreachEventId
+        ? {
+            response: accepted
+              ? {
+                  style: 'HESITANT' as const,
+                  reason:
+                    'I heard both sides. I can’t count on that commitment anymore, so I’m approving removal.',
+                }
+              : {
+                  style: 'DECLINED' as const,
+                  reason:
+                    'I’m giving them a chance to earn back our trust. I won’t approve removal today.',
+                },
+          }
+        : {}),
+    }
+  }
   if (request.kind === 'RENAME_SUGGESTION')
     return { accepted: (state.relationships[actorId]?.[request.proposerId]?.trust ?? 0) >= 0 }
   const fit = evaluateAllianceStrategicFit(
@@ -1272,6 +1296,18 @@ function propose(
           : (alliance?.memberIds ?? [])
     ),
   ]
+  const { sponsoredForId } = command
+  if (
+    sponsoredForId &&
+    (command.kind !== 'FOUND' ||
+      command.allianceId ||
+      command.basePactId ||
+      members.length !== 3 ||
+      !members.includes(sponsoredForId) ||
+      !context.humanActorIds.includes(sponsoredForId) ||
+      members.some((id) => id !== sponsoredForId && context.humanActorIds.includes(id)))
+  )
+    return reject('A sponsored group needs one player and two competing Hubmates.')
   if (
     members.some((id) => !id || !context.activeActorIds.includes(id)) ||
     (command.candidateId && !context.activeActorIds.includes(command.candidateId))
@@ -1293,8 +1329,14 @@ function propose(
     if (pendingFounding)
       return {
         status: 'NO_OP',
-        reason: 'Your founding draft is already waiting for consent.',
-        requestId: pendingFounding.id,
+        ...(sponsoredForId &&
+        (pendingFounding.memberIds.length !== members.length ||
+          !members.every((id) => pendingFounding.memberIds.includes(id)))
+          ? { reason: 'The Hubmate is already considering another commitment.' }
+          : {
+              reason: 'Your founding draft is already waiting for consent.',
+              requestId: pendingFounding.id,
+            }),
       }
   }
   if (command.kind === 'FOUND' && members.length < 3)
@@ -1402,7 +1444,17 @@ function propose(
         (!members.includes(command.coLeaderId) || command.coLeaderId === leaderId)))
   )
     return reject('The proposed officers must be different founding members.')
-  const id = `request:${state.allianceManagement.nextRequestSequence++}`
+  const id = `request:${state.allianceManagement.nextRequestSequence}`
+  const breachEventId =
+    command.kind === 'REMOVE_SUGGESTION' &&
+    command.allianceBreachEventId &&
+    (alliance?.history ?? state.events).find(
+      (event) =>
+        event.id === command.allianceBreachEventId &&
+        event.type === 'ALLIANCE_BETRAYAL' &&
+        event.allianceId === alliance?.id &&
+        event.actorId === command.candidateId
+    )?.id
   const request: RealityAllianceRequest = {
     id,
     ...(context.strategicPreferencesEnabled !== false &&
@@ -1427,9 +1479,19 @@ function propose(
     basePactId: command.basePactId,
     name: alliance?.name ?? command.name?.trim().replace(/\s+/g, ' ').slice(0, 28),
     purpose: command.purpose?.trim() || 'Mutual protection',
+    ...(breachEventId ? { allianceBreachEventId: breachEventId } : {}),
     createdAt: { ...context.at },
     deadline: nextAllianceDeadline(context.at),
   }
+  if (sponsoredForId) {
+    const sponsorship = {
+      ...request,
+      id: `sponsor:${context.at.day}:${command.actorId}:${[...members].sort().join(':')}`,
+    }
+    if (!aiDecision(state, sponsorship, command.actorId, context.seed, context).accepted)
+      return { ...reject('The Hubmate declined to sponsor this group.'), sponsorDeclined: true }
+  }
+  state.allianceManagement.nextRequestSequence++
   state.allianceManagement.requests[id] = request
   recordAllianceRequestEvent(state, request, 'ALLIANCE_REQUEST_SUBMITTED', context.at)
   if (request.votes[command.actorId] === true)

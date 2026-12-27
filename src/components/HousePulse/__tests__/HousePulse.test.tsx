@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { createInitialDramaSocialNetwork } from '../../../social/dramaModeEngine'
 import {
@@ -7,6 +7,7 @@ import {
   createRealityAlliance,
 } from '../../../social/reality'
 import type { Player } from '../../../types'
+import { advanceLiveHouseStories } from '../../../live/season/houseStories'
 import HousePulse from '../HousePulse'
 
 const players = [
@@ -16,6 +17,58 @@ const players = [
 ] as Player[]
 
 describe('HousePulse', () => {
+  it('shows the shared scenes from both LIVE stories without revealing their private conversations', () => {
+    const cast = [...players, { ...players[1], id: 'mimi', name: 'Mimi' }]
+    const game = {
+      gameId: 'live-story-screen',
+      week: 1,
+      phase: 'social_1' as const,
+      seed: 33,
+      players: cast,
+      liveSeason: {
+        enabled: true,
+        version: 1,
+        weekendsEnabled: false,
+        houseStoryVersion: 1,
+        appliedReplyIds: [],
+      } as const,
+    }
+    let reality = createInitialRealityDomainState()
+    for (const [week, phase] of [
+      [1, 'social_1'],
+      [1, 'social_2'],
+      [2, 'social_1'],
+      [3, 'social_1'],
+    ] as const)
+      reality = advanceLiveHouseStories(
+        { ...game, week, phase, liveSeason: { ...game.liveSeason, appliedReplyIds: [] } },
+        reality
+      )!.domain
+
+    render(
+      <HousePulse
+        network={createInitialDramaSocialNetwork()}
+        players={cast}
+        humanId="human"
+        actionHistory={[]}
+        relationships={{}}
+        weekStartRelSnapshot={{}}
+        currentWeek={3}
+        gameId={game.gameId}
+        reality={reality}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /my pulse/i }))
+    const stories = within(screen.getByRole('region', { name: 'Hub stories' }))
+    expect(stories.getByRole('heading', { name: 'A word in confidence' })).toBeVisible()
+    expect(stories.getByRole('heading', { name: 'A deal on shaky ground' })).toBeVisible()
+    expect(stories.getAllByText(/Day 3 · Shared turning point/)).toHaveLength(2)
+    for (const history of stories.getAllByText('Earlier in this story')) fireEvent.click(history)
+    expect(stories.getAllByText(/When did I ever say that/)).toHaveLength(2)
+    expect(stories.queryByText(/round up votes against you/i)).toBeNull()
+    expect(stories.queryByText(/your plans stay between us/i)).toBeNull()
+  })
+
   it('normalizes archived story terminology without changing the saved story', () => {
     const savedChronicle = {
       season: 1,

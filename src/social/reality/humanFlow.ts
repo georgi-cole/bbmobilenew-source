@@ -48,7 +48,7 @@ import { buildPreNominationLohRead } from './allianceConsultationIntel'
 import { formatLohNominationPlanCopy, getLohEliminationPriorityIds } from '../lohNominationPlanCopy'
 import { formatVagueLohPlan, isBeforeInitialNominations } from '../lohConsultationCopy'
 import { formatLohSafetyConsultation } from '../lohSafetyConsultation'
-import type { RealityAlliance } from './types'
+import type { RealityAlliance, RealityAllianceStrategy } from './types'
 import { getRealityModeAdapter } from './modeAdapters'
 import { applyRealityRelationshipChange, projectRealityAffinity } from './relationships'
 import type { RealityContext, RealityResponseKind, RealitySocialEvent } from './types'
@@ -761,6 +761,8 @@ interface AllianceConsultationPlan {
   planIds: string[]
   agenda: string
   summary: string
+  sharedSummary?: string
+  recommendations?: RealityAllianceStrategy['recommendations']
   excusedAbsentIds: string[]
   memberPlanBeliefs: Record<string, string[]>
 }
@@ -803,6 +805,7 @@ function summarizeAlliancePreferences(
   fallbackTargetIds: string[]
   hasConsensus: boolean
   preferenceByAdvisor: Record<string, string>
+  recommendations: RealityAllianceStrategy['recommendations']
 } {
   const counts = new Map<string, { votes: number; score: number }>()
   for (const preference of preferences) {
@@ -860,6 +863,10 @@ function summarizeAlliancePreferences(
     fallbackTargetIds: fallbackId ? [fallbackId] : [],
     hasConsensus,
     preferenceByAdvisor,
+    recommendations: preferences.map(({ advisorId, targetId }) => ({
+      advisorId,
+      targetIds: [targetId],
+    })),
   }
 }
 
@@ -873,6 +880,7 @@ function summarizeAllianceSlate(
   targetIds: string[]
   fallbackTargetIds: string[]
   preferenceByAdvisor: Record<string, string>
+  recommendations: RealityAllianceStrategy['recommendations']
 } {
   const counts = new Map<string, { votes: number; score: number }>()
   for (const preference of preferences) {
@@ -904,10 +912,14 @@ function summarizeAllianceSlate(
     if (!recommendations.includes(preference.targetId)) recommendations.push(preference.targetId)
     recommendationsByAdvisor.set(preference.advisorId, recommendations)
   }
-  const recommendationLines = [...recommendationsByAdvisor.entries()]
+  const recommendations = [...recommendationsByAdvisor.entries()].map(([advisorId, targetIds]) => ({
+    advisorId,
+    targetIds,
+  }))
+  const recommendationLines = recommendations
     .slice(0, 4)
     .map(
-      ([advisorId, targetIds]) =>
+      ({ advisorId, targetIds }) =>
         `${playerName(state, advisorId)} recommends ${formatPlayerNames(targetIds.map((id) => playerName(state, id)))}`
     )
     .join('; ')
@@ -921,6 +933,7 @@ function summarizeAllianceSlate(
     targetIds,
     fallbackTargetIds,
     preferenceByAdvisor,
+    recommendations,
   }
 }
 
@@ -1185,6 +1198,7 @@ export function buildAllianceConsultationPlan(
       planIds: targetId ? [`${isForecast ? 'fallback' : 'replacement'}:${targetId}`] : [],
       agenda,
       summary,
+      recommendations: read.recommendations,
       excusedAbsentIds,
       memberPlanBeliefs: buildConsultationMemberPlanBeliefs(attendeeIds, actorId, read),
     }
@@ -1377,6 +1391,8 @@ export function buildAllianceConsultationPlan(
       ],
       agenda: 'nominations',
       summary: consistentSummary,
+      sharedSummary: summary,
+      recommendations: read.recommendations,
       excusedAbsentIds,
       memberPlanBeliefs: buildConsultationSlateBeliefs(attendeeIds, actorId, read),
     }
@@ -1636,6 +1652,7 @@ export function buildAllianceConsultationPlan(
       ]
         .filter(Boolean)
         .join(' '),
+      recommendations: read.recommendations,
       excusedAbsentIds,
       memberPlanBeliefs: isDoubleElimination
         ? buildConsultationSlateBeliefs(attendeeIds, actorId, read)
@@ -1681,6 +1698,7 @@ export function buildAllianceConsultationPlan(
     ],
     agenda: 'strategy',
     summary: read.summary,
+    recommendations: read.recommendations,
     excusedAbsentIds,
     memberPlanBeliefs: buildConsultationMemberPlanBeliefs(attendeeIds, actorId, read),
   }
@@ -2693,14 +2711,18 @@ function performHumanRealityAction(input: HumanRealityActionInput) {
           fallbackTargetIds: consultationPlan.fallbackTargetIds,
           planIds: consultationPlan.planIds,
           agenda: consultationPlan.agenda,
-          consultationSummary: consultationPlan.summary,
+          consultationSummary: consultationPlan.sharedSummary ?? consultationPlan.summary,
+          recommendations: consultationPlan.recommendations,
           at: { day: state.game.week, phase: state.game.phase },
           sourceEventId: orchestration.event.id,
           excusedAbsentIds: consultationPlan.excusedAbsentIds,
           memberPlanBeliefs: consultationPlan.memberPlanBeliefs,
         })
       }
-      allianceConsultationSummary = consultationPlan.summary
+      allianceConsultationSummary =
+        input.consultationScope === 'alliance'
+          ? (consultationPlan.sharedSummary ?? consultationPlan.summary)
+          : consultationPlan.summary
     }
     const dangerWarningDiscovered =
       resolvedAsSuccess &&

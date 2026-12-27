@@ -511,7 +511,13 @@ export default function LiveSeasonConversation({
     >
       <header className="live-season-chat__heading">
         <div>
-          <span className="live-season-chat__mode">LIVE</span>
+          <span className="live-season-chat__mode">
+            {session?.provider === 'local'
+              ? bg
+                ? 'LIVE · Локален AI'
+                : 'LIVE · Local AI'
+              : 'LIVE'}
+          </span>
           <h3 id={`${id}-title`}>
             {selectedAlliance
               ? selectedAlliance.name || (bg ? 'Разговор на съюза' : 'Alliance conversation')

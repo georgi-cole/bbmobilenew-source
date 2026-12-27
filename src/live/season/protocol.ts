@@ -1,5 +1,6 @@
-import type { LohDecisionStage } from '../../social/lohReplacementWindow'
 import type { LiveConversationIntent, LiveConversationMoves } from './conversationTypes'
+import type { SafetyDecisionReason } from '../../ai/safetyDecision'
+import type { LohDecisionStage } from '../../social/lohReplacementWindow'
 
 /** Shared transport for the opt-in, loopback full-season playtest. No credentials in saves. */
 export type LiveSeasonProvider = 'gemini' | 'openai'
@@ -36,6 +37,21 @@ export interface LiveSeasonCastMember {
   isHuman: boolean
   sex?: string
   combinedTwins?: boolean
+}
+
+export interface LiveSeasonIncomingTopic {
+  requestId: string
+  openedAfterRequestId?: string
+  day: number
+  phase: string
+  kind: string
+  text: string
+  status: 'open' | 'resolved' | 'recorded'
+  purpose?: 'protection' | 'warning' | 'strategy' | 'intel' | 'relationship'
+  subjectId?: string
+  basis?: 'risk_read' | 'public_nomination' | 'witnessed_campaign' | 'confidential_campaign'
+  sourceId?: string
+  detail?: string
 }
 
 export interface LiveSeasonContext {
@@ -107,6 +123,14 @@ export interface LiveSeasonContext {
       targetIds: string[]
       outcome: string
       detail?: string
+      incidentId?: string
+      allianceStrategy?: {
+        agenda: string
+        targetIds: string[]
+        fallbackTargetIds: string[]
+        recommendations: Array<{ advisorId: string; targetIds: string[] }>
+      }
+      safetySaveChoices?: Array<{ targetId: string; reason: SafetyDecisionReason }>
     }>
     memories: Array<{
       day: number
@@ -131,6 +155,8 @@ export interface LiveSeasonContext {
       targetId: string | null
       askCount: number
     }
+    incomingTopic?: LiveSeasonIncomingTopic
+    ownPacts?: Array<{ partnerId: string; knownToListener: boolean }>
     incomingOffers?: Array<{
       id: string
       kind: string
@@ -230,7 +256,7 @@ export interface LiveSeasonStatus {
   csrfToken: string
   available: boolean
   reason?: string
-  provider: LiveSeasonProvider
+  provider: LiveSeasonProvider | 'local'
   model: string
   configured: boolean
   managedConnection?: boolean

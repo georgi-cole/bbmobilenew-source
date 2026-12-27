@@ -7,6 +7,7 @@ import { getCanonicalRelationshipTags } from './relationshipSemantics'
 import { getEffectiveSocialMode } from './socialMode'
 import { getRealityModeAdapter, type RealityCeremonyKind } from './reality'
 import { recordRealityCeremony } from './socialSlice'
+import { getRecordedSafetySaveChoices } from '../ai/safetyDecision'
 
 type MiddlewareAPI = { dispatch: (action: UnknownAction) => unknown; getState: () => unknown }
 interface CeremonyState {
@@ -112,8 +113,21 @@ export function recordSocialCeremony(
         acceptedPromiseTargetIds,
         safetyEligibleTargetIds: input.safetyEligibleTargetIds,
         safetyDecisionComplete: input.safetyDecisionComplete,
+        ...(kind === 'SAFETY_USED'
+          ? {
+              safetySaveChoices: getRecordedSafetySaveChoices(
+                state.game,
+                actorId,
+                targetIds,
+                state.game.week
+              ),
+            }
+          : {}),
         witnessIds: state.game.players
           .filter((player) => player.status !== 'evicted' && player.status !== 'jury')
+          .map((player) => player.id),
+        humanActorIds: state.game.players
+          .filter((player) => player.isUser)
           .map((player) => player.id),
         reason: input.reason,
         tags: input.tags,

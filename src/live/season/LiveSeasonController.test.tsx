@@ -373,6 +373,20 @@ describe('normal-season LIVE controller', () => {
     })
   })
 
+  it('runs the house-story pilot without generating an automatic greeting even with chat configured', () => {
+    mocked.state.game.liveSeason = {
+      version: 1,
+      enabled: true,
+      weekendsEnabled: false,
+      houseStoryVersion: 1,
+      appliedReplyIds: [],
+    }
+    render(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(2 * LIVE_INITIATIVE_IDLE_MS))
+    expect(mocked.send).not.toHaveBeenCalled()
+    expect(mocked.storeListeners.size).toBe(0)
+  })
+
   it('does not start provider work in ordinary seasons, off the game screen, or after elimination', () => {
     mocked.runtimeEnabled = false
     mocked.state.game.liveSeason = undefined

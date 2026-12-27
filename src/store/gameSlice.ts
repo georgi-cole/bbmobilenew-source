@@ -15,6 +15,7 @@ import {
   getSafetyRelationshipBreakdownFromRead,
   hashGameDecisionString as hashString,
   pickSafetySaveTargetFromRead,
+  type SafetyDecisionReason,
 } from '../ai/safetyDecision'
 import {
   getStrategicReplacementNomineeBreakdownFromRead,
@@ -1597,11 +1598,12 @@ function pushEvent(
   // Broadcast Manager and season-start flows both rely on this to promote an
   // otherwise ordinary log line onto the faux TV.
   const isDetoxStream = meta?.sequence === 'detox_safety'
+  const isPublicDrama = meta?.dramaEvent === true && activity?.channels?.includes('tv')
   const producerForce =
     meta?.forceOnTv ??
     (activity?.channels && !activity.channels.includes('tv')
       ? false
-      : isDetoxStream
+      : isDetoxStream || isPublicDrama
         ? true
         : undefined)
   const forceOnTv =
@@ -4206,14 +4208,32 @@ function getTwinNomineeToSave(
   return nomineePool.find((nominee) => isTwinAlliancePair(state, holderId, nominee.id)) ?? null
 }
 
+function rememberSafetySaveChoice(
+  state: GameState,
+  actorId: string | null | undefined,
+  targetId: string,
+  reason: SafetyDecisionReason
+): void {
+  if (!actorId || !state.players.some((player) => player.id === actorId && !player.isUser)) return
+  state.safetySaveChoices = [
+    ...(state.safetySaveChoices ?? []).filter(
+      (choice) =>
+        choice.day === state.week && (choice.actorId !== actorId || choice.targetId !== targetId)
+    ),
+    { day: state.week, actorId, targetId, reason },
+  ]
+}
+
 function pickSafetySaveTarget(
   state: GameState,
   holderId: string | null | undefined,
   nominees: Player[],
-  rng: () => number
+  rng: () => number,
+  recordChoice = false
 ): Player | null {
   const twin = getTwinNomineeToSave(state, holderId, nominees)
   if (twin) {
+    if (recordChoice) rememberSafetySaveChoice(state, holderId, twin.id, 'family')
     traceAiDecision({
       kind: 'safety_save',
       actorId: holderId ?? undefined,
@@ -4238,11 +4258,12 @@ function pickSafetySaveTarget(
   const advice = isVoxPopuliActive(state)
     ? null
     : getCurrentLohSafetyAdvice(state, holderId, nominees)
-  const { chosen, scored, tiedBestCount } = pickSafetySaveTargetFromRead(
+  const { chosen, scored, tiedBestCount, reason } = pickSafetySaveTargetFromRead(
     { nominees, advice },
     rng,
     (nominee) => getSafetyRelationshipBreakdown(state, holderId, nominee)
   )
+  if (recordChoice && chosen && reason) rememberSafetySaveChoice(state, holderId, chosen.id, reason)
   traceAiDecision({
     kind: 'safety_save',
     actorId: holderId,
@@ -8234,7 +8255,7 @@ const gameSlice = createSlice({
     },
 
     /** LIVE is a controller on a new Classic run, never an in-progress mode conversion. */
-    configureLiveSeason(state) {
+    configureLiveSeason(state, action: PayloadAction<{ houseStories: true } | undefined>) {
       if (
         state.phase !== 'season_start' ||
         state.week !== 1 ||
@@ -8250,6 +8271,7 @@ const gameSlice = createSlice({
         enabled: true,
         weekendsEnabled: false,
         appliedReplyIds: [],
+        ...(action.payload?.houseStories ? { houseStoryVersion: 1 } : {}),
       }
       state.weekendsEnabledForSeason = false
       state.weekendsEnabledAtSeasonStart = false
@@ -11370,7 +11392,7 @@ const gameSlice = createSlice({
             shouldUseSafetyForTwin(state, povHolder?.id, nominees) ||
             shouldAiUseTargetedSafetyPower(state, povHolder?.id, nominees, eligible)
           if (useSecond && nominees.length > 0) {
-            const nominee2 = pickSafetySaveTarget(state, povHolder?.id, nominees, rng2)
+            const nominee2 = pickSafetySaveTarget(state, povHolder?.id, nominees, rng2, true)
             if (!nominee2) {
               state.specialVeto.vipUseStage = -1
               return
@@ -12198,6 +12220,7 @@ const gameSlice = createSlice({
           break
         }
         case 'pos_ceremony': {
+          state.safetySaveChoices = undefined
           const povName =
             state.players.find((p) => p.id === state.posWinnerId)?.name ?? 'The safety holder'
           pushEvent(state, `${povName} is holding the Safety Ceremony. ⚡`, 'game')
@@ -12294,7 +12317,13 @@ const gameSlice = createSlice({
               // AI: pick one nominee to save
               const nominees = state.players.filter((p) => state.nomineeIds.includes(p.id))
               if (nominees.length > 0) {
-                const nomineeToSave = pickSafetySaveTarget(state, posWinner?.id, nominees, rng)
+                const nomineeToSave = pickSafetySaveTarget(
+                  state,
+                  posWinner?.id,
+                  nominees,
+                  rng,
+                  true
+                )
                 if (!nomineeToSave) break
                 const savedName = nomineeToSave.name
                 state.nomineeIds = state.nomineeIds.filter((id) => id !== nomineeToSave.id)
@@ -12375,7 +12404,13 @@ const gameSlice = createSlice({
                 shouldAiUseTargetedSafetyPower(state, posWinner?.id, nominees, eligible)
               if (useIt) {
                 if (nominees.length > 0) {
-                  const nomineeToSave = pickSafetySaveTarget(state, posWinner?.id, nominees, rng)
+                  const nomineeToSave = pickSafetySaveTarget(
+                    state,
+                    posWinner?.id,
+                    nominees,
+                    rng,
+                    true
+                  )
                   if (!nomineeToSave) break
                   state.nomineeIds = state.nomineeIds.filter((id) => id !== nomineeToSave.id)
                   const savedP = state.players.find((p) => p.id === nomineeToSave.id)
@@ -12568,7 +12603,13 @@ const gameSlice = createSlice({
                 shouldAiUseTargetedSafetyPower(state, posWinner?.id, nominees, eligible)
               if (useIt) {
                 if (nominees.length > 0) {
-                  const nomineeToSave = pickSafetySaveTarget(state, posWinner?.id, nominees, rng)
+                  const nomineeToSave = pickSafetySaveTarget(
+                    state,
+                    posWinner?.id,
+                    nominees,
+                    rng,
+                    true
+                  )
                   if (!nomineeToSave) {
                     state.specialVeto!.vipUseStage = -1
                     break
@@ -12616,6 +12657,7 @@ const gameSlice = createSlice({
             posWinner.status = 'pos'
             // Track the self-saved player so they cannot be re-nominated as the replacement
             state.povSavedId = autoSavedId
+            rememberSafetySaveChoice(state, posWinner.id, autoSavedId, 'self_preservation')
             savedUnitIds.forEach((id) => addPovProtectedId(state, id))
             if (isVoxPopuliActive(state)) {
               restoreVoxNomineeMinimum(state)
@@ -12659,7 +12701,7 @@ const gameSlice = createSlice({
               shouldAiUseTargetedSafetyPower(state, posWinner?.id, nominees, eligible) ||
               ((state.depressionShock?.activeDay ?? 0) > 0 && rng() < 0.35)
             const saveTarget = useIt
-              ? pickSafetySaveTarget(state, posWinner?.id, nominees, rng)
+              ? pickSafetySaveTarget(state, posWinner?.id, nominees, rng, true)
               : null
 
             if (saveTarget) {
@@ -13867,6 +13909,21 @@ const gameSlice = createSlice({
     builder.addCase(recordLiveConversationEntry, (state, { payload }) => {
       if (!state.liveSeason?.enabled || state.gameId !== payload.seasonId) return
       const entries = (state.liveSeason.conversationEntries ??= [])
+      if (
+        payload.focusIncoming &&
+        payload.entry.source === 'incoming' &&
+        !payload.entry.allianceId
+      ) {
+        const openers = (state.liveSeason.incomingOpenerByActor ??= {})
+        const actorId = payload.entry.targetId
+        openers[actorId] = payload.entry.requestId
+        const lastTurn = [...entries]
+          .reverse()
+          .find((entry) => entry.targetId === actorId && !entry.allianceId && entry.userText)
+        const cursors = (state.liveSeason.incomingOpenerAfterTurnByActor ??= {})
+        if (lastTurn) cursors[actorId] = lastTurn.requestId
+        else delete cursors[actorId]
+      }
       if (entries.some((entry) => entry.requestId === payload.entry.requestId)) return
       entries.push(payload.entry)
       // Completed agreements live in the social domain; this is their bounded display history.

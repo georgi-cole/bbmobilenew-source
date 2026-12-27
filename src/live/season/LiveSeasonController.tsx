@@ -36,6 +36,7 @@ export default function LiveSeasonController({
   )
   const seasonId = useAppSelector((state) => state.game.gameId)
   const game = useAppSelector((state) => state.game)
+  const houseStories = game.liveSeason?.houseStoryVersion === 1
   const canEnableHybrid = isLiveSeasonRuntime && canEnableClassicLiveChat(game)
   const adultAgeConfirmed = usePlayerSafety()?.ageBand === 'adult'
   const profileId = useAppSelector((state) =>
@@ -209,6 +210,7 @@ export default function LiveSeasonController({
       !enabled ||
       !active ||
       !canParticipate ||
+      houseStories ||
       phase !== 'social_1' ||
       client.loading ||
       client.busy ||
@@ -238,6 +240,7 @@ export default function LiveSeasonController({
         const currentClient = liveSeasonClient.getSnapshot()
         if (
           !state.game.liveSeason?.enabled ||
+          state.game.liveSeason.houseStoryVersion === 1 ||
           state.game.gameId !== seasonId ||
           state.game.week !== day ||
           state.game.phase !== 'social_1' ||
@@ -314,7 +317,18 @@ export default function LiveSeasonController({
         void liveSeasonClient.send(context, '', 'initiative', requestId).catch(() => undefined)
       },
     })
-  }, [enabled, active, canParticipate, seasonId, day, phase, client, appStore, incoming])
+  }, [
+    enabled,
+    active,
+    canParticipate,
+    houseStories,
+    seasonId,
+    day,
+    phase,
+    client,
+    appStore,
+    incoming,
+  ])
 
   return null
 }
