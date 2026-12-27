@@ -259,6 +259,69 @@ describe('hosted Supabase LIVE pilot', () => {
       body: JSON.stringify(body),
     })
 
+  it.each([true, false])(
+    'replays Aria’s Day 3 follow-ups without model calls (decision markers: %s)',
+    async (markers) => {
+      const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+      const hosted = createHostedSeasonChat({
+        store: hostedStore(),
+        authenticateTester,
+        geminiKey: TEST_KEY,
+        fetchProvider,
+      })
+      const c = context({ day: 3, phase: 'loh_results', lohId: 'aria', language: 'en' })
+      if (markers) c.nominationStage = 'opening'
+      c.actor = { ...c.actor, id: 'aria', canonicalConversation: [] }
+      const texts = [
+        'Grats baby well deserved',
+        "Any idea who's going up",
+        'i know no one is nommed yet thats why i am asking',
+        'eh?',
+        'Noms are litteraly in the next phase',
+      ]
+      const disclosure = 'Lux is the name I am willing to give you for my opening nominations.'
+      const replies = []
+      for (const [index, text] of texts.entries()) {
+        const request = command(`aria-replay-${index}`, c, text)
+        const result = (await (
+          await hosted(post('chat', request))
+        ).json()) as LiveSeasonChatResponse
+        expect(result.receipt).toBeDefined()
+        const receipt = result.receipt!
+        const inquiry = index === 1 || (!markers && index > 1)
+        expect(receipt.intent?.actionId).toBe(inquiry ? 'ask_loh_target' : undefined)
+        // The game applies the typed inquiry. The next request carries the answer
+        // shown to the player alongside the server’s provisional transcript.
+        c.actor.canonicalConversation!.push({
+          requestId: receipt.requestId,
+          day: c.day,
+          phase: c.phase,
+          userText: text,
+          reply: inquiry ? disclosure : receipt.text,
+          speakerId: 'aria',
+          status: 'completed',
+          ...(index === 1 && markers
+            ? { powerDecision: { kind: 'nomination', current: true } }
+            : {}),
+        })
+        expect(result.chat.limit.committedMicroEur).toBe(0)
+        replies.push(c.actor.canonicalConversation!.at(-1)?.reply)
+      }
+      expect(replies).toEqual([
+        'Thanks! I’m glad I pulled it off.',
+        disclosure,
+        ...(markers
+          ? [
+              `I’m making the opening nominations. ${disclosure}`,
+              `Here’s what I meant. ${disclosure}`,
+              'The ceremony is still ahead. I’m making the opening nominations, and my answer from earlier still stands.',
+            ]
+          : [disclosure, disclosure, disclosure]),
+      ])
+      expect(fetchProvider).not.toHaveBeenCalled()
+    }
+  )
+
   it('answers the selected alliance leader from the game plan even if Gemini truncates its reply', async () => {
     const fetchProvider = vi.fn<typeof fetch>(async () => {
       const { candidates, usageMetadata } = await providerResponse('{"reply":').json()
@@ -3216,6 +3279,99 @@ describe('unified LIVE conversation contract', () => {
         response
       ).intent
     ).toBeUndefined()
+  })
+
+  it('scopes follow-ups to the live decision, its holder, and its audience', () => {
+    const c = context({ day: 3, phase: 'loh_results', language: 'en' })
+    c.nominationStage = 'opening'
+    c.actor.canonicalConversation = [
+      {
+        requestId: 'opening',
+        day: 3,
+        phase: 'loh_results',
+        userText: 'Any idea who is going up?',
+        speakerId: 'lia',
+        status: 'completed',
+        reply: 'I am willing to tell you about Mimi.',
+        powerDecision: { kind: 'nomination', current: true },
+      },
+    ]
+    const model = { text: 'I heard you.', effect: ZERO }
+    const ask = (text: string) => prepareLiveSeasonReply(command('follow-up', c, text), model)
+    c.phase = 'social_1'
+    expect(ask('who exactly?').text).toContain('Mimi')
+    expect(ask('You told me about Mimi for nominations. Do you still mean that?').text).toContain(
+      'I am willing to tell you about Mimi.'
+    )
+    const earlier = c.actor.canonicalConversation[0]
+    earlier.powerDecision!.current = false
+    expect(ask('eh?').text).toBe('That was my earlier answer. The decision has changed since then.')
+    expect(ask('Who are you putting up now?').intent?.actionId).toBe('ask_loh_target')
+
+    c.phase = 'pos_ceremony_results'
+    c.nominationStage = 'replacement'
+    c.safetyWinnerId = 'rae'
+    c.nomineeIds = ['nova']
+    expect(ask('eh?').text).toBe('The block right now is nova.')
+    expect(ask('Who takes their place?').intent?.actionId).toBe('ask_loh_target')
+    c.specialSafety = 'diamond'
+    expect(ask('Who takes their place?').text).toBe(
+      'Safety gives rae the replacement decision this time.'
+    )
+    c.actor.id = 'rae'
+    expect(ask('Who takes their place?').text).toBe(
+      'Safety gives me the replacement decision this time.'
+    )
+    c.actor.id = 'lia'
+    c.specialSafety = null
+    c.nominationStage = 'locked'
+    c.nomineeIds = ['nova', 'ali']
+    expect(ask('Who takes their place?').text).toBe('The block right now is nova and ali.')
+    expect(ask('Who takes their place?').intent).toBeUndefined()
+
+    c.phase = 'pos_results'
+    c.nominationStage = 'conditional_replacement'
+    expect(ask('Are you going to use Safety?').text).toBe('rae holds Safety. It’s their call.')
+    c.safetyWinnerId = 'lia'
+    expect(ask('Are you going to use Safety?').intent?.actionId).toBe('ask_safety_plan')
+    c.actor.canonicalConversation.push({
+      ...earlier,
+      requestId: 'safety-stance',
+      phase: 'pos_results',
+      userText: 'Are you going to use Safety?',
+      reply: 'I am leaning toward holding Safety.',
+      powerDecision: { kind: 'safety', current: true },
+    })
+    expect(ask('Are you gonna use it?').text).toContain('I am leaning toward holding Safety.')
+    c.phase = 'pos_ceremony_results'
+    c.safetySavedId = 'nova'
+    expect(ask('Are you gonna use it?').text).toBe('I used Safety to save nova.')
+    expect(ask('Are you gonna use it?').intent).toBeUndefined()
+    c.actor.events.push({
+      day: c.day,
+      phase: c.phase,
+      actorId: c.actor.id,
+      kind: 'CEREMONY_SAFETY_USED',
+      targetIds: ['nova', 'ali'],
+      outcome: 'SYSTEM',
+    })
+    expect(ask('Are you gonna use it?').text).toBe('I used Safety on nova and ali.')
+    c.actor.canonicalConversation.push({
+      ...earlier,
+      requestId: 'other-topic',
+      phase: c.phase,
+      userText: 'I miss my family.',
+      reply: 'I know the feeling.',
+      powerDecision: undefined,
+    })
+    expect(ask('eh?')).toEqual(model)
+
+    const group = groupCommand()
+    group.text = 'What is our nomination plan?'
+    group.context.actor.canonicalConversation = [earlier]
+    const groupReply = prepareLiveSeasonReply(group, model)
+    expect(groupReply.text).not.toContain('Mimi')
+    expect(groupReply.intent?.actionId).toBe('consult_alliance')
   })
 
   it('treats a Safety opinion as dialogue and keeps its follow-up off the nomination route', () => {

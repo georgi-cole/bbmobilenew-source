@@ -684,6 +684,65 @@ describe('canonical LIVE reply coordination', () => {
     expect(timeline.some((line) => line.text.includes('Kai and Blue'))).toBe(false)
   })
 
+  it('projects the applied Day 3 inquiry while its opening decision is current', () => {
+    const fixture = createConversationFixture()
+    const { state, dispatch } = fixture
+    dispatch(
+      hydrateGame({
+        ...state().game,
+        week: 3,
+        phase: 'loh_results',
+        players: state().game.players.map((person) =>
+          person.id === 'dex' ? { ...person, name: 'Aria' } : person
+        ),
+        lohNominationPlan: { ...state().game.lohNominationPlan!, week: 3 },
+        lohSocialPlan: { ...state().game.lohSocialPlan!, week: 3 },
+      })
+    )
+    const userText = "Any idea who's going up"
+    const outcome = applyLiveConversationReceipt(
+      dispatch,
+      state,
+      makeReceipt(fixture, {
+        targetId: 'dex',
+        text: 'I can tell you where I stand.',
+        intent: { kind: 'social', actionId: 'ask_loh_target' },
+      }),
+      userText
+    )
+    expect(outcome).toMatchObject({
+      status: 'completed',
+      reply: expect.stringContaining('Nico and Finn'),
+    })
+    const projected = () => buildLiveSeasonContext(state(), 'dex')!.actor
+    expect(buildLiveSeasonContext(state(), 'dex')?.nominationStage).toBe('opening')
+    expect(projected()).toMatchObject({
+      canonicalConversation: [
+        { userText, reply: outcome?.reply, powerDecision: { kind: 'nomination', current: true } },
+      ],
+    })
+    dispatch(hydrateGame({ ...state().game, phase: 'social_1' }))
+    expect(projected().canonicalConversation?.at(-1)?.powerDecision?.current).toBe(true)
+    dispatch(
+      hydrateGame({
+        ...state().game,
+        lohNominationPlan: { ...state().game.lohNominationPlan!, revision: 2 },
+      })
+    )
+    expect(projected().canonicalConversation?.at(-1)?.powerDecision?.current).toBe(false)
+    dispatch(
+      hydrateGame({
+        ...state().game,
+        phase: 'pos_ceremony_results',
+        replacementNeeded: true,
+        nomineeIds: ['nico'],
+        povSavedId: 'finn',
+      })
+    )
+    expect(buildLiveSeasonContext(state(), 'dex')?.nominationStage).toBe('replacement')
+    expect(buildLiveSeasonContext(state(), 'finn')!.actor.canonicalConversation).toEqual([])
+  })
+
   it('keeps follow-up requests for names in the LOH conversation and preserves a saved guarded answer', () => {
     const fixture = createConversationFixture()
     const { dispatch, state, command } = fixture

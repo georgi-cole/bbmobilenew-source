@@ -18,6 +18,8 @@ import {
   canSeeAllianceRequest,
   isPendingAllianceRequest,
 } from '../../social/reality/allianceManagement'
+import { getLohDecisionStage } from '../../social/lohReplacementWindow'
+import { inquiryDecisionKey } from './powerDecision'
 import { hasHouseWelcomeSafety } from '../../features/houseWelcome'
 import { isBellaHeirImmune } from '../../features/twists/bellasWill'
 import { hasLivePublicNominationResult, type LiveSeasonContext } from './protocol'
@@ -42,7 +44,7 @@ export { getLiveSeasonContextKey } from './protocol'
 export interface LiveSeasonContextState {
   game: GameState
   social: Pick<SocialState, 'reality'> &
-    Partial<Pick<SocialState, 'incomingInteractions' | 'commitments'>>
+    Partial<Pick<SocialState, 'incomingInteractions' | 'commitments' | 'actionHistory'>>
   finale?: Pick<FinaleState, 'isComplete' | 'finalistIds'>
   settings?: {
     localization?: { language?: LanguagePreference }
@@ -353,6 +355,7 @@ export function buildLiveSeasonContext(
     game.lohNominationPlan.week === game.week
       ? game.lohNominationPlan
       : undefined
+  const nominationStage = getLohDecisionStage(game)
   const ownNominationPlan = ownPlan
     ? {
         revision: ownPlan.revision ?? 0,
@@ -408,7 +411,13 @@ export function buildLiveSeasonContext(
         ? { deadline: { day: offer.deadline.day, phase: clean(offer.deadline.phase, 64) } }
         : {}),
     }))
-  const canonicalConversation = (game.liveSeason.conversationEntries ?? [])
+  const nominationKey = !alliance
+    ? inquiryDecisionKey(state, targetId, 'ask_loh_target')
+    : undefined
+  const safetyKey = !alliance ? inquiryDecisionKey(state, targetId, 'ask_safety_plan') : undefined
+  const canonicalConversation: NonNullable<LiveSeasonContext['actor']['canonicalConversation']> = (
+    game.liveSeason.conversationEntries ?? []
+  )
     .filter(
       (entry) =>
         !wasMisreadPersonalDisclosure(entry, entry.userText, human.id) &&
@@ -418,20 +427,33 @@ export function buildLiveSeasonContext(
           : !entry.allianceId && entry.targetId === targetId)
     )
     .slice(-8)
-    .map((entry) => ({
-      requestId: entry.requestId,
-      day: entry.day,
-      phase: entry.phase,
-      ...(entry.userText ? { userText: clean(entry.userText, 800) } : {}),
-      reply: clean(liveConversationReply(entry), 1200),
-      status: entry.status,
-      speakerId: isLiveConversationSystemReply(entry)
-        ? LIVE_CONVERSATION_SYSTEM_SPEAKER
-        : entry.targetId,
-      ...(entry.allianceId
-        ? { allianceId: entry.allianceId, audienceIds: [...(entry.audienceIds ?? [])] }
-        : {}),
-    }))
+    .map((entry) => {
+      const actionId = entry.intent?.kind === 'social' ? entry.intent.actionId : undefined
+      const kind =
+        actionId === 'ask_loh_target'
+          ? 'nomination'
+          : actionId === 'ask_safety_plan'
+            ? 'safety'
+            : undefined
+      const key = kind === 'nomination' ? nominationKey : safetyKey
+      return {
+        requestId: entry.requestId,
+        day: entry.day,
+        phase: entry.phase,
+        ...(entry.userText ? { userText: clean(entry.userText, 800) } : {}),
+        reply: clean(liveConversationReply(entry), 1200),
+        status: entry.status,
+        speakerId: isLiveConversationSystemReply(entry)
+          ? LIVE_CONVERSATION_SYSTEM_SPEAKER
+          : entry.targetId,
+        ...(!alliance && kind && entry.decisionKey && !isLiveConversationSystemReply(entry)
+          ? { powerDecision: { kind, current: entry.decisionKey === key } }
+          : {}),
+        ...(entry.allianceId
+          ? { allianceId: entry.allianceId, audienceIds: [...(entry.audienceIds ?? [])] }
+          : {}),
+      }
+    })
   const tasks = (alliance ? [] : (game.liveSeason.tasks ?? []))
     .filter(
       (task) => task.actorId === targetId && task.requesterId === human.id && task.day <= game.week
@@ -548,6 +570,7 @@ export function buildLiveSeasonContext(
           edge.familiarity,
         ]
       }),
+    nominationStage,
     ownNominationPlan,
     listenerDisclosure,
     promises,
@@ -563,6 +586,7 @@ export function buildLiveSeasonContext(
       entry.day,
       entry.phase,
       entry.status,
+      entry.powerDecision,
     ]),
     tasks: tasks.map((task) => [task.id, task.contactId, task.topic, task.status]),
     boundaries,
@@ -597,6 +621,7 @@ export function buildLiveSeasonContext(
     })),
     activeIds,
     lohId: game.lohId,
+    nominationStage,
     nomineeIds: [...game.nomineeIds],
     safetyWinnerId: game.posWinnerId ?? null,
     safetySavedId: game.povSavedId ?? null,

@@ -38,6 +38,7 @@ import {
   buildLiveConfessionalInput,
   buildLiveIncomingReplyInput,
   buildLiveSeasonChatInput,
+  groundPowerDecision,
   isActiveHousemateCount,
   isLiveSeasonDay,
   isLiveSeasonId,
@@ -708,6 +709,18 @@ export function createHostedSeasonChat({
     const outputTokens = outputTokenLimit[turn.kind]
     const promoCosts: Partial<Record<LiveSeasonProvider, number | null>> = {}
     const promoBlocked = new Set<LiveSeasonProvider>()
+
+    if (isDialogueTurn(turn) && groundPowerDecision(turn, history))
+      return {
+        outcome: prepareOutcome(turn, null, undefined, history),
+        cost,
+        rejectedKey,
+        cooldown,
+        geminiQuotaUntil,
+        openaiCooldown,
+        promoCosts,
+        promoBlocked,
+      }
 
     function recordAttempt(parsed: ReturnType<typeof previewChatProviderResult>) {
       cost = cost === null || parsed.costMicroEur === null ? null : cost + parsed.costMicroEur
