@@ -290,7 +290,7 @@ async function resolveCompetitionThroughPlayerControls(page: Page, phase: string
   const continueWithResult = page.getByRole('button', { name: /Continue.*▶/ })
   await expect(closeResults.or(continueWithResult).first()).toBeVisible()
   if (await closeResults.isVisible()) {
-    await closeResults.evaluate((button) => (button as HTMLButtonElement).click())
+    await closeResults.click()
   } else {
     await continueWithResult.click()
   }
