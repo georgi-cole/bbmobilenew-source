@@ -8,7 +8,11 @@ import {
   test,
   writeDurableItem,
 } from './support/test'
-import { openProfileCreationForm, skipHouseWelcome } from './support/profile'
+import {
+  chooseProfileCreationLook,
+  openProfileCreationForm,
+  skipHouseWelcome,
+} from './support/profile'
 
 const SCREEN_TIMEOUT = 30_000
 
@@ -369,12 +373,7 @@ test.describe('Original Early Start opening and guided pact', () => {
     expect((await readAppState(page)).game.twinShockConsumed).toBe(false)
 
     await page.getByRole('button', { name: /Create New Profile/ }).click()
-    await page.getByRole('button', { name: 'Choose this look', exact: true }).click()
-    const reveal = page.getByRole('dialog', { name: /^Look \d+$/ })
-    await expect(reveal.getByRole('button', { name: 'Continue', exact: true })).toBeVisible({
-      timeout: 15_000,
-    })
-    await reveal.getByRole('button', { name: 'Continue', exact: true }).click()
+    await chooseProfileCreationLook(page)
     await saveNewProfileDetails(page, 'Opening new profile', false)
     const created = await readAppState(page)
     const newProfile = created.profiles.profiles.find(
