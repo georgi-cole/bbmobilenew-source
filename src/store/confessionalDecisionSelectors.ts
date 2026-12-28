@@ -144,6 +144,7 @@ function getActiveConfessionalDecisionFromGame(
 
   // ── Tie-break (human LOH must break tied vote) ────────────────────────────
   if (game.awaitingTieBreak) {
+    if (game.doubleEviction?.weekActive && game.publicModeEnabled) return null
     return { type: 'tie_break', week, phase }
   }
 

@@ -276,6 +276,30 @@ describe('selectActiveConfessionalDecision', () => {
     expect(dec?.type).toBe('tie_break')
   })
 
+  it('does not ask the LOH to break a Public Mode double-elimination tie', () => {
+    const store = makeStore({
+      phase: 'eviction_results',
+      publicModeEnabled: true,
+      awaitingTieBreak: true,
+      tiedNomineeIds: ['p2', 'p3'],
+      lohId: 'p1',
+      doubleEviction: { usedCount: 1, weekActive: true, pendingSecondEviction: null },
+    })
+    expect(selectActiveConfessionalDecision(store.getState())).toBeNull()
+  })
+
+  it('keeps the LOH tie-break decision in Classic double elimination', () => {
+    const store = makeStore({
+      phase: 'eviction_results',
+      publicModeEnabled: false,
+      awaitingTieBreak: true,
+      tiedNomineeIds: ['p2', 'p3'],
+      lohId: 'p1',
+      doubleEviction: { usedCount: 1, weekActive: true, pendingSecondEviction: null },
+    })
+    expect(selectActiveConfessionalDecision(store.getState())?.type).toBe('tie_break')
+  })
+
   it('includes the current week in the result', () => {
     const store = makeStore({
       phase: 'live_vote',
