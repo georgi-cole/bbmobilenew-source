@@ -1,6 +1,7 @@
 import { createDraft, finishDraft } from 'immer'
 import type { AppDispatch, RootState } from '../store/store'
 import { getEligibleNominationTargets } from '../store/gameSlice'
+import { readNpcPlan } from '../ai/npcSeasonPlan'
 import { adoptConsensualFacade } from '../store/lohNominationPlanning'
 import { createIncomingInteraction } from './incomingInteractionFactory'
 import { isIncomingInteractionActionable } from './socialRuntimeConfig'
@@ -57,7 +58,6 @@ function liveFacadeWindow(state: RootState): boolean {
     !game.coLohIds?.length &&
     !game.doubleEviction?.weekActive &&
     !game.weekendInterlude?.active &&
-    !game.publicModeEnabled &&
     !(game.depressionShock?.activeDay ?? 0) &&
     ['social_1', 'nominations'].includes(game.phase)
   )
@@ -98,11 +98,13 @@ export function aiFacadeAcceptanceChance(
   if (!edge || edge.trust < 6 || edge.resentment >= 35 || edge.suspicion >= 45) return 0
   const alive = state.game.players.filter((player) => !['evicted', 'jury'].includes(player.status))
   if (alive.length <= 6) return 0
+  const protection = readNpcPlan(state.game, facadeId)?.coreIds ?? []
   const support = alive.filter(
     (player) =>
       player.id !== lohId &&
       player.id !== facadeId &&
-      (state.social.reality.relationships[facadeId]?.[player.id]?.trust ?? 0) >= 15
+      (state.social.reality.relationships[facadeId]?.[player.id]?.trust ?? 0) >= 15 &&
+      (!state.game.publicModeEnabled || protection.includes(player.id))
   ).length
   const personality = getSocialPersonality(facadeId)
   return Math.max(

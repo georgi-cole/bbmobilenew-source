@@ -14,6 +14,7 @@ import {
   type PublicFeedEntry,
 } from '../../publicOpinion'
 import { getEffectivePublicApproval } from '../../publicOpinion/publicApproval'
+import { readPublicStandings } from '../../publicOpinion/publicStandings'
 import type { Player } from '../../types'
 import { isEmoji, resolveAvatarCandidates } from '../../utils/avatar'
 import { greyLuxAvatarAssetPath } from '../../utils/presentationAvatar'
@@ -389,56 +390,41 @@ function PublicMeterAvatar({
 export default function PublicMeter() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null)
+  const [dossier, setDossier] = useState<{ playerId: string; day: number } | null>(null)
   const [, refreshContextualGuides] = useState(0)
   const publicOpinion = useAppSelector(selectPublicOpinion)
   const feed = useAppSelector(selectPublicFeed)
   const allDirections = useAppSelector(selectAllDirections)
 
   const game = useAppSelector((s) => s.game)
-  const rankedProfiles = useMemo(
-    () =>
-      Object.values(publicOpinion.profiles).sort(
-        (left, right) =>
-          getEffectivePublicApproval(right, game.week) - getEffectivePublicApproval(left, game.week)
-      ),
-    [game.week, publicOpinion.profiles]
-  )
   const activeProfileId = useAppSelector((s) => s.profiles?.activeProfileId ?? null)
   const isGuest = useAppSelector((s) => s.profiles?.isGuest ?? false)
   const isVoxPopuli = game.voxPopuli?.status === 'active'
   const userPlayer = game.players.find((p) => p.isUser)
+  const ownId = userPlayer?.id
+  const { rows, revealed } = readPublicStandings(
+    game,
+    publicOpinion.profiles,
+    ownId,
+    publicOpinion.publishedStandings
+  )
+  const selectedPlayerId =
+    dossier && (dossier.playerId === ownId || (revealed && dossier.day === game.week))
+      ? dossier.playerId
+      : null
   const userProfile = userPlayer ? publicOpinion.profiles[userPlayer.id] : undefined
   const userApproval = getEffectivePublicApproval(userProfile, game.week)
   const activePregnancyBuzz = userProfile?.temporaryApprovalBoosts?.find(
     (boost) => game.week < boost.expiresWeek && boost.reason === 'pregnancy_news'
   )
-  const userFeed = useMemo(
-    () => (userPlayer ? feed.filter((entry) => entry.playerId === userPlayer.id).slice(0, 4) : []),
-    [feed, userPlayer]
-  )
-  const publicFeed = useMemo(
-    () => feed.filter((entry) => !userPlayer || entry.playerId !== userPlayer.id),
-    [feed, userPlayer]
-  )
-  const userActiveDirections = useMemo(
-    () =>
-      userPlayer
-        ? allDirections.filter(
-            (direction) => direction.playerId === userPlayer.id && direction.status === 'active'
-          )
-        : [],
-    [allDirections, userPlayer]
-  )
-  const userActiveRequestCount = useMemo(
-    () =>
-      userPlayer
-        ? allDirections.filter(
-            (direction) => direction.playerId === userPlayer.id && direction.status === 'active'
-          ).length
-        : 0,
-    [allDirections, userPlayer]
-  )
+  const userFeed = ownId ? feed.filter((entry) => entry.playerId === ownId).slice(0, 4) : []
+  const publicFeed = revealed ? feed.filter((entry) => !ownId || entry.playerId !== ownId) : []
+  const userActiveDirections = ownId
+    ? allDirections.filter(
+        (direction) => direction.playerId === ownId && direction.status === 'active'
+      )
+    : []
+  const userActiveRequestCount = userActiveDirections.length
 
   const hasSeenPublicRequestGuide = hasSeenContextualGuide(
     'public-request',
@@ -450,6 +436,9 @@ export default function PublicMeter() {
 
   const hasProfiles = Object.keys(publicOpinion.profiles).length > 0
   const selectedProfile = selectedPlayerId ? publicOpinion.profiles[selectedPlayerId] : undefined
+  const selectedStanding = rows.find(
+    ({ standing }) => standing?.playerId === selectedPlayerId
+  )?.standing
   const selectedPlayer = selectedPlayerId
     ? game.players.find((player) => player.id === selectedPlayerId)
     : undefined
@@ -466,31 +455,30 @@ export default function PublicMeter() {
     [game.players]
   )
 
-  const directionGroups = useMemo(
-    () =>
-      [
-        { key: 'active', label: 'Active now' },
-        { key: 'completed', label: 'Completed' },
-        { key: 'failed', label: 'Missed' },
-        { key: 'expired', label: 'Expired' },
-      ].map((group) => ({
-        ...group,
-        items: allDirections
-          .filter(
-            (direction) => direction.status === group.key && activePlayerIds.has(direction.playerId)
-          )
-          .sort((left, right) => {
-            const leftIsUser = game.players.find((player) => player.id === left.playerId)?.isUser
-              ? 1
-              : 0
-            const rightIsUser = game.players.find((player) => player.id === right.playerId)?.isUser
-              ? 1
-              : 0
-            return rightIsUser - leftIsUser || right.createdWeek - left.createdWeek
-          }),
-      })),
-    [activePlayerIds, allDirections, game.players]
-  )
+  const directionGroups = [
+    { key: 'active', label: 'Active now' },
+    { key: 'completed', label: 'Completed' },
+    { key: 'failed', label: 'Missed' },
+    { key: 'expired', label: 'Expired' },
+  ].map((group) => ({
+    ...group,
+    items: allDirections
+      .filter(
+        (direction) =>
+          direction.status === group.key &&
+          activePlayerIds.has(direction.playerId) &&
+          (revealed || direction.playerId === ownId)
+      )
+      .sort((left, right) => {
+        const leftIsUser = game.players.find((player) => player.id === left.playerId)?.isUser
+          ? 1
+          : 0
+        const rightIsUser = game.players.find((player) => player.id === right.playerId)?.isUser
+          ? 1
+          : 0
+        return rightIsUser - leftIsUser || right.createdWeek - left.createdWeek
+      }),
+  }))
   const requestedTab = searchParams.get('tab')
   const activeTab: PublicMeterTab = requestedTab === 'requests' ? 'requests' : 'overview'
 
@@ -670,7 +658,7 @@ export default function PublicMeter() {
           <button
             className="public-meter__dossier-link"
             type="button"
-            onClick={() => setSelectedPlayerId(userPlayer.id)}
+            onClick={() => setDossier({ playerId: userPlayer.id, day: game.week })}
           >
             Open your audience dossier <span aria-hidden="true">→</span>
           </button>
@@ -682,31 +670,43 @@ export default function PublicMeter() {
           <div className="public-meter__section-heading">
             <h2 className="public-meter__section-title">Public Rankings</h2>
             <span className="public-meter__section-caption">
-              See how every remaining hubmate is landing with the outside world.
+              {revealed
+                ? 'See how every remaining hubmate is landing with the outside world.'
+                : 'Housemate standings open after the public save.'}
             </span>
           </div>
           <div className="ranking-list" tabIndex={0} aria-label="Scrollable public rankings">
-            {rankedProfiles.map((profile, index) => {
-              const player = game.players.find((p) => p.id === profile.playerId)
+            {rows.map(({ rank, standing }) => {
+              if (!standing)
+                return (
+                  <div key={`hidden:${rank}`} className="ranking-row ranking-row--hidden">
+                    <span className="ranking-row__rank">#{rank}</span>
+                    <span
+                      className="public-meter-avatar public-meter-avatar--sm public-meter-avatar--fallback"
+                      aria-hidden="true"
+                    >
+                      ?
+                    </span>
+                    <span className="ranking-row__name">Unrevealed</span>
+                  </div>
+                )
+              const player = game.players.find((p) => p.id === standing.playerId)
               const isUser = player?.isUser ?? false
               const inactive = isInactivePlayer(player)
-              const effectiveApproval = getEffectivePublicApproval(profile, game.week)
-              const trend = getTrend(
-                effectiveApproval,
-                profile.approvalAtDayStart ?? profile.previousApproval
-              )
+              const effectiveApproval = standing.approval
+              const trend = getTrend(effectiveApproval, standing.previousApproval)
               return (
                 <button
-                  key={profile.playerId}
+                  key={standing.playerId}
                   type="button"
                   className={`ranking-row${isUser ? ' ranking-row--self' : ''}${inactive ? ' ranking-row--inactive' : ''}`}
-                  onClick={() => setSelectedPlayerId(profile.playerId)}
-                  aria-label={`Open ${player?.name ?? profile.playerId}'s audience dossier`}
+                  onClick={() => setDossier({ playerId: standing.playerId, day: game.week })}
+                  aria-label={`Open ${player?.name ?? standing.playerId}'s audience dossier`}
                 >
-                  <span className="ranking-row__rank">#{index + 1}</span>
+                  <span className="ranking-row__rank">#{rank}</span>
                   <PublicMeterAvatar player={player} inactive={inactive} size="sm" />
                   <div className="ranking-row__identity">
-                    <span className="ranking-row__name">{player?.name ?? profile.playerId}</span>
+                    <span className="ranking-row__name">{player?.name ?? standing.playerId}</span>
                     {inactive && (
                       <span className="ranking-row__state">
                         {player?.status === 'jury' ? 'jury' : 'out'}
@@ -724,7 +724,7 @@ export default function PublicMeter() {
         </div>
       )}
 
-      {activeTab === 'overview' && (
+      {activeTab === 'overview' && revealed && (
         <div className="public-meter__section public-meter__section--feed">
           <div className="public-meter__section-heading">
             <h2 className="public-meter__section-title">Public Feed</h2>
@@ -881,7 +881,7 @@ export default function PublicMeter() {
         <div
           className="audience-dossier__backdrop"
           role="presentation"
-          onMouseDown={() => setSelectedPlayerId(null)}
+          onMouseDown={() => setDossier(null)}
         >
           <section
             className="audience-dossier"
@@ -893,7 +893,7 @@ export default function PublicMeter() {
             <GameBackButton
               className="audience-dossier__back"
               label="Close audience dossier"
-              onClick={() => setSelectedPlayerId(null)}
+              onClick={() => setDossier(null)}
             />
             <div className="audience-dossier__identity">
               <PublicMeterAvatar
@@ -913,7 +913,10 @@ export default function PublicMeter() {
               <strong className="audience-dossier__overall" aria-label="Overall audience rating">
                 {selectedPlayer?.isUser
                   ? `${getEffectivePublicApproval(selectedProfile, game.week)}%`
-                  : getApprovalBandLabel(getEffectivePublicApproval(selectedProfile, game.week))}
+                  : getApprovalBandLabel(
+                      selectedStanding?.approval ??
+                        getEffectivePublicApproval(selectedProfile, game.week)
+                    )}
                 <small>{selectedPlayer?.isUser ? 'overall' : 'public read'}</small>
               </strong>
             </div>

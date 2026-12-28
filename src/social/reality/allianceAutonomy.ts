@@ -103,14 +103,34 @@ function rankAllianceTargets(
   const atRiskIds = [...new Set(context.atRiskActorIds ?? [])].filter((id) => outsiderIds.has(id))
   // During a live vote window, factions react to the block that is actually in front of them.
   // In other phases they can build a longer-term target list from witnessed influence.
-  const candidateIds = atRiskIds.length > 0 ? atRiskIds : outsiders
+  const currentBlock = Boolean(context.officialPlanUpdate) || context.at.phase === 'social_2'
+  const candidateIds = currentBlock || atRiskIds.length > 0 ? atRiskIds : outsiders
   const reads = targetReadsByActor(domain, alliance, context, candidateIds, threatSnapshot)
+  const sharedPreferences = aiMembers(alliance, context).flatMap((actorId) => {
+    const plan = context.npcPlans?.[actorId]
+    if (
+      !plan ||
+      (alliance.memberCommitment[actorId] ?? 0) < 0.3 ||
+      alliance.infiltratorIds.includes(actorId) ||
+      !plan.coreIds.some((id) => activeMemberIds.has(id))
+    )
+      return []
+    const move = plan.moves.find(
+      ({ decision }) => decision === (currentBlock ? 'eviction' : 'nominations')
+    )
+    return move && move.targetId !== plan.opportunityTargetId ? [move] : []
+  })
   return candidateIds
     .map((actorId) => {
       const read = reads[actorId]
+      const support = sharedPreferences.reduce(
+        (sum, move) =>
+          sum + (move.targetId === actorId ? 1 : move.fallbackId === actorId ? 0.35 : 0),
+        0
+      )
       return {
         actorId,
-        score: read.score + (atRiskIds.includes(actorId) ? 2.2 : 0),
+        score: read.score + (atRiskIds.includes(actorId) ? 2.2 : 0) + Math.min(2.4, support),
         observedInfluence: read.observedInfluence,
         observedCompetitionThreat: read.observedCompetitionThreat,
         isAtRisk: atRiskIds.includes(actorId),
@@ -152,6 +172,8 @@ function selectAllianceTargets(
 
 function targetReason(read: AllianceTargetCandidate, context: AllianceManagementContext): string {
   const name = context.displayNames?.[read.actorId] ?? read.actorId
+  if (read.isAtRisk && context.officialPlanUpdate === 'public_save')
+    return `${name} remains on the block after the public save. The alliance can revisit that preference after Safety.`
   if (read.isAtRisk)
     return `${name} is on the current block, so the alliance can act on that vote now.`
   const evidence = [
@@ -203,7 +225,7 @@ function strategySummary(
   const alternate = selected[1]
     ? ` They kept ${context.displayNames?.[selected[1].actorId] ?? selected[1].actorId} as an alternative.`
     : ''
-  return `The members compared witnessed social influence, personal ties, and the current vote. They chose ${targetName}: ${targetReason(selected[0], context)}${alternate} Individual members may still protect someone they care about.`
+  return `The members compared the current risks, social influence they have seen, and their personal ties. Their first choice is ${targetName}. ${targetReason(selected[0], context)}${alternate} Individual members may still protect someone they care about.`
 }
 
 /** Nonbinding discussion plans never create promises, ballots or protection. */
@@ -376,11 +398,12 @@ export function evaluateAllianceAutonomy(
   domain: RealityDomainState,
   context: AllianceManagementContext
 ): boolean {
-  const phaseReceipt = `ai-alliance:${context.at.day}:${context.at.phase}`
+  const stage = context.officialPlanUpdate ?? context.at.phase
+  const phaseReceipt = `ai-alliance:${context.at.day}:${stage}`
   if (
     context.disabled ||
     context.terminal ||
-    !['social_1', 'social_2'].includes(context.at.phase) ||
+    (!context.officialPlanUpdate && !['social_1', 'social_2'].includes(context.at.phase)) ||
     domain.allianceManagement.processedCommands[phaseReceipt]
   )
     return false
@@ -396,7 +419,12 @@ export function evaluateAllianceAutonomy(
   const threatSnapshot = buildStrategicThreatSnapshot({ reality: domain, players })
   const reviewedAlliances = new Set(
     Object.values(domain.alliances)
-      .filter((entry) => isCurrentAlliance(entry) && reviewAllianceBreach(domain, entry, context))
+      .filter(
+        (entry) =>
+          !context.officialPlanUpdate &&
+          isCurrentAlliance(entry) &&
+          reviewAllianceBreach(domain, entry, context)
+      )
       .map((entry) => entry.id)
   )
   const alliances = Object.values(domain.alliances)
@@ -410,10 +438,17 @@ export function evaluateAllianceAutonomy(
     .sort((left, right) => left.id.localeCompare(right.id))
 
   for (const alliance of alliances) {
-    if (discussSupportAgenda(domain, alliance, context, threatSnapshot)) continue
+    if (
+      !context.officialPlanUpdate &&
+      discussSupportAgenda(domain, alliance, context, threatSnapshot)
+    )
+      continue
     const ranked = rankAllianceTargets(domain, alliance, context, threatSnapshot)
     const selected = selectAllianceTargets(alliance, ranked, context)
-    if (selected.length > 0) {
+    if (
+      selected.length > 0 ||
+      (context.officialPlanUpdate && alliance.currentTargetIds.length > 0)
+    ) {
       const targetIds = selected.slice(0, 1).map((entry) => entry.actorId)
       const fallbackTargetIds = selected.slice(1, 2).map((entry) => entry.actorId)
       const targetChanged =
@@ -439,19 +474,28 @@ export function evaluateAllianceAutonomy(
           targetIds,
           fallbackTargetIds,
           planIds: [
-            planId('target', targetIds[0]),
+            ...targetIds.map((id) => planId('target', id)),
             ...fallbackTargetIds.map((id) => planId('fallback', id)),
           ],
           memberPlanBeliefs: planBeliefs(domain, alliance, selected),
-          agenda: context.at.phase === 'social_2' ? 'VOTE_REALIGNMENT' : 'THREAT_REVIEW',
+          agenda:
+            context.officialPlanUpdate === 'public_save'
+              ? 'PUBLIC_SAVE_REALIGNMENT'
+              : context.officialPlanUpdate === 'safety_result'
+                ? 'SAFETY_REALIGNMENT'
+                : context.at.phase === 'social_2'
+                  ? 'VOTE_REALIGNMENT'
+                  : 'THREAT_REVIEW',
           consultationSummary: strategySummary(selected, context),
           at: context.at,
-          sourceEventId: `autonomous-agenda:${alliance.id}:${context.at.day}:${context.at.phase}`,
+          sourceEventId: `autonomous-agenda:${alliance.id}:${context.at.day}:${stage}`,
           excusedAbsentIds,
         })
       }
     }
   }
+
+  if (context.officialPlanUpdate) return true
 
   // Keep the prior low-commitment exit behavior, while allowing every faction
   // to make its own choice instead of limiting the whole house to one request.

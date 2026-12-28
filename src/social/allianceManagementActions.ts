@@ -21,6 +21,7 @@ export function allianceManagementContext(
   state: Pick<RootState, 'game'> & Partial<Pick<RootState, 'social'>>
 ): AllianceManagementContext {
   const rules = resolveStrategicModeContext(state.game)
+  const { npcPlanning } = state.game
   const human = state.game.players.find((player) => player.isUser)
   const protectionAppealsByActorId: Record<
     string,
@@ -50,6 +51,10 @@ export function allianceManagementContext(
   }
   return {
     strategicMode: rules,
+    npcPlans:
+      npcPlanning?.gameId === state.game.gameId && npcPlanning?.day === state.game.week
+        ? npcPlanning.plans
+        : undefined,
     strategicPreferencesEnabled: strategicPreferencesEnabled(),
     classicGame: rules.format === 'classic',
     powerHolderIds: [

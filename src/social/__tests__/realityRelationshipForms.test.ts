@@ -455,6 +455,30 @@ describe('Reality alliance commitment and hierarchy', () => {
     expect(alliance.status).toBe('FRACTURED')
   })
 
+  it('records a breach when a real leak exposes the alliance publicly', () => {
+    const state = createInitialRealityDomainState()
+    const alliance = createRealityAlliance(state, {
+      id: 'hidden-core',
+      kind: 'GROUP',
+      founderIds: ['ava', 'lia', 'kai'],
+      memberIds: [],
+      purpose: 'Share shelter',
+      secrecy: 0.48,
+      at: { day: 2, phase: 'social_1' },
+    })
+    leakRealityAlliance(state, alliance.id, 'kai', ['nova'], { day: 3, phase: 'social_1' })
+    expect(state.events.some(({ type }) => type === 'ALLIANCE_BETRAYAL')).toBe(false)
+    leakRealityAlliance(state, alliance.id, 'kai', ['mara'], { day: 4, phase: 'social_1' })
+    expect(state.events.find(({ type }) => type === 'ALLIANCE_PUBLICLY_EXPOSED')).toMatchObject({
+      actorId: 'kai',
+      visibility: 'HOUSE_PUBLIC',
+      tags: expect.arrayContaining(['ATTRIBUTED_LEAK']),
+    })
+    expect(state.events.filter(({ type }) => type === 'ALLIANCE_BETRAYAL')).toEqual([
+      expect.objectContaining({ allianceId: alliance.id, actorId: 'kai', targetIds: ['ava'] }),
+    ])
+  })
+
   it('rewards repeated participation while exclusion and conflicting plans raise fracture pressure', () => {
     const state = createInitialRealityDomainState()
     const alliance = createRealityAlliance(state, {

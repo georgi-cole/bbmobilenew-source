@@ -377,33 +377,41 @@ export function buildLiveSeasonContext(
       ? game.lohNominationPlan
       : undefined
   const nominationStage = getLohDecisionStage(game)
+  const socialPlan =
+    game.lohId === targetId &&
+    game.lohSocialPlan?.lohId === targetId &&
+    game.lohSocialPlan.week === game.week
+      ? game.lohSocialPlan
+      : undefined
+  const followCurrentBlock =
+    nominationStage === 'locked' ||
+    (nominationStage !== 'opening' && ownPlan?.strategy === 'direct')
   const ownNominationPlan = ownPlan
     ? {
         revision: ownPlan.revision ?? 0,
         status: ownPlan.status,
         strategy: ownPlan.strategy,
         nomineeIds: [...ownPlan.initialNomineeIds],
-        targetId: ownPlan.targetId,
+        targetId: (followCurrentBlock && socialPlan?.currentTargetId) || ownPlan.targetId,
         replacementId:
-          ownPlan.replacementTargetOverrideId ??
-          ownPlan.replacementTargetId ??
-          ownPlan.backupTargetId,
+          socialPlan && nominationStage !== 'opening'
+            ? socialPlan.backupTargetId
+            : (ownPlan.replacementTargetOverrideId ??
+              ownPlan.replacementTargetId ??
+              ownPlan.backupTargetId),
         pawnIds: [...ownPlan.pawnIds],
       }
     : undefined
-  const socialPlan =
-    game.lohSocialPlan?.lohId === targetId && game.lohSocialPlan.week === game.week
-      ? game.lohSocialPlan
+  const listenerDisclosure =
+    ownPlan || socialPlan
+      ? {
+          outcome: alliance
+            ? ('undisclosed' as const)
+            : (socialPlan?.disclosureOutcomeByPlayerId?.[human.id] ?? ('undisclosed' as const)),
+          targetId: alliance ? null : (socialPlan?.disclosedTargetByPlayerId?.[human.id] ?? null),
+          askCount: alliance ? 0 : (socialPlan?.askCountsByPlayerId[human.id] ?? 0),
+        }
       : undefined
-  const listenerDisclosure = ownPlan
-    ? {
-        outcome: alliance
-          ? ('undisclosed' as const)
-          : (socialPlan?.disclosureOutcomeByPlayerId?.[human.id] ?? ('undisclosed' as const)),
-        targetId: alliance ? null : (socialPlan?.disclosedTargetByPlayerId?.[human.id] ?? null),
-        askCount: alliance ? 0 : (socialPlan?.askCountsByPlayerId[human.id] ?? 0),
-      }
-    : undefined
   const promises = buildLivePromises({
     promises: Object.values(domain.promises),
     commitments: state.social.commitments,

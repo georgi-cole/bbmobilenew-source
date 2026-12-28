@@ -2,6 +2,7 @@ import { evaluateAllianceStrategicFit } from './allianceStrategicFit'
 import type { StrategicModeContext } from '../strategicTypes'
 import { recordAllianceRequestEvent } from './allianceRequestEvents'
 import type { AiGameIdentity } from '../../ai/aiGameIdentity'
+import type { NpcSeasonPlan } from '../../ai/npcSeasonPlan'
 import {
   ALLIANCE_LIMITS,
   allianceKind,
@@ -19,6 +20,7 @@ import { appendRealityEvent } from './events'
 import { reconcileConvergedAllianceRosters } from './allianceRosterConvergence'
 import {
   createRealityAlliance,
+  markRealityAllianceInfiltratorIfSecondary,
   endRealityAlliance,
   refreshRealityAllianceOverlaps,
   refreshRealityAllianceDynamics,
@@ -39,6 +41,8 @@ import type {
 
 export interface AllianceManagementContext {
   at: RealityClock
+  npcPlans?: Readonly<Record<string, NpcSeasonPlan>>
+  officialPlanUpdate?: 'public_save' | 'safety_result'
   /** Public rules; absent on legacy contexts. New requests pin their policy version. */
   strategicMode?: StrategicModeContext
   strategicPreferencesEnabled?: boolean
@@ -339,6 +343,13 @@ function finalize(
       request.proposerId === context.viewerActorId &&
       request.leaderId === context.viewerActorId
     request.resultAllianceId = created.id
+    if (kind === 'GROUP') {
+      for (const id of created.memberIds) {
+        const role = context.identityByActorId?.[id]?.archetype
+        if (role === 'double_agent' || role === 'strategic_operator' || role === 'opportunist')
+          markRealityAllianceInfiltratorIfSecondary(state, created.id, id, context.at)
+      }
+    }
     for (const entry of request.history ?? []) {
       entry.allianceId = created.id
       entry.allianceSnapshot = {

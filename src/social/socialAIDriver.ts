@@ -1,4 +1,5 @@
 import { planAiCampaignMove } from './aiCampaignPlanning'
+import { readNpcPlan, type NpcPlanningSnapshot } from '../ai/npcSeasonPlan'
 import { withStrategicPlanningContext } from './strategicPlanningContext'
 import type { GameState, PlayerStatus } from '../types' /**
  * socialAIDriver — budget-aware social decision loop for AI housemates.
@@ -116,6 +117,8 @@ interface DriverPlayer {
 
 interface DriverState {
   game: {
+    gameId?: string
+    npcPlanning?: NpcPlanningSnapshot
     players: DriverPlayer[]
     seed: number
     week: number
@@ -1083,6 +1086,7 @@ function relationshipCandidateForPlayer(
   player: DriverPlayer
 ): CandidateMove | null {
   const at = { day: state.game.week ?? 1, phase: state.game.phase ?? 'social_1' }
+  const core = readNpcPlan(state.game, player.id)?.coreIds ?? []
   const target = state.game.players
     .filter(
       (candidate) =>
@@ -1104,12 +1108,15 @@ function relationshipCandidateForPlayer(
     )
     .sort(
       (left, right) =>
+        Number(right.beat.intent === 'RECRUIT' && core.includes(right.candidate.id)) -
+          Number(left.beat.intent === 'RECRUIT' && core.includes(left.candidate.id)) ||
         (state.social.reality.relationshipAutonomy.intents[
           `relationship-intent:${player.id}:${right.candidate.id}:${right.beat.intent}`
         ]?.continuationPressure ?? 0) -
           (state.social.reality.relationshipAutonomy.intents[
             `relationship-intent:${player.id}:${left.candidate.id}:${left.beat.intent}`
-          ]?.continuationPressure ?? 0) || left.candidate.id.localeCompare(right.candidate.id)
+          ]?.continuationPressure ?? 0) ||
+        left.candidate.id.localeCompare(right.candidate.id)
     )[0]
   if (!target) return null
   const actionId =
@@ -1316,7 +1323,12 @@ function candidateForPlayer(
           atRiskActorIds: state.game.nomineeIds ?? [],
         })
       : null
-  const campaign = allianceCampaign ?? (attempt === 0 ? planAiCampaignMove(state, player.id) : null)
+  const personalCampaign = attempt === 0 ? planAiCampaignMove(state, player.id) : null
+  const opportunity = readNpcPlan(state.game, player.id)?.opportunityTargetId
+  const campaign =
+    opportunity && personalCampaign?.subjectId === opportunity
+      ? personalCampaign
+      : (allianceCampaign ?? personalCampaign)
   const relationshipCandidate =
     dramaMode && attempt === 0 ? relationshipCandidateForPlayer(state, player) : null
   const pregnancyTestCandidate = dramaMode

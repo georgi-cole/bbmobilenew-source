@@ -35,6 +35,7 @@ import { allianceManagementMiddleware } from '../social/allianceManagementMiddle
 import { relationshipResourcePolicyMiddleware } from '../social/relationshipResourcePolicyMiddleware'
 import { intelligenceMiddleware } from '../social/intelligenceMiddleware'
 import { socialStrategyMiddleware } from '../social/socialStrategyMiddleware'
+import { npcSeasonPlanningMiddleware } from '../social/npcSeasonPlanning'
 import { realityIntegrityMiddleware } from '../social/realityIntegrityMiddleware'
 import { evictedAiStateRetentionMiddleware } from '../social/evictedAiStateRetentionMiddleware'
 import { survivorMiddleware } from '../modes/survivorMiddleware'
@@ -202,6 +203,7 @@ export const store = configureStore({
         socialMiddleware,
         nemesisStoryMiddleware,
         allianceManagementMiddleware,
+        npcSeasonPlanningMiddleware,
         soundMiddleware,
         publicOpinionMiddleware,
         dramaPublicSaveMiddleware,
