@@ -4,13 +4,20 @@ import type {
   LiveSeasonMessage,
 } from '../../src/live/season/protocol'
 import { compareSocialClock } from '../../src/social/reality/clock'
+import { SCENE_DEFINITIONS } from '../../src/social/incomingSceneDefinitionBank'
 
 const directTopic =
-  /\b(?:my name|that heat|this heat|heat on me|protect me|that warning|you warned me)\b|името ми|кой ме натиска|този натиск|ще ме пазиш|ме предупреди/iu
+  /\b(?:my name|that heat|this heat|heat on me|protect me|that warning|you warned me|heads[ -]up|that message|when you messaged me)\b|името ми|кой ме натиска|този натиск|ще ме пазиш|ме предупреди/iu
 const askForOrigin =
   /\b(?:who|what|why|how|details?|meaning|explain)\b|кой|кого|как|защо|подробност|обясни/iu
 const shortFollowUp =
   /^(?:(?:but |so )?(?:who|why|how|what happened|what do (?:you|u) mean|what did (?:you|u) mean)(?: exactly| though| said that| told (?:you|u))?|(?:tell me|give me) (?:more|(?:the )?details)|(?:а |но )?(?:кой|защо|как|какво стана|какво имаш предвид|кажи ми повече)(?: точно)?)[?!.\s]*$/iu
+const topicClarification =
+  /^(?:about what|what about|what (?:was|is) that about|what were (?:you|u) talking about|which warning|за какво|за кое|какво беше това)[?.! ]*$/iu
+const removeAddress = (text: string) =>
+  text
+    .trim()
+    .replace(/[, ]+(?:my love|babe|baby|darling|love|скъпи|скъпа|любов моя)([?.!]*)$/iu, '$1')
 const asksForSupport =
   /\b(?:what (?:can|could|will|would) (?:you|u) do|how (?:can|could|will|would) (?:you|u) (?:help|protect))\b|как (?:можеш|ще) (?:да помогнеш|ме пазиш)/iu
 const asksForEvidence =
@@ -78,6 +85,52 @@ function protectionAccount(
       }
 }
 
+const sceneCopy: Record<string, { en: string; bg: string }> = {
+  targeted_snark: {
+    en: 'I meant how your moves are starting to draw attention. That was my read of your game.',
+    bg: 'Имах предвид, че ходовете ти започват да привличат внимание. Това е моя преценка.',
+  },
+  ignored_warning: {
+    en: 'I meant the distance between us. I’ve been wondering where I stand with you.',
+    bg: 'Имах предвид дистанцията между нас. Чудя се как стоят нещата помежду ни.',
+  },
+  nomination_aftershock: {
+    en: 'I meant the nomination. I wanted to talk about what it changes between us.',
+    bg: 'Имах предвид номинацията. Исках да обсъдим какво променя между нас.',
+  },
+}
+
+function incomingAccount(topic: LiveSeasonIncomingTopic, name: string | undefined, bg: boolean) {
+  const scenarioKey = topic.scenarioKey
+  const scene =
+    scenarioKey && Object.hasOwn(SCENE_DEFINITIONS, scenarioKey)
+      ? SCENE_DEFINITIONS[scenarioKey]
+      : undefined
+  const authored =
+    scenarioKey && Object.hasOwn(sceneCopy, scenarioKey) ? sceneCopy[scenarioKey] : undefined
+  const subject = name ? (bg ? ' Става дума за ' + name + '.' : ' I meant ' + name + '.') : ''
+  const topicName = scene?.topic.replace(/\btheir\b/g, 'my').replace('the two of you', 'us')
+  const fallback = bg
+    ? 'Имах предвид ' +
+      (topic.purpose === 'relationship'
+        ? 'отношенията ни'
+        : topic.purpose === 'strategy'
+          ? 'решението, което обсъждахме'
+          : 'ситуацията, която споменах') +
+      '.'
+    : topicName
+      ? 'I was talking about ' + topicName + '.'
+      : 'I was following up on what I mentioned in that message.'
+  return {
+    source: (authored ? (bg ? authored.bg : authored.en) : fallback) + subject,
+    evidence:
+      topic.detail ??
+      (bg
+        ? 'Това е, което мога да ти кажа за повода. Нямам други потвърдени подробности.'
+        : 'That’s what I meant in that message. I don’t have more confirmed details to add.'),
+  }
+}
+
 /** Use the origin the player opened, with the addressee and certainty fixed by game evidence. */
 export function groundIncomingTopicReply(
   request: LiveSeasonChatRequest,
@@ -85,19 +138,17 @@ export function groundIncomingTopicReply(
 ): string | undefined {
   const c = request.context
   const topic = c.actor.incomingTopic
-  if (
-    c.alliance ||
-    request.kind !== 'chat' ||
-    topic?.purpose !== 'protection' ||
-    topic.subjectId !== c.humanId
-  )
+  if (c.alliance || request.kind !== 'chat' || !topic || (!topic.purpose && !topic.scenarioKey))
     return undefined
-
-  const text = request.text.trim()
+  const protection = topic.purpose === 'protection' && topic.subjectId === c.humanId
+  const text = removeAddress(request.text)
   const references = (value: string) => directTopic.test(value) && askForOrigin.test(value)
   const bg = c.language === 'bg'
   const source = c.cast.find((player) => player.id === topic.sourceId)?.name
-  const account = protectionAccount(topic.basis, source, bg)
+  const subject = c.cast.find((player) => player.id === topic.subjectId && !player.isHuman)?.name
+  const account = protection
+    ? protectionAccount(topic.basis, source, bg)
+    : incomingAccount(topic, subject, bg)
   const recentTurns = [...(c.actor.canonicalConversation ?? [])].reverse()
   const focusRequestId = topic.openedAfterRequestId ?? topic.requestId
   const openingIndex = recentTurns.findIndex((entry) => entry.requestId === focusRequestId)
@@ -120,12 +171,13 @@ export function groundIncomingTopicReply(
       ?.text
   const groundedPreviously = priorReply === account.source || priorReply === account.evidence
   const continuing = groundedPreviously || Boolean(prior && references(prior))
-  const supportQuestion = asksForSupport.test(text)
+  const short = shortFollowUp.test(text) || topicClarification.test(text)
+  const supportQuestion = protection && asksForSupport.test(text)
   const evidenceQuestion = asksForEvidence.test(text)
   if (
     !references(text) &&
     !(
-      (shortFollowUp.test(text) || supportQuestion || evidenceQuestion) &&
+      (short || supportQuestion || evidenceQuestion) &&
       ((!prior && (openingIndex >= 0 || externalOpening >= 0)) || continuing)
     )
   )
@@ -141,8 +193,7 @@ export function groundIncomingTopicReply(
       ? 'Това е всичко, което мога да потвърдя засега. Останалото би било догадки.'
       : 'That’s as far as my information goes right now. Anything beyond that would be guessing.'
   }
-  return continuing &&
-    (evidenceQuestion || shortFollowUp.test(text) || priorReply === account.source)
+  return continuing && (evidenceQuestion || short || priorReply === account.source)
     ? account.evidence
     : account.source
 }

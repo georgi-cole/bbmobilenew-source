@@ -39,18 +39,22 @@ export interface LiveSeasonCastMember {
   combinedTwins?: boolean
 }
 
-export interface LiveSeasonIncomingTopic {
-  requestId: string
-  openedAfterRequestId?: string
-  day: number
-  phase: string
+export interface LiveSeasonIncomingOrigin {
   kind: string
-  text: string
-  status: 'open' | 'resolved' | 'recorded'
+  scenarioKey?: string
   purpose?: 'protection' | 'warning' | 'strategy' | 'intel' | 'relationship'
   subjectId?: string
   basis?: 'risk_read' | 'public_nomination' | 'witnessed_campaign' | 'confidential_campaign'
   sourceId?: string
+}
+
+export interface LiveSeasonIncomingTopic extends LiveSeasonIncomingOrigin {
+  requestId: string
+  openedAfterRequestId?: string
+  day: number
+  phase: string
+  text: string
+  status: 'open' | 'resolved' | 'recorded'
   detail?: string
 }
 
@@ -255,6 +259,7 @@ export interface LiveSeasonStatus {
   seasonId: string
   csrfToken: string
   available: boolean
+  directedConversationMoves?: true
   reason?: string
   provider: LiveSeasonProvider | 'local'
   model: string

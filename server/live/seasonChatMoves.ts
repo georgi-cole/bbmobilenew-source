@@ -56,6 +56,10 @@ export function bindLiveConversationMove(
 
   if (intent.kind === 'investigate') {
     if (alliance || untilDay !== undefined) return null
+    if (actionId === 'lobby_nomination')
+      return subjectId && moves.nominationLobbyContacts?.includes(subjectId)
+        ? { kind: 'investigate', actionId, subjectId }
+        : null
     if (actionId === 'check_report')
       return moves.reportContacts.length && (!subjectId || moves.reportContacts.includes(subjectId))
         ? { kind: 'investigate', actionId, ...(subjectId ? { subjectId } : {}) }

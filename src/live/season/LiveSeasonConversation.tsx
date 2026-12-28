@@ -3,7 +3,7 @@ import { useStore } from 'react-redux'
 import PlayerAvatar from '../../components/PlayerAvatar/PlayerAvatar'
 import { useI18n } from '../../i18n'
 import { useAppSelector } from '../../store/hooks'
-import type { RootState } from '../../store/store'
+import type { AppDispatch, RootState } from '../../store/store'
 import type { Player } from '../../types'
 import { allianceKind, isCurrentAlliance } from '../../social/reality/allianceIdentity'
 import type { SocialPanelFocus } from '../../social/types'
@@ -17,11 +17,12 @@ import {
   useLiveSeasonClient,
 } from './client'
 import { buildLiveSeasonContext } from './context'
-import { getLiveConversationMoves } from './commands'
+import { confirmLiveAllianceDeparture, getLiveConversationMoves } from './commands'
 import { setLiveReplyLike } from './conversationState'
 import { conversationTimeline } from './conversationTimeline'
 import type { LiveConversationEntry } from './conversationTypes'
 import { getLiveAllianceScope } from './groupScope'
+import { getLiveSafetyHuddle, recordLiveSafetyPosition } from './allianceSafetyAdvice'
 import { LivePowerMeter, LOW_LIVE_POWER } from './LivePowerMeter'
 import { isLiveSeasonChatPhase, LIVE_SEASON_TEST_POLICY } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
@@ -317,6 +318,22 @@ export default function LiveSeasonConversation({
     }
     return records.slice(-8)
   })()
+  const safetyHuddle =
+    selectedGroupScope && target
+      ? getLiveSafetyHuddle(appStore.getState(), selectedGroupScope.id, target.id)
+      : undefined
+  const safetyPosition = safetyHuddle?.advice.positions?.[safetyHuddle.human.id]
+  const setSafetyPosition = (position: Parameters<typeof recordLiveSafetyPosition>[3]) => {
+    if (safetyHuddle && target)
+      (appStore.dispatch as AppDispatch)(
+        recordLiveSafetyPosition(
+          safetyHuddle.audience.id,
+          target.id,
+          safetyHuddle.event.id,
+          position
+        )
+      )
+  }
   const latestId = thinking?.requestId ?? visibleMessages.at(-1)?.id
   const latestText = thinking?.text ?? visibleMessages.at(-1)?.text
   const serviceReason =
@@ -693,6 +710,21 @@ export default function LiveSeasonConversation({
           >
             {visibleMessages.map((message) => {
               const actorName = game.players.find((player) => player.id === message.targetId)?.name
+              const pendingDeparture =
+                message.role === 'assistant'
+                  ? game.liveSeason?.conversationEntries?.find(
+                      (entry) => entry.requestId === message.requestId && entry.confirmAllianceLeave
+                    )
+                  : undefined
+              const departureGroup = pendingDeparture?.intent?.allianceId
+                ? social.reality.alliances[pendingDeparture.intent.allianceId]
+                : undefined
+              const decideDeparture = (confirm: boolean) => {
+                const reply = (appStore.dispatch as AppDispatch)(
+                  confirmLiveAllianceDeparture(message.requestId, confirm, bg)
+                )
+                if (reply && confirm) setThreadNotice({ key: privateKey, text: reply })
+              }
               const canLike =
                 message.role === 'assistant' &&
                 message.source === 'ai' &&
@@ -822,6 +854,17 @@ export default function LiveSeasonConversation({
                       </p>
                     )}
                   <p>{message.text}</p>
+                  {departureGroup && isCurrentAlliance(departureGroup) && (
+                    <div className="live-season-chat__responders">
+                      <button type="button" onClick={() => decideDeparture(true)}>
+                        {bg ? 'Напусни ' : 'Leave '}
+                        {departureGroup.name ?? (bg ? 'съюза' : 'alliance')}
+                      </button>
+                      <button type="button" onClick={() => decideDeparture(false)}>
+                        {bg ? 'Отказ' : 'Cancel'}
+                      </button>
+                    </div>
+                  )}
                   {message.role === 'user' && message.likedByHousemate && actorName && (
                     <small className="live-season-chat__liked-by">
                       <span aria-hidden="true">♥</span>
@@ -904,6 +947,61 @@ export default function LiveSeasonConversation({
           <p className="live-season-chat__notice live-season-chat__error" role="alert">
             <strong>{hostName}</strong> {liveSeasonPlayerNotice(serviceReason, bg)}
           </p>
+        )}
+        {safetyHuddle && phaseOpen && (
+          <div className="live-season-chat__responders">
+            {safetyHuddle.save.length > 0 && (
+              <select
+                aria-label={bg ? 'Твоето предложение за Силата' : 'Your Safety recommendation'}
+                value={
+                  safetyPosition?.saveTargetId === null
+                    ? 'hold'
+                    : (safetyPosition?.saveTargetId ?? '')
+                }
+                onChange={(event) =>
+                  setSafetyPosition({
+                    saveTargetId:
+                      event.currentTarget.value === 'hold' ? null : event.currentTarget.value,
+                  })
+                }
+              >
+                <option value="" disabled>
+                  {bg ? 'Предложи решение за Силата' : 'Recommend a Safety choice'}
+                </option>
+                <option value="hold">{bg ? 'Запази Силата' : 'Hold Safety'}</option>
+                {safetyHuddle.save.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {bg ? 'Спаси ' : 'Save '}
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {safetyHuddle.replacement.length > 0 && (
+              <select
+                aria-label={
+                  bg
+                    ? 'Твоето предложение за заместник'
+                    : 'Your conditional replacement recommendation'
+                }
+                value={safetyPosition?.replacementTargetId ?? ''}
+                onChange={(event) =>
+                  setSafetyPosition({ replacementTargetId: event.currentTarget.value })
+                }
+              >
+                <option value="" disabled>
+                  {bg
+                    ? 'Предложи заместник при свободно място'
+                    : 'Suggest a backup if a seat opens'}
+                </option>
+                {safetyHuddle.replacement.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         )}
         {!fallbackReason && checkLiveStatus}
         {client.notice === 'reply_recovered' && !requiredResources && (

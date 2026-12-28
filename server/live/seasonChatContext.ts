@@ -41,6 +41,10 @@ import { bindLiveConversationMove } from './seasonChatMoves'
 import { ALLIANCE_EXIT_ACTIONS, readAllianceExitCommand } from './allianceChatCommands'
 import { prepareLiveGroupSponsorship } from './liveGroupSponsorship'
 import { groundIncomingTopicReply } from './incomingTopicReply'
+import { groundOfficialLiveResult } from './officialResults'
+import { respondToDirectedLiveRequest } from './directedChat'
+import { groundNominationPromise } from './nominationPromiseReply'
+import { asksForNominationPromise } from '../../src/live/season/directedRequests'
 import { groundOwnPactReply, pactAudienceKnowledge } from './pactDialogue'
 import {
   groundDialogueEvidence,
@@ -76,6 +80,7 @@ const intentProperties = {
       ...LIVE_CONVERSATION_SOCIAL_ACTIONS,
       ...LIVE_CONVERSATION_ALLIANCE_ACTIONS,
       'check_report',
+      'lobby_nomination',
       null,
     ],
   },
@@ -1420,6 +1425,8 @@ export function getGroundedLiveDialogueText(
   messages: readonly LiveSeasonMessage[]
 ) {
   return (
+    groundOfficialLiveResult(request, messages) ??
+    groundNominationPromise(request) ??
     groundIncomingTopicReply(request, messages) ??
     groundOwnPactReply(request) ??
     groundPowerDecision(request, messages)?.text ??
@@ -1709,16 +1716,23 @@ function nominationPitch(request: LiveSeasonChatRequest, question: string) {
     c.actor.id !== c.lohId ||
     !isBeforeInitialNominations(c.phase) ||
     hasLiveInvitationTerms(question) ||
-    !/^(?:(?:please|can (?:you|u)|could (?:you|u)|i want (?:you|u) to)\s+)*(?:nominate|nom)\s+|^(?:(?:please|can (?:you|u)|could (?:you|u))\s+)*put\s+[^.!?]+\s+(?:up|on the block)\b|^(?:моля,?\s+)?номинирай\s+/iu.test(
-      question
-    )
+    (!asksForNominationPromise(question) &&
+      !/^(?:(?:please|can (?:you|u)|could (?:you|u)|i want (?:you|u) to|let[’']s|we should)\s+)*(?:nominate|nom)\s+|^(?:(?:please|can (?:you|u)|could (?:you|u))\s+)*put\s+[^.!?]+\s+(?:up|on the block)\b|^(?:(?:моля,?|нека)\s+)?(?:номинирай|номинираме)\s+/iu.test(
+        question
+      ))
   )
     return undefined
+  const namedTarget =
+    /\b(?:nominate|nom)\s+([^.!?]+)|\bput\s+(.+?)\s+(?:up|on the block)\b|номинира(?:ш|ме|й)\s+([^.!?]+)/u.exec(
+      question
+    )
+  const targetText = namedTarget?.[1] ?? namedTarget?.[2] ?? namedTarget?.[3] ?? question
   const candidates = c.cast.filter(
     (person) =>
       person.id !== c.actor.id &&
       c.activeIds.includes(person.id) &&
-      mentionsLiveAllianceName(question, person.name)
+      (mentionsLiveAllianceName(targetText, person.name) ||
+        (person.isHuman && /^(?:me|мен|мене)$/u.test(targetText.trim())))
   )
   const bg = c.language === 'bg'
   if (candidates.length !== 1)
@@ -1802,6 +1816,9 @@ export function prepareLiveSeasonReply(
   const c = request.context
   const zero = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
   if (request.kind === 'chat') {
+    const result =
+      groundOfficialLiveResult(request, messages, reply.text) ?? groundNominationPromise(request)
+    if (result) return { text: result, effect: zero }
     const question = questionForSpeaker(request)
     const membership = readAllianceExitCommand(c, question)
     if (membership)
@@ -1812,6 +1829,8 @@ export function prepareLiveSeasonReply(
             text: c.language === 'bg' ? 'Разбрах те.' : 'I hear you.',
           }
         : { ...membership, effect: zero }
+    const directed = respondToDirectedLiveRequest(request)
+    if (directed) return directed
     const pitch = nominationPitch(request, question)
     if (pitch) return { ...pitch, effect: zero }
     if (

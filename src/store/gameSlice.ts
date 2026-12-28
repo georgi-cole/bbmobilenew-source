@@ -46,6 +46,7 @@ import {
   setLiveReplyLike,
   upsertLiveConversationTask,
   voiceLiveIncomingEntry,
+  settleLiveAllianceDeparture,
 } from '../live/season/conversationState'
 import {
   HOUSE_WELCOME_GUEST_IDS,
@@ -13928,6 +13929,16 @@ const gameSlice = createSlice({
       entries.push(payload.entry)
       // Completed agreements live in the social domain; this is their bounded display history.
       if (entries.length > 400) entries.splice(0, entries.length - 400)
+    })
+    builder.addCase(settleLiveAllianceDeparture, (state, { payload }) => {
+      if (!state.liveSeason?.enabled || state.gameId !== payload.seasonId) return
+      const entry = state.liveSeason.conversationEntries?.find(
+        ({ requestId }) => requestId === payload.requestId
+      )
+      if (!entry?.confirmAllianceLeave || entry.status !== 'pending') return
+      entry.status = 'completed'
+      entry.reply = payload.reply
+      delete entry.confirmAllianceLeave
     })
     builder.addCase(voiceLiveIncomingEntry, (state, { payload }) => {
       if (!state.liveSeason?.enabled || state.gameId !== payload.seasonId) return

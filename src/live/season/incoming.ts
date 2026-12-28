@@ -24,7 +24,12 @@ import {
   recordLiveConversationEntry,
   voiceLiveIncomingEntry,
 } from './conversationState'
-import { isLiveSeasonChatPhase, type LiveSeasonMessage } from './protocol'
+import {
+  isLiveSeasonChatPhase,
+  type LiveSeasonIncomingOrigin,
+  type LiveSeasonMessage,
+} from './protocol'
+import { captureLiveIncomingOrigin } from './incomingTopic'
 import { isLiveSeasonRuntime } from './runtime'
 
 const incomingClaim = (game: GameState) => ({
@@ -169,7 +174,8 @@ export function recordLiveIncomingOpener(
   id: string,
   actorId: string,
   text: string,
-  focus = true
+  focus = true,
+  incomingOrigin?: LiveSeasonIncomingOrigin
 ) {
   const requestId = liveIncomingEntryId(id)
   return recordLiveConversationEntry({
@@ -187,9 +193,26 @@ export function recordLiveIncomingOpener(
       source: 'incoming',
       reply: text,
       replySpeaker: 'housemate',
+      ...(incomingOrigin ? { incomingOrigin } : {}),
       status: 'completed',
     },
   })
+}
+
+function incomingOrigin(state: RootState, interaction: IncomingInteraction, text: string) {
+  const { game } = state
+  const human = game.players.find(({ isUser }) => isUser)
+  return (
+    human &&
+    captureLiveIncomingOrigin(
+      state,
+      interaction.fromId,
+      human.id,
+      { day: game.week, phase: game.phase },
+      text,
+      interaction
+    )
+  )
 }
 
 export function finishLiveIncoming(id: string, choice: 'open' | 'ignore', bg: boolean) {
@@ -208,13 +231,15 @@ export function finishLiveIncoming(id: string, choice: 'open' | 'ignore', bg: bo
     )
       return
 
+    const opener = incomingConversationText(game, interaction)
     dispatch(
       recordLiveIncomingOpener(
         game,
         id,
         actor.id,
-        incomingConversationText(game, interaction),
-        choice === 'open'
+        opener,
+        choice === 'open',
+        incomingOrigin(state, interaction, opener)
       )
     )
     if (choice === 'open') {
@@ -261,7 +286,16 @@ export function replyToLiveIncoming(id: string, choiceId: string, label: string,
     if (!actor || actor.isUser || ['evicted', 'jury'].includes(actor.status)) return
 
     const opening = incomingConversationText(game, interaction)
-    dispatch(recordLiveIncomingOpener(game, id, actor.id, opening))
+    dispatch(
+      recordLiveIncomingOpener(
+        game,
+        id,
+        actor.id,
+        opening,
+        true,
+        incomingOrigin(state, interaction, opening)
+      )
+    )
     const housemateReply =
       updated.resolved || updated.dialogue !== interaction.dialogue
         ? getIncomingHousemateReply(updated)

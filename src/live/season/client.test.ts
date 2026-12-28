@@ -82,6 +82,58 @@ function pendingStore() {
 }
 
 describe('full-season local AI client', () => {
+  it.each([false, true])(
+    'sends directed-move fields only to a gateway that supports them: %s',
+    async (supported) => {
+      const snapshot: LiveSeasonStatus = {
+        ...status(),
+        ...(supported ? { directedConversationMoves: true } : {}),
+      }
+      const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+        if (String(url).startsWith('/live-season/session')) return response(snapshot)
+        const request = JSON.parse(String(init?.body)) as LiveSeasonChatRequest
+        expect(request.requestId).toBe('incoming-follow-up')
+        expect(request.context.moves?.confirmAllianceLeave).toBe(supported ? true : undefined)
+        expect(request.context.moves?.nominationLobbyContacts).toEqual(
+          supported ? ['lia'] : undefined
+        )
+        expect(request.context.actor.incomingTopic?.scenarioKey).toBe(
+          supported ? 'targeted_snark' : undefined
+        )
+        expect(request.context.actor.incomingTopic?.text).toBe('I gave you a heads up.')
+        return response({ status: 'ok', chat: snapshot })
+      })
+      const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+      client.setScope('season-1', 2, 4)
+      await client.refresh()
+      const chat = context()
+      chat.moves = {
+        social: {},
+        alliances: {},
+        pact: false,
+        found: false,
+        voteTargets: [],
+        investigationContacts: ['lia'],
+        reportContacts: [],
+        nominationLobbyContacts: ['lia'],
+        confirmAllianceLeave: true,
+      }
+      chat.actor.incomingTopic = {
+        requestId: 'live-incoming:heads-up',
+        day: 2,
+        phase: 'social_1',
+        kind: 'warning',
+        text: 'I gave you a heads up.',
+        status: 'open',
+        purpose: 'warning',
+        scenarioKey: 'targeted_snark',
+      }
+      await client.send(chat, 'What did you mean?', 'chat', 'incoming-follow-up')
+      expect(chat.moves.confirmAllianceLeave).toBe(true)
+      expect(chat.actor.incomingTopic.scenarioKey).toBe('targeted_snark')
+    }
+  )
+
   it('keeps sending compatible requests to the existing shared gateway', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
       if (String(url).startsWith('/live-season/session')) {

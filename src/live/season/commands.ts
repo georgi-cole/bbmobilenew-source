@@ -42,6 +42,7 @@ import {
   invalidateIncomingInteractions,
   recordSocialAction,
   replaceRealityDomain,
+  upsertRealityPromiseRecord,
 } from '../../social/socialSlice'
 import { upsertRealityPromise } from '../../social/reality/commitments'
 import {
@@ -53,6 +54,7 @@ import type { IncomingInteraction } from '../../social/types'
 import {
   markLiveConversationCommandPending,
   recordLiveConversationEntry,
+  settleLiveAllianceDeparture,
 } from './conversationState'
 import {
   LIVE_CONVERSATION_SOCIAL_ACTIONS,
@@ -65,7 +67,10 @@ import {
   type LiveConversationMoves,
   type LiveMoveSubjects,
 } from './conversationTypes'
-import { scheduleLiveConversationInvestigation } from './tasks'
+import { canLobbyOpeningNomination, scheduleLiveConversationInvestigation } from './tasks'
+import { asksForNominationPromise } from './directedRequests'
+import { mentionsLiveAllianceName } from './allianceInvitation'
+import { LIVE_NOMINATION_PROMISE } from '../../social/reality/nominationPromises'
 import { reconsiderLiveNominationTarget } from './strategy'
 import { formatLohNominationPlanCopy } from '../../social/lohNominationPlanCopy'
 import { isLiveSeasonRuntime } from './runtime'
@@ -498,6 +503,62 @@ function recordVoteCommitment(
   return { status: 'completed' as const, reply }
 }
 
+function recordNominationPromise(
+  dispatch: AppDispatch,
+  state: RootState,
+  command: LiveConversationCommand,
+  playerId: string,
+  subjectId: string
+): string | undefined {
+  const subject = state.game.players.find(({ id }) => id === subjectId)
+  const text = command.userText ?? ''
+  if (
+    !subject ||
+    command.source !== 'ai' ||
+    !asksForNominationPromise(text) ||
+    !mentionsLiveAllianceName(text, subject.name) ||
+    !state.game.lohNominationPlan?.initialNomineeIds.includes(subjectId)
+  )
+    return
+
+  const prior = Object.values(state.social.reality.promises).find(
+    (promise) =>
+      promise.kind === LIVE_NOMINATION_PROMISE &&
+      promise.status === 'ACTIVE' &&
+      promise.promisorId === command.targetId &&
+      promise.beneficiaryIds.includes(playerId) &&
+      promise.scope.targetId === subjectId &&
+      promise.deadline?.day === command.day &&
+      promise.scope.allianceId === command.allianceId
+  )
+  if (!prior)
+    dispatch(
+      upsertRealityPromiseRecord({
+        id: 'live-nomination-promise:' + command.requestId,
+        kind: LIVE_NOMINATION_PROMISE,
+        promisorId: command.targetId,
+        beneficiaryIds: [playerId],
+        witnessIds: (command.audienceIds ?? []).filter(
+          (id) => id !== playerId && id !== command.targetId
+        ),
+        createdAt: { day: command.day, phase: command.phase },
+        deadline: { day: command.day, phase: 'nomination_results' },
+        scope: {
+          targetId: subjectId,
+          ...(command.allianceId ? { allianceId: command.allianceId } : {}),
+        },
+        visibility: command.allianceId ? 'GROUP_VISIBLE' : 'PAIR_ONLY',
+        stakes: 0.7,
+        status: 'ACTIVE',
+      })
+    )
+  return (
+    'You have my word. I’ll name ' +
+    subject.name +
+    ' in my opening nominations if I still have the choice.'
+  )
+}
+
 /** Execute once through the same game handlers as ordinary Social. Provider prose grants no authority. */
 export function executeLiveConversationCommand(command: LiveConversationCommand) {
   return (dispatch: AppDispatch, getState: () => RootState): LiveConversationEntry => {
@@ -656,6 +717,50 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
           reply: result.summary,
           ...(group && intent.actionId === 'consult_alliance' ? { replySpeaker: 'system' } : {}),
         }
+        if (
+          result.success &&
+          ['ask_player_opinion', 'ask_nomination_advice'].includes(intent.actionId ?? '')
+        ) {
+          const quote = /^.+?: “(.+)”$/su.exec(result.summary)
+          if (quote) outcome = { ...outcome, reply: quote[1], replySpeaker: 'housemate' }
+        }
+        if (
+          command.source === 'ai' &&
+          result.label !== 'Unavailable' &&
+          ['ask_use_safety', 'rally_votes_against'].includes(intent.actionId ?? '') &&
+          intent.subjectId
+        ) {
+          const subject = state.game.players.find(({ id }) => id === intent.subjectId)
+          const promises = Object.values(getState().social.reality.promises)
+          const agreed = promises.some(
+            (promise) =>
+              promise.promisorId === command.targetId &&
+              promise.status === 'ACTIVE' &&
+              promise.deadline?.day === command.day &&
+              promise.scope.targetId === intent.subjectId &&
+              (intent.actionId === 'ask_use_safety'
+                ? promise.kind === 'use_safety_on_player' &&
+                  promise.scope.requestedById === human.id
+                : promise.kind === CAMPAIGN_VOTE_PROMISE &&
+                  promise.beneficiaryIds.includes(human.id))
+          )
+          if (subject) {
+            const name = subject.isUser ? 'you' : subject.name
+            const reply =
+              intent.actionId === 'ask_use_safety'
+                ? agreed
+                  ? 'I’ll use Safety to save ' + name + '.'
+                  : 'I’m keeping my options open on Safety.'
+                : agreed
+                  ? 'If ' +
+                    name +
+                    ' is on the block and I can vote, I’ll vote to evict ' +
+                    name +
+                    '.'
+                  : 'I heard your case against ' + name + '. I’m keeping my vote open.'
+            outcome = { ...outcome, reply, replySpeaker: 'housemate' }
+          }
+        }
         if (result.success && intent.actionId === 'pitch_target' && intent.subjectId) {
           // A successful Reality response already weighed this actor's loyalties.
           // Reuse it for the actual slate rather than rolling a second decision.
@@ -686,7 +791,12 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
                 ? `You convinced me to target ${subjectName}. I’m keeping the rest of the slate private.`
                 : revision.reply,
           }
-          if (revision.changed && !withholdsGroupSlate)
+          const promiseReply =
+            'accepted' in revision && revision.accepted && !withholdsGroupSlate
+              ? recordNominationPromise(dispatch, getState(), command, human.id, intent.subjectId)
+              : undefined
+          if (promiseReply) outcome = { ...outcome, reply: promiseReply, replySpeaker: 'housemate' }
+          if ('accepted' in revision && revision.accepted && !withholdsGroupSlate)
             disclosedDecisionKey = inquiryDecisionKey(
               getState(),
               command.targetId,
@@ -847,6 +957,34 @@ export function executeLiveConversationCommand(command: LiveConversationCommand)
       completed.disclosedNomineeIds = [...plan.initialNomineeIds]
     dispatch(recordLiveConversationEntry({ seasonId: command.seasonId, entry: completed }))
     return completed
+  }
+}
+
+export function confirmLiveAllianceDeparture(requestId: string, confirm: boolean, bg: boolean) {
+  return (dispatch: AppDispatch, getState: () => RootState): string | undefined => {
+    const { game } = getState()
+    const entry = game.liveSeason?.conversationEntries?.find((line) => line.requestId === requestId)
+    if (!entry?.confirmAllianceLeave || entry.status !== 'pending' || !entry.intent)
+      return undefined
+    const reply = confirm
+      ? dispatch(
+          executeLiveConversationCommand({
+            requestId: crypto.randomUUID(),
+            seasonId: game.gameId,
+            targetId: entry.targetId,
+            day: entry.day,
+            phase: entry.phase,
+            source: 'guided',
+            intent: entry.intent,
+            allianceId: entry.allianceId,
+            audienceIds: entry.audienceIds,
+          })
+        ).reply
+      : bg
+        ? 'Добре, оставяме въпроса дотук.'
+        : 'Alright, let’s leave it there.'
+    dispatch(settleLiveAllianceDeparture({ seasonId: game.gameId, requestId, reply }))
+    return reply
   }
 }
 
@@ -1019,6 +1157,7 @@ export function getLiveConversationMoves(
     found: false,
     voteTargets: [],
     investigationContacts: [],
+    nominationLobbyContacts: [],
     reportContacts: [],
   }
   if (conversationAvailability(state, actor.id)) return moves
@@ -1027,6 +1166,7 @@ export function getLiveConversationMoves(
     !governance.disabled && !governance.terminal && canManageAllianceInLiveChat(state)
   const visibleAlliances = new Map(actor.sharedAlliances?.map((group) => [group.id, group]))
   const visibleOffers = new Set(actor.incomingOffers?.map((offer) => offer.id))
+  moves.confirmAllianceLeave = alliancesOpen
   moves.pact = alliancesOpen && !alliance
   moves.sponsorGroup = alliancesOpen && !alliance
   for (const { intent, disabled, resourceShortfall } of getLiveConversationChoices(
@@ -1054,7 +1194,12 @@ export function getLiveConversationMoves(
           addMoveSubject((moves.alliances[group.id] ??= {}), actionId, subjectId)
       }
     } else if (intent.kind === 'vote_commitment' && subjectId) moves.voteTargets.push(subjectId)
-    else if (intent.kind === 'investigate' && subjectId) moves.investigationContacts.push(subjectId)
+    else if (intent.kind === 'investigate' && subjectId) {
+      moves.investigationContacts.push(subjectId)
+      const humanId = state.game.players.find((player) => player.isUser)?.id
+      if (humanId && canLobbyOpeningNomination(state.game, subjectId, humanId))
+        moves.nominationLobbyContacts?.push(subjectId)
+    }
   }
   if (!alliance)
     moves.reportContacts = [

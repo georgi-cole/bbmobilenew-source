@@ -1,3 +1,5 @@
+import type { LiveSeasonIncomingOrigin } from './protocol'
+
 export const LIVE_CONVERSATION_SYSTEM_SPEAKER = 'the-big-eye'
 
 /** Proposals may select these existing rules, never dispatch an arbitrary Redux action. */
@@ -42,6 +44,8 @@ export interface LiveConversationMoves {
   sponsorGroup?: boolean
   voteTargets: string[]
   investigationContacts: string[]
+  nominationLobbyContacts?: string[]
+  confirmAllianceLeave?: boolean
   reportContacts: string[]
 }
 
@@ -109,6 +113,8 @@ export interface LiveConversationEntry {
   userText?: string
   reply: string
   replySpeaker?: 'system' | 'housemate'
+  incomingOrigin?: LiveSeasonIncomingOrigin
+  confirmAllianceLeave?: true
   /** The replying housemate liked the player's message during this turn. */
   likedByHousemate?: true
   status: 'completed' | 'declined' | 'pending' | 'unavailable' | 'stale'
@@ -204,7 +210,7 @@ export interface LiveConversationTask {
   requesterId: string
   actorId: string
   contactId: string
-  topic: 'nomination_plan' | 'safety_plan'
+  topic: 'nomination_plan' | 'safety_plan' | 'nomination_protection'
   day: number
   phase: string
   status: 'scheduled' | 'reported' | 'failed' | 'expired'

@@ -114,7 +114,7 @@ function validMoveProjection(value: unknown) {
         'investigationContacts',
         'reportContacts',
       ],
-      ['incoming', 'sponsorGroup']
+      ['incoming', 'sponsorGroup', 'nominationLobbyContacts', 'confirmAllianceLeave']
     ) &&
     validMoveSubjects(value.social, socialMoveIds) &&
     object(value.alliances) &&
@@ -131,8 +131,10 @@ function validMoveProjection(value: unknown) {
     typeof value.pact === 'boolean' &&
     typeof value.found === 'boolean' &&
     (value.sponsorGroup === undefined || typeof value.sponsorGroup === 'boolean') &&
+    (value.confirmAllianceLeave === undefined || typeof value.confirmAllianceLeave === 'boolean') &&
     strings(value.voteTargets) &&
     strings(value.investigationContacts) &&
+    (value.nominationLobbyContacts === undefined || strings(value.nominationLobbyContacts)) &&
     strings(value.reportContacts)
   )
 }
@@ -203,7 +205,15 @@ function validActorContinuity(actor: Record<string, unknown>): boolean {
       (fields(
         actor.incomingTopic,
         ['requestId', 'day', 'phase', 'kind', 'text', 'status'],
-        ['purpose', 'subjectId', 'basis', 'sourceId', 'detail', 'openedAfterRequestId']
+        [
+          'purpose',
+          'subjectId',
+          'basis',
+          'sourceId',
+          'detail',
+          'openedAfterRequestId',
+          'scenarioKey',
+        ]
       ) &&
         object(actor.incomingTopic) &&
         isLiveSeasonId(actor.incomingTopic.requestId) &&
@@ -213,6 +223,8 @@ function validActorContinuity(actor: Record<string, unknown>): boolean {
         typeof actor.incomingTopic.phase === 'string' &&
         PHASES.has(actor.incomingTopic.phase) &&
         text(actor.incomingTopic.kind, 96) &&
+        (actor.incomingTopic.scenarioKey === undefined ||
+          text(actor.incomingTopic.scenarioKey, 96)) &&
         text(actor.incomingTopic.text, 360) &&
         ['open', 'resolved', 'recorded'].includes(String(actor.incomingTopic.status)) &&
         (actor.incomingTopic.purpose === undefined ||

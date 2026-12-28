@@ -551,7 +551,7 @@ export function buildLiveSeasonContext(
     ]),
   ].filter((id) => id !== targetId)
   const visibleConsultation = (event: (typeof visibleEvents)[number]) =>
-    event.type === 'ALLIANCE_STRATEGY_MEETING' &&
+    ['ALLIANCE_STRATEGY_MEETING', 'LIVE_ALLIANCE_SAFETY_POSITION'].includes(event.type) &&
     (!alliance || event.allianceId === alliance.id) &&
     falloutAudience.every(
       (id) => event.participantIds.includes(id) || event.witnessIds.includes(id)
