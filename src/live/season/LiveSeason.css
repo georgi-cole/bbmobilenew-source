@@ -452,7 +452,8 @@
   margin-inline-end: 0.15rem;
 }
 
-.live-season-chat .live-season-chat__responders button {
+.live-season-chat .live-season-chat__responders button,
+.live-season-chat .live-season-chat__responders select {
   min-height: 2rem;
   padding: 0.18rem 0.64rem;
   border-color: rgba(208, 170, 223, 0.26);
@@ -460,6 +461,11 @@
   background: #261b32;
   color: #eddef5;
   font-size: 0.72rem;
+}
+
+.live-season-chat .live-season-chat__responders select {
+  min-height: 2.75rem;
+  max-width: 100%;
 }
 
 .live-season-chat .live-season-chat__responders button[aria-pressed='true'] {

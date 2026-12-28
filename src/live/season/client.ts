@@ -552,7 +552,24 @@ export class LiveSeasonClient {
     checkOnly: boolean
   ): Promise<LiveSeasonChatResponse> {
     const path = checkOnly ? '/live-season/check-reply' : '/live-season/chat'
-    const result = await this.request<LiveSeasonChatResponse>(path, pending)
+    let wire = pending
+    // The app and hosted gateway may be updated independently. Keep the saved
+    // request and its ID intact while using only fields the gateway advertises.
+    if (!this.state.session?.directedConversationMoves) {
+      const { context } = pending
+      const moves = context.moves && { ...context.moves }
+      const incomingTopic = context.actor.incomingTopic && { ...context.actor.incomingTopic }
+      if (moves) {
+        delete moves.nominationLobbyContacts
+        delete moves.confirmAllianceLeave
+      }
+      if (incomingTopic) delete incomingTopic.scenarioKey
+      wire = {
+        ...pending,
+        context: { ...context, moves, actor: { ...context.actor, incomingTopic } },
+      }
+    }
+    const result = await this.request<LiveSeasonChatResponse>(path, wire)
     if (
       !['ok', 'rejected', 'fallback'].includes(result.status) ||
       !this.validSession(result.chat, pending.context.seasonId)

@@ -102,6 +102,7 @@ jobs:
               src/live/season
               src/components/SocialPanelV2/__tests__/SocialPanelV2.test.tsx
               tests/unit/liveSeasonContext.test.ts
+              tests/unit/liveSeasonGameplayConversations.test.ts
               tests/unit/liveSeasonPersistence.test.ts
               tests/season-simulation-headless.test.ts &&
               node --test scripts/run-live-mode-season.test.mjs &&

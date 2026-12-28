@@ -385,6 +385,7 @@ function status(
     seasonId,
     csrfToken: 'bearer',
     available: !reason,
+    directedConversationMoves: true,
     ...(reason ? { reason } : {}),
     provider: primary,
     model: LIVE_PREVIEW_CHAT_PROVIDERS[primary].model,

@@ -3444,7 +3444,11 @@ describe('unified LIVE conversation contract', () => {
     const intent = { kind: 'social' as const, actionId: 'rally_votes_against', subjectId: 'rae' }
     expect(
       prepareLiveSeasonReply(
-        { ...request, text: "I'm nervous, please vote Rae out." },
+        {
+          ...request,
+          text: "I'm nervous, please vote Rae out.",
+          context: { ...request.context, phase: 'social_2', nomineeIds: ['rae', 'ali'] },
+        },
         { text: 'I can consider it.', effect: ZERO, intent }
       ).intent
     ).toEqual(intent)
@@ -3947,7 +3951,7 @@ describe('bounded alliance group dialogue', () => {
     })
     expect(
       prepareLiveSeasonReply({ ...request, text: 'Please vote Rae out.' }, response).intent
-    ).toEqual(response.intent)
+    ).toBeUndefined()
   })
 
   it('routes group plan inquiries through scoped consultation and parses explicit invitation swaps', () => {

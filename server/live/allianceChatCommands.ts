@@ -5,6 +5,7 @@ import {
 import type { LiveConversationIntent } from '../../src/live/season/conversationTypes'
 import type { LiveSeasonContext } from '../../src/live/season/protocol'
 import { bindLiveConversationMove } from './seasonChatMoves'
+import { readOwnAllianceDeparture } from '../../src/live/season/allianceDeparture'
 
 export const ALLIANCE_EXIT_ACTIONS = new Set(['leave', 'dissolve', 'remove', 'suggest_remove'])
 
@@ -28,10 +29,7 @@ export function readAllianceExitCommand(
     )
     .replace(/[\s.!?]+$/u, '')
     .replace(/\s+(?:(?:right )?now|сега)$/iu, '')
-  const leaving =
-    /^(?:leave|quit|exit|walk away from|break (?:away )?from|i[’']m leaving|i want out of|напускам|напусна|излизам от)\s+(.+)$/iu.exec(
-      command
-    )
+  const leaving = readOwnAllianceDeparture(question)
   const ending =
     /^(?:dissolve|disband|end|break(?: up)?|разпусни|разпуснем|развали|прекрати)\s+(.+)$/iu.exec(
       command
@@ -43,7 +41,7 @@ export function readAllianceExitCommand(
   if (!leaving && !ending && !removing) return undefined
   // “Can you evict Ash?” remains a game question. Only an explicit alliance
   // destination or a direct “kick Ash out” inside a group targets membership.
-  const scope = leaving?.[1] ?? ending?.[1] ?? removing?.[2] ?? ''
+  const scope = leaving ?? ending?.[1] ?? removing?.[2] ?? ''
   const shared = context.actor.sharedAlliances ?? []
   const named = shared.filter((group) => mentionsLiveAllianceName(scope, group.name))
   const asksForPact = /\bpact\b|пакт/iu.test(scope)
@@ -111,6 +109,12 @@ export function readAllianceExitCommand(
   const intent =
     bindLiveConversationMove(context, proposed) ??
     (removing && bindLiveConversationMove(context, { ...proposed, actionId: 'suggest_remove' }))
+  if (intent?.actionId === 'leave' && (!leaving || !context.moves?.confirmAllianceLeave))
+    return {
+      text: bg
+        ? 'Можеш да напуснеш от контролите на съюза.'
+        : 'You can leave from the alliance controls.',
+    }
   if (intent) return { intent }
   return {
     text:

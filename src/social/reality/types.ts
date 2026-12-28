@@ -711,12 +711,26 @@ export interface RealityInteraction {
   createdSequence: number
 }
 
+export interface RealitySafetyPosition {
+  /** Undefined means no position. Null means the member favors holding Safety. */
+  saveTargetId?: RealityActorId | null
+  replacementTargetId?: RealityActorId
+}
+
+export interface RealitySafetyAdvice {
+  holderId: RealityActorId
+  replacementOwnerId?: RealityActorId
+  advice: Array<RealitySafetyPosition & { advisorId: RealityActorId }>
+  positions?: Record<RealityActorId, RealitySafetyPosition>
+}
+
 /** Choices discussed at a huddle, before any holder or voter makes a decision. */
 export interface RealityAllianceStrategy {
   agenda: string
   targetIds: RealityActorId[]
   fallbackTargetIds: RealityActorId[]
   recommendations: Array<{ advisorId: RealityActorId; targetIds: RealityActorId[] }>
+  safety?: RealitySafetyAdvice
 }
 
 export interface RealitySocialEvent extends RealityClock {

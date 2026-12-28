@@ -7,6 +7,7 @@ import { buildLiveSeasonContext } from './context'
 import { recordLiveConversationEntry } from './conversationState'
 import { createConversationFixture } from './conversationTestFixtures'
 import { recordLiveIncomingOpener } from './incoming'
+import { captureLiveIncomingOrigin } from './incomingTopic'
 
 const opener = 'Your name has heat on it. I can help keep it off you if we can trust each other.'
 
@@ -218,6 +219,64 @@ describe('LIVE Inbox conversation origin', () => {
       })
       expect(
         groundIncomingTopicReply({ ...followup, text: 'What did you mean?' }, [])
+      ).toBeUndefined()
+    }
+  )
+
+  it.each([
+    [
+      'finn',
+      'social_2',
+      'targeted_snark',
+      'I gave you a heads up. What you do with it is up to you.',
+      'about what my love',
+      'draw attention',
+    ],
+    ['lia', 'social_1', 'ignored_warning', 'We still need to talk.', 'What about?', 'distance'],
+    [
+      'dex',
+      'nomination_results',
+      'nomination_aftershock',
+      'That changed things for me.',
+      'какво имаш предвид',
+      'номинацията',
+    ],
+  ] as const)(
+    'remembers the opening scene from %s in %s even after its Inbox entry is removed',
+    (actorId, phase, scenarioKey, opener, followUp, meaning) => {
+      const { state, dispatch } = createConversationFixture({ phase })
+      const offer = createIncomingInteraction({
+        id: 'scenario-' + scenarioKey,
+        fromId: actorId,
+        type: 'warning',
+        text: opener,
+        week: 2,
+        phase,
+        mode: 'drama',
+        payload: { scenarioKey },
+      })
+      const origin = captureLiveIncomingOrigin(
+        state(),
+        actorId,
+        'human',
+        { day: 2, phase },
+        opener,
+        offer
+      )
+      dispatch(recordLiveIncomingOpener(state().game, offer.id, actorId, opener, true, origin))
+      const context = buildLiveSeasonContext(state(), actorId)!
+      expect(context.actor.incomingTopic).toMatchObject({ scenarioKey, status: 'recorded' })
+      const language = followUp.startsWith('какво') ? 'bg' : 'en'
+      const request = {
+        requestId: 'continued',
+        kind: 'chat' as const,
+        text: followUp,
+        context: { ...context, language } as const,
+      }
+      expect(parseLiveSeasonChatRequest(request)).not.toBeNull()
+      expect(groundIncomingTopicReply(request, [])).toContain(meaning)
+      expect(
+        groundIncomingTopicReply({ ...request, text: 'Do you want to recruit someone?' }, [])
       ).toBeUndefined()
     }
   )

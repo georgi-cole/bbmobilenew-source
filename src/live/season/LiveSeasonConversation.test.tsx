@@ -63,7 +63,10 @@ vi.mock('./pilotTransport', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./pilotTransport')>()),
   syncLiveSeasonVip: mocked.syncVip,
 }))
-vi.mock('./commands', () => ({ getLiveConversationMoves: mocked.moves }))
+vi.mock('./commands', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./commands')>()),
+  getLiveConversationMoves: mocked.moves,
+}))
 vi.mock('./context', () => ({
   buildLiveSeasonContext: (
     state: RootState,
@@ -767,6 +770,36 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(screen.getByRole('textbox', { name: 'Your message' })).toHaveValue('')
     rerender(<LiveSeasonConversation preferredAllianceId="watch" />)
     expect(screen.getByRole('textbox', { name: 'Your message' })).toHaveValue('Our next move')
+  })
+
+  it('offers confirmation in the original group thread after a player announces they are leaving', () => {
+    mocked.language = 'en-US'
+    addSharedAlliance()
+    mocked.state.game.liveSeason!.conversationEntries = [
+      {
+        id: 'exit-message',
+        requestId: 'exit-message',
+        targetId: 'finn',
+        allianceId: 'watch',
+        audienceIds: ['human', 'finn', 'lia'],
+        day: 7,
+        phase: 'social_1',
+        createdAt: 8_000_001,
+        source: 'ai',
+        userText: 'I am leaving the alliance',
+        reply: 'Confirm when you’re ready to make it official.',
+        status: 'pending',
+        replySpeaker: 'housemate',
+        intent: { kind: 'alliance', actionId: 'leave', allianceId: 'watch' },
+        confirmAllianceLeave: true,
+      },
+    ]
+    const { rerender } = render(<LiveSeasonConversation preferredAllianceId="watch" />)
+    expect(screen.getByRole('button', { name: 'Leave The Watch' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible()
+    expect(mocked.state.social.reality.alliances.watch.memberIds).toContain('human')
+    rerender(<LiveSeasonConversation target={lia} />)
+    expect(screen.queryByRole('button', { name: 'Leave The Watch' })).toBeNull()
   })
 
   it('keeps alliance and private histories separate and makes one rotating group reply request', async () => {

@@ -1673,6 +1673,7 @@ export function holdRealityAllianceStrategyMeeting(
     agenda: string
     consultationSummary?: string
     recommendations?: RealityAllianceStrategy['recommendations']
+    safety?: RealityAllianceStrategy['safety']
     at: RealityClock
     sourceEventId?: string
     excusedAbsentIds?: string[]
@@ -1732,6 +1733,14 @@ export function holdRealityAllianceStrategyMeeting(
       agenda: input.agenda,
       targetIds: [...targetIds],
       fallbackTargetIds,
+      ...(input.safety
+        ? {
+            safety: {
+              ...input.safety,
+              advice: input.safety.advice.filter(({ advisorId }) => attendees.has(advisorId)),
+            },
+          }
+        : {}),
       recommendations: (input.recommendations ?? [])
         .filter(({ advisorId }) => attendees.has(advisorId))
         .map(({ advisorId, targetIds }) => ({ advisorId, targetIds: [...new Set(targetIds)] })),

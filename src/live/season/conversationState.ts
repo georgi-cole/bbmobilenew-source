@@ -14,6 +14,12 @@ export const recordLiveConversationEntry = createAction<{
   focusIncoming?: boolean
 }>('game/recordLiveConversationEntry')
 
+export const settleLiveAllianceDeparture = createAction<{
+  seasonId: string
+  requestId: string
+  reply: string
+}>('game/settleLiveAllianceDeparture')
+
 export const voiceLiveIncomingEntry = createAction<{
   seasonId: string
   requestId: string

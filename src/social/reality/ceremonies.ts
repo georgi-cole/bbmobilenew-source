@@ -1,4 +1,5 @@
 import { CAMPAIGN_VOTE_PROMISE } from './campaignVotePromises'
+import { LIVE_NOMINATION_PROMISE } from './nominationPromises'
 import { isRealityPromiseOutcomeKnownTo } from './promiseKnowledge'
 import { addRealityFact, learnRealityFact } from './knowledge'
 import { compareRealityClock, resolveRealityPromise } from './commitments'
@@ -19,6 +20,7 @@ import { allianceKind, isCurrentAlliance } from './allianceIdentity'
 import {
   adjustRealityAllianceCommitment,
   captureRealityReentryProfile,
+  createRealityGrievance,
   recordRealityAllianceBetrayal,
   recordRealityAlliancePlanDefiance,
   removeRealityAllianceMembers,
@@ -214,7 +216,64 @@ function resolveCeremonyPromises(
 
   if (kind === 'NOMINATIONS_LOCKED' && event.actorId) {
     for (const promise of activePromises()) {
-      if (promise.promisorId !== event.actorId || promise.kind !== 'protect') continue
+      if (promise.promisorId !== event.actorId) continue
+      if (promise.kind === LIVE_NOMINATION_PROMISE) {
+        if (promise.deadline?.day !== event.day || input.nominationStage === 'REPLACEMENT') continue
+        const target = promise.scope.targetId
+        const status =
+          typeof target !== 'string' || input.automaticTargetIds?.includes(target)
+            ? 'VOID'
+            : event.targetIds.includes(target)
+              ? 'KEPT'
+              : input.eligibleAlternativeIds?.includes(target)
+                ? 'BROKEN'
+                : 'VOID'
+        resolveAndAttach(promise.id, status)
+        if (status === 'BROKEN') {
+          const incident = appendRealityEvent(state, {
+            day: event.day,
+            phase: event.phase,
+            type: 'LIVE_NOMINATION_PROMISE_BROKEN',
+            actorId: promise.promisorId,
+            targetIds: promise.beneficiaryIds,
+            subjectId: typeof target === 'string' ? target : undefined,
+            participantIds: [promise.promisorId, ...promise.beneficiaryIds],
+            witnessIds: promise.witnessIds,
+            visibility: promise.visibility ?? 'PAIR_ONLY',
+            reason: event.id,
+            outcome: 'FAILURE',
+            tags: ['COMMITMENT', 'NOMINATION'],
+            relatedFactIds: [],
+            relatedPromiseIds: [promise.id],
+            relatedThreadIds: [],
+            publicEligible: false,
+            juryEligible: false,
+          })
+          for (const beneficiaryId of promise.beneficiaryIds) {
+            applyRealityRelationshipChange(state, {
+              sourceId: beneficiaryId,
+              targetId: promise.promisorId,
+              eventId: incident.id,
+              day: event.day,
+              phase: event.phase,
+              anchor: 'negative',
+              deltas: { trust: -12, suspicion: 8, resentment: 6 },
+            })
+            createRealityGrievance(state, {
+              id: 'nomination-promise-grievance:' + promise.id,
+              holderId: beneficiaryId,
+              againstId: promise.promisorId,
+              causeEventId: incident.id,
+              severity: 34,
+              at: { day: event.day, phase: event.phase },
+            })
+          }
+        }
+        continue
+      }
+      if (promise.kind !== 'protect') continue
+      if (promise.scope.actionId === 'lobby_nomination' && input.nominationStage === 'REPLACEMENT')
+        continue
       const beneficiaryId = promise.beneficiaryIds[0]
       if (!beneficiaryId) continue
       if (

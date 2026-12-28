@@ -44,6 +44,10 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-28 reviewed LIVE results, Incoming follow-ups, alliance decisions,
+  nomination commitments, and campaign requests. These fixes use the existing
+  game authority, VIP offer, prices, and conversation limits.
+
 - 2026-12-27 reviewed the Hub stories, alliance fallout, and LIVE conversation
   changes. Story and conversation responses use the existing game roles,
   permissions, and reply limits. The VIP offer and pricing stay the same.

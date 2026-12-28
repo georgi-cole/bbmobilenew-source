@@ -10,6 +10,7 @@ import {
 } from './commands'
 import { recordLiveConversationEntry } from './conversationState'
 import { applyLiveSeasonReplyEffect } from './effects'
+import { readOwnAllianceDeparture } from './allianceDeparture'
 import { canApplyLiveSeasonReply } from './receiptScope'
 import type { LiveSeasonReplyEffect, LiveSeasonReplyReceipt } from './protocol'
 import { normalizeLivePrivateIntent, type LiveConversationEntry } from './conversationTypes'
@@ -120,6 +121,37 @@ export function applyLiveConversationReceipt(
     if (getState().game.weekendInterlude?.active)
       dispatch(spendWeekendSocialResources({ energy, influence: 0, info: 0 }))
     else dispatch(applyEnergyDelta({ playerId: context.humanId, delta: -energy }))
+  }
+
+  if (
+    receipt.kind === 'chat' &&
+    receipt.intent?.kind === 'alliance' &&
+    receipt.intent.actionId === 'leave'
+  ) {
+    const group = context.actor.sharedAlliances?.find(({ id }) => id === receipt.intent?.allianceId)
+    if (group && readOwnAllianceDeparture(userText ?? '')) {
+      const offer: LiveConversationEntry = {
+        ...entry,
+        intent: receipt.intent,
+        status: 'pending',
+        replySpeaker: 'housemate',
+        confirmAllianceLeave: true,
+        reply:
+          context.language === 'bg'
+            ? 'Разбирам. Потвърди, ако решението ти е окончателно.'
+            : 'I hear you. Confirm when you’re ready to make it official.',
+      }
+      dispatch(markLiveSeasonReplyApplied(receipt))
+      dispatch(recordLiveConversationEntry({ seasonId: receipt.seasonId, entry: offer }))
+      return offer
+    }
+    entry.reply =
+      context.language === 'bg'
+        ? 'Кажи кой от вас иска да напусне съюза.'
+        : 'Tell me who wants to leave the alliance.'
+    dispatch(markLiveSeasonReplyApplied(receipt))
+    dispatch(recordLiveConversationEntry({ seasonId: receipt.seasonId, entry }))
+    return entry
   }
 
   const proposedIntent = receipt.intent
