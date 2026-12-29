@@ -207,7 +207,6 @@ function planForActor(
   const protectedIds = new Set([
     ...rules.powers.lohIds,
     ...(game.povProtectedIds ?? []),
-    game.publicSavedNomineeId,
     rules.powers.immunityWinnerId,
     ...rules.powers.safetyCoholderIds,
     rules.powers.safetyHolderId,

@@ -44,6 +44,7 @@ import { groundIncomingTopicReply } from './incomingTopicReply'
 import { groundOfficialLiveResult } from './officialResults'
 import { respondToDirectedLiveRequest } from './directedChat'
 import { groundNominationPromise } from './nominationPromiseReply'
+import { groundNominationRules } from './nominationRulesReply'
 import { asksForNominationPromise } from '../../src/live/season/directedRequests'
 import { groundOwnPactReply, pactAudienceKnowledge } from './pactDialogue'
 import {
@@ -922,9 +923,28 @@ function rules(c: LiveSeasonContext) {
     ordinary.push(
       'A double-elimination cycle is active. Do not assume a single departure or a new numbered day between the accelerated rounds; follow the revealed active roster and phase.'
     )
-  if (c.activeIds.length === 4)
+  if (c.nominationRules?.opening)
     ordinary.push(
-      'Final Four has a special eviction decision after Safety. Do not invent an ordinary replacement ceremony or a full-house ballot; follow the current roles and game controls.'
+      "Separate the player's proposed nominees from people they defend or want to keep safe. Their declared slate is conversation and does not commit nominations or request a game move. When asked to clarify, keep the names and roles from the last relevant exchange."
+    )
+  if (c.nominationRules?.automaticNomineeId)
+    ordinary.push(
+      'The automatic nominee already occupies a separate opening slot. The LOH fills their own slots with other eligible players.'
+    )
+  if (c.publicVote)
+    ordinary.push(
+      'The public save removes a player from the current block. That player may still be a legal Safety replacement. Use the actual nominees and protection state for this ceremony.'
+    )
+  if (
+    c.nominationRules?.opening?.allChoicesRequired ||
+    c.nominationRules?.forcedOwnNomineeIds?.length
+  )
+    ordinary.push(
+      'When the rules require filling all seats with all remaining eligible people, explain that the LOH had no alternative. Do not invent a personal reason for a forced nomination.'
+    )
+  if (c.nominationRules?.finalFourSafetyDecides || c.phase === 'final4_eviction')
+    ordinary.push(
+      'Final Four has a special eviction decision after Safety. The Safety winner has the sole eviction vote. With two apparent pairs, the only other two active players are the plausible targets of either pair. Use the active roster, actual powers and known relationships to reason through the numbers. Treat an alleged pact as a claim unless this speaker witnessed it.'
     )
   if (c.phase === 'nomination_results' || c.phase === 'pre_veto_public_save')
     ordinary.push(
@@ -1181,6 +1201,7 @@ export function buildLiveSeasonChatInput(
       activeIds: c.activeIds,
       leaderId: c.lohId,
       nomineeIds: revealedNominees(c),
+      nominationRules: c.nominationRules,
       safetyWinnerId: c.safetyWinnerId,
       safetySavedId: c.safetySavedId,
       immuneIds: c.immuneIds,
@@ -1426,6 +1447,7 @@ export function getGroundedLiveDialogueText(
 ) {
   return (
     groundOfficialLiveResult(request, messages) ??
+    groundNominationRules(request, messages) ??
     groundNominationPromise(request) ??
     groundIncomingTopicReply(request, messages) ??
     groundOwnPactReply(request) ??
@@ -1656,7 +1678,8 @@ function groundLiveSeasonReply(
         intent,
         request.text,
         c.humanId,
-        c.alliance ? undefined : c.actor.id
+        c.alliance ? undefined : c.actor.id,
+        c.cast
       )
     )
       return { text: groundedReply.text, effect: zero }
@@ -1817,7 +1840,9 @@ export function prepareLiveSeasonReply(
   const zero = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
   if (request.kind === 'chat') {
     const result =
-      groundOfficialLiveResult(request, messages, reply.text) ?? groundNominationPromise(request)
+      groundOfficialLiveResult(request, messages, reply.text) ??
+      groundNominationRules(request, messages) ??
+      groundNominationPromise(request)
     if (result) return { text: result, effect: zero }
     const question = questionForSpeaker(request)
     const membership = readAllianceExitCommand(c, question)

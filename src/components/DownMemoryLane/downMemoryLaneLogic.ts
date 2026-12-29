@@ -443,7 +443,7 @@ function addExitReceiptQuestions(
     if (!survivorId || !evictee) return
     pushQuestion(questions, state, seed, {
       id: `eviction-companion-${receipt.week}-${index}`,
-      prompt: `${evictee.name} was eliminated in Week ${receipt.week}. Who was nominated alongside ${evictee.name}?`,
+      prompt: `${evictee.name} was eliminated in Day ${receipt.week}. Who was nominated alongside ${evictee.name}?`,
       correctPlayerId: survivorId,
       preferredIds: receipt.nomineeIds,
       category: 'nominations',
@@ -460,7 +460,7 @@ function addExitReceiptQuestions(
     if (!evictee) return
     pushQuestion(questions, state, seed, {
       id: `eviction-leader-${receipt.week}-${index}`,
-      prompt: `${evictee.name} left in Week ${receipt.week}. Who held LOH that week?`,
+      prompt: `${evictee.name} left in Day ${receipt.week}. Who held LOH that day?`,
       correctPlayerId: receipt.leaderIds[0],
       preferredIds: compWinners(state).map((player) => player.id),
       category: 'milestone',
@@ -508,7 +508,7 @@ function addShockExitQuestions(
   const receipt = matching.find((entry) => entry.playerId === ids[0])
   pushQuestion(questions, state, seed, {
     id: `${idPrefix}-0`,
-    prompt: `${label} hit in Week ${receipt?.week ?? '?'}, when one hubmate was eliminated. Who was it?`,
+    prompt: `${label} hit in Day ${receipt?.week ?? '?'}, when one hubmate was eliminated. Who was it?`,
     correctPlayerId: ids[0],
     preferredIds: evictedPlayers(state).map((player) => player.id),
     category: 'shock',
@@ -715,7 +715,7 @@ export function buildMemoryLaneQuestionBank(state: GameState, seed: number): Mem
   if (firstEvicted) {
     pushQuestion(questions, state, seed, {
       id: 'first-evicted',
-      prompt: `Week ${firstEvicted.evictedAtWeek ?? '?'} brought the season’s first elimination. Who left the game?`,
+      prompt: `Day ${firstEvicted.evictedAtWeek ?? '?'} brought the season’s first elimination. Who left the game?`,
       correctPlayerId: firstEvicted.id,
       category: 'milestone',
       difficulty: 0.28,
@@ -727,7 +727,7 @@ export function buildMemoryLaneQuestionBank(state: GameState, seed: number): Mem
   if (fourth.length === 1) {
     pushQuestion(questions, state, seed, {
       id: 'fourth-place',
-      prompt: `Just before the Final 3, one hubmate was eliminated in Week ${fourth[0].evictedAtWeek ?? '?'}. Who was it?`,
+      prompt: `Just before the Final 3, one hubmate was eliminated in Day ${fourth[0].evictedAtWeek ?? '?'}. Who was it?`,
       correctPlayerId: fourth[0].id,
       preferredIds: evictedPlayers(state).map((player) => player.id),
       category: 'milestone',
@@ -911,7 +911,7 @@ export function buildMemoryLaneQuestionBank(state: GameState, seed: number): Mem
   if (deepestZeroWin) {
     pushQuestion(questions, state, seed, {
       id: 'deepest-zero-win',
-      prompt: `One hubmate made it all the way to Week ${deepestZeroWin.evictedAtWeek ?? '?'} without an LOH or POS win. Who?`,
+      prompt: `One hubmate made it all the way to Day ${deepestZeroWin.evictedAtWeek ?? '?'} without an LOH or POS win. Who?`,
       correctPlayerId: deepestZeroWin.id,
       preferredIds: evictedPlayers(state).map((player) => player.id),
       category: 'milestone',
@@ -946,8 +946,8 @@ export function buildMemoryLanePreviewBank(
     'Who received the most audience saves?',
     'Which hubmate reached Final 4 after surviving the most nominations?',
     'Who was eliminated first?',
-    'Who won the final POS competition before finale week?',
-    'Who entered finale week with the highest total competition-win count?',
+    'Who won the final POS competition before the finale?',
+    'Who entered the finale with the highest total competition-win count?',
   ]
   return prompts.map((prompt, index) => {
     const correct = roster[index % roster.length]

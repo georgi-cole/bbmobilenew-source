@@ -58,6 +58,14 @@ export interface LiveSeasonIncomingTopic extends LiveSeasonIncomingOrigin {
   detail?: string
 }
 
+export interface LiveNominationRules {
+  automaticNomineeId?: string
+  opening?: { slots: number; allChoicesRequired: boolean }
+  forcedOwnNomineeIds?: string[]
+  publicSavedId?: string
+  finalFourSafetyDecides?: true
+}
+
 export interface LiveSeasonContext {
   seasonId: string
   day: number
@@ -78,6 +86,7 @@ export interface LiveSeasonContext {
   activeIds: string[]
   lohId: string | null
   nominationStage?: LohDecisionStage
+  nominationRules?: LiveNominationRules
   nomineeIds: string[]
   safetyWinnerId: string | null
   safetySavedId: string | null
@@ -417,6 +426,7 @@ export function getLiveSeasonContextKey(context: LiveSeasonContext): string {
     context.activeIds,
     context.lohId,
     context.nomineeIds,
+    context.nominationRules ?? null,
     context.safetyWinnerId,
     context.safetySavedId,
     context.immuneIds,

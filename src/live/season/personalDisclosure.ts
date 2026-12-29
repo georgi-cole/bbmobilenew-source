@@ -1,6 +1,8 @@
 import type { LiveConversationEntry, LiveConversationIntent } from './conversationTypes'
 import { isLiveAllianceRecruitmentQuestion } from './allianceInvitation'
 import { directedLiveMoveMismatch } from './directedRequests'
+import { readLiveNominationStatement } from './nominationStatement'
+import type { LiveSeasonCastMember } from './protocol'
 
 const privateRapportActions = new Set([
   'compliment',
@@ -68,11 +70,13 @@ export function isUnrequestedSocialIntent(
   intent: LiveConversationIntent,
   message: string,
   humanId?: string,
-  privateTargetId?: string
+  privateTargetId?: string,
+  cast?: readonly LiveSeasonCastMember[]
 ): boolean {
   if (
     directedLiveMoveMismatch(intent, message) ||
     isConversationOnly(message) ||
+    (cast && readLiveNominationStatement(message, cast)) ||
     isPlainPersonalDisclosure(message)
   )
     return true

@@ -953,3 +953,7 @@ store listings or change configured prices.
 - 2026-12-19. Reviewed the optional Android campaign measurement setting. It
   records gameplay milestones for consenting adults. Existing ad placement,
   rewards, products, prices, and VIP benefits continue to apply.
+
+- 2026-12-29. Reviewed Public Mode replacement eligibility, LIVE chat nomination
+  explanations, and Down Memory Lane question labels. The changes apply within
+  existing gameplay and use the same marketplace offers and entitlements.

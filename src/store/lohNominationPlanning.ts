@@ -246,7 +246,7 @@ function isReplacementEligible(state: GameState, playerId: string): boolean {
   if (!player || player.status === 'evicted' || player.status === 'jury') return false
   if (playerId === state.lohId || playerId === state.posWinnerId) return false
   if (state.nomineeIds.includes(playerId)) return false
-  if (state.povSavedId === playerId || state.publicSavedNomineeId === playerId) return false
+  if (state.povSavedId === playerId) return false
   if ((state.povProtectedIds ?? []).includes(playerId)) return false
   if (isStoreNominationProtected(state, playerId)) return false
   return true
