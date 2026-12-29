@@ -414,7 +414,10 @@ export function hasLivePublicNominationResult(phase: string): boolean {
 }
 
 /** Exact public decision scope; no hashing collisions or browser/server clocks involved. */
-export function getLiveSeasonContextKey(context: LiveSeasonContext): string {
+export function getLiveSeasonContextKey(
+  context: LiveSeasonContext,
+  includeMissingNominationRules = false
+): string {
   return JSON.stringify([
     context.seasonId,
     context.day,
@@ -426,7 +429,10 @@ export function getLiveSeasonContextKey(context: LiveSeasonContext): string {
     context.activeIds,
     context.lohId,
     context.nomineeIds,
-    context.nominationRules ?? null,
+    // Installed clients that omit the new facts expect the original field positions.
+    ...(context.nominationRules || includeMissingNominationRules
+      ? [context.nominationRules ?? null]
+      : []),
     context.safetyWinnerId,
     context.safetySavedId,
     context.immuneIds,
@@ -443,4 +449,12 @@ export function getLiveSeasonContextKey(context: LiveSeasonContext): string {
       ? [context.alliance.id, context.alliance.name, [...context.alliance.memberIds].sort()]
       : null,
   ])
+}
+
+/** Accept receipts issued during the rollout that inserted a slot for absent rules. */
+export function matchesLiveSeasonContextKey(context: LiveSeasonContext, key: string): boolean {
+  return (
+    key === getLiveSeasonContextKey(context) ||
+    (context.nominationRules === undefined && key === getLiveSeasonContextKey(context, true))
+  )
 }

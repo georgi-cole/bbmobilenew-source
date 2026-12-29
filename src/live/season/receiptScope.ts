@@ -1,7 +1,7 @@
 import type { GameState } from '../../types'
 import { getSocialModuleAvailability } from '../../social/socialModuleAvailability'
 import {
-  getLiveSeasonContextKey,
+  matchesLiveSeasonContextKey,
   isLiveSeasonChatPhase,
   type LiveSeasonChatRequest,
   type LiveSeasonReplyReceipt,
@@ -32,7 +32,7 @@ export function matchesLiveSeasonRequest(
     receipt.allianceId === context.alliance?.id &&
     JSON.stringify([...(receipt.audienceIds ?? [])].sort()) ===
       JSON.stringify([...(context.alliance?.memberIds ?? [])].sort()) &&
-    receipt.contextKey === getLiveSeasonContextKey(context)
+    matchesLiveSeasonContextKey(context, receipt.contextKey)
   )
 }
 
