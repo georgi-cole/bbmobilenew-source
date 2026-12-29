@@ -16,13 +16,15 @@ import {
   applyMinigameWinner,
   configureLiveSeason,
   finalizeGame,
+  requestPublicModeChange,
   resetGame,
   setLive,
   setWeekendsEnabledForSeason,
   simulateImmediateEliminationCycle,
 } from '../src/store/gameSlice'
 import { mulberry32 } from '../src/store/rng'
-import { store } from '../src/store/store'
+import { store, type RootState } from '../src/store/store'
+import { readPublicStandings } from '../src/publicOpinion/publicStandings'
 import type { GameState, Player, TvEvent } from '../src/types'
 import { withLiveSeasonLaunch } from '../src/modes/seasonLaunchIntent'
 import { applyLiveConversationReceipt } from '../src/live/season/coordinator'
@@ -250,7 +252,11 @@ function aiSocialMetrics(
 
 type LiveSimulation = 'chat' | 'stories'
 
-function startSeededSeason(seeds: SimulationSeeds, live?: LiveSimulation): void {
+function startSeededSeason(
+  seeds: SimulationSeeds,
+  live?: LiveSimulation,
+  publicMode?: boolean
+): void {
   window.__E2E__ = true
   window.__bbE2ENewSeason = { rosterSeed: seeds.roster, seasonSeed: seeds.season }
   SocialEngine.init(store)
@@ -258,6 +264,7 @@ function startSeededSeason(seeds: SimulationSeeds, live?: LiveSimulation): void 
     withLiveSeasonLaunch(() => store.dispatch(resetGame([])))
     store.dispatch(configureLiveSeason(live === 'stories' ? { houseStories: true } : undefined))
   } else store.dispatch(resetGame([]))
+  if (publicMode !== undefined) store.dispatch(requestPublicModeChange(publicMode))
   store.dispatch(setLive(true))
   // Weekends, confessionals, and minigame animations are presentation or
   // optional-play systems. This run measures the season's strategic decisions.
@@ -454,7 +461,8 @@ async function runOneSeason(
   batchRuns: number,
   seeds: SimulationSeeds,
   skill: keyof typeof HUMAN_COMPETITION_SKILL,
-  live?: LiveSimulation
+  live?: LiveSimulation,
+  strategy?: { publicMode: boolean; observe: (state: RootState) => void }
 ): Promise<SimulationReport> {
   const originalRandom = Math.random
   const originalDateNow = Date.now
@@ -484,9 +492,11 @@ async function runOneSeason(
       resolvingIncoming = false
     }
   })
+  const unsubscribeStrategy =
+    strategy && store.subscribeImmediate(() => strategy.observe(store.getState()))
 
   try {
-    startSeededSeason(seeds, live)
+    startSeededSeason(seeds, live, strategy?.publicMode)
     const initialState = store.getState().game
     if (initialState.phase !== 'week_start') {
       throw new Error(`Could not start the seeded season; found ${initialState.phase}.`)
@@ -673,6 +683,7 @@ async function runOneSeason(
     }
     return report
   } finally {
+    unsubscribeStrategy?.()
     unsubscribeIncoming()
     socialAIDriver.stop()
     uuid.mockRestore()
@@ -808,6 +819,111 @@ test('completes a full LIVE Classic season with real social effects, autonomous 
     muted.forEach((spy) => spy.mockRestore())
   }
 }, 120_000)
+
+test.each([false, true])(
+  'plays a full LIVE season with Public Mode %s and observes strategy at each result',
+  async (publicMode) => {
+    const muted = ['log', 'info', 'debug', 'table', 'groupCollapsed', 'groupEnd'].map((method) =>
+      vi.spyOn(console, method as 'log').mockImplementation(() => undefined)
+    )
+    const observed = new Set<string>()
+    const revealedDays = new Set<number>()
+    const hiddenDays = new Set<number>()
+    const safetyDays = new Set<number>()
+    const ballotDays = new Set<number>()
+    try {
+      const report = await runOneSeason(
+        1,
+        'npc-strategy-full-season',
+        1,
+        { roster: 0x4f1bbcdc, season: 0x6d2b79f5, actor: 0x7a11ce42 },
+        'competent',
+        'chat',
+        {
+          publicMode,
+          observe(state) {
+            const { game, publicOpinion } = state
+            const plan = game.npcPlanning
+            if (
+              !plan ||
+              plan.gameId !== game.gameId ||
+              plan.day !== game.week ||
+              game.publicModeEnabled !== publicMode
+            )
+              return
+            const newPlan = !observed.has(plan.checkpoint)
+            if (newPlan) {
+              observed.add(plan.checkpoint)
+              for (const [id, decision] of Object.entries(plan.plans)) {
+                expect(
+                  game.players.find((player) => player.id === id && !player.isUser)
+                ).toBeDefined()
+                expect(decision.moves).toHaveLength(3)
+                if (
+                  plan.reason === 'public_save' ||
+                  plan.reason === 'safety_result' ||
+                  plan.reason === 'vote'
+                ) {
+                  const ballot = decision.moves.find((move) => move.decision === 'eviction')
+                  if (ballot?.targetId && game.nomineeIds.length > 0) {
+                    expect(game.nomineeIds).toContain(ballot.targetId)
+                    if (game.publicSavedNomineeId)
+                      expect(ballot.targetId).not.toBe(game.publicSavedNomineeId)
+                    if (game.povSavedId) expect(ballot.targetId).not.toBe(game.povSavedId)
+                  }
+                }
+              }
+              if (plan.reason === 'safety_result') safetyDays.add(game.week)
+              if (plan.reason === 'vote') ballotDays.add(game.week)
+            }
+            if (!publicMode || !['week_start', 'pos_comp_announcement'].includes(game.phase)) return
+            const ownId = game.players.find((player) => player.isUser)?.id
+            const publication = publicOpinion.publishedStandings
+            const profiles = publicOpinion.profiles
+            if (Object.keys(profiles).length < 2) return
+            if (game.phase === 'week_start' && !hiddenDays.has(game.week)) {
+              hiddenDays.add(game.week)
+              expect(
+                readPublicStandings(game, profiles, ownId, publication).rows.every(
+                  ({ standing }) => !standing || standing.playerId === ownId
+                )
+              ).toBe(true)
+            }
+            if (
+              publication?.gameId === game.gameId &&
+              publication.day === game.week &&
+              !revealedDays.has(game.week)
+            ) {
+              revealedDays.add(game.week)
+              expect(game.publicSavedNomineeId).toBeTruthy()
+              expect(
+                readPublicStandings(game, profiles, ownId, publication).rows.every(
+                  ({ standing }) => standing !== null
+                )
+              ).toBe(true)
+            }
+          },
+        }
+      )
+      expect(report.outcome?.winnerId).toBeTruthy()
+      expect(report.outcome?.resolved).toBe(true)
+      expect(report.outcome?.aiSocialActions).toBeGreaterThan(0)
+      expect(safetyDays.size).toBeGreaterThan(2)
+      expect(ballotDays.size).toBeGreaterThan(2)
+      const saveReceipts = store
+        .getState()
+        .game.history.filter((event) => event.type === 'seasonReceipt:publicSave')
+      if (publicMode) {
+        expect(saveReceipts.length).toBeGreaterThan(2)
+        expect(revealedDays.size).toBeGreaterThan(2)
+        expect([...revealedDays].some((day) => hiddenDays.has(day + 1))).toBe(true)
+      } else expect(saveReceipts).toHaveLength(0)
+    } finally {
+      muted.forEach((spy) => spy.mockRestore())
+    }
+  },
+  120_000
+)
 
 test('resolves two connected house stories in a full LIVE season without a model', async () => {
   const muted = ['log', 'info', 'debug', 'table', 'groupCollapsed', 'groupEnd'].map((method) =>

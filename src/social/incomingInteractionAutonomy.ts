@@ -10,6 +10,7 @@
  */
 
 import { normalizeAffinity } from './affinityUtils'
+import { readNpcPlan } from '../ai/npcSeasonPlan'
 import { getPendingAutomaticNomineeId } from './automaticNomination'
 import { isProtectedSocialAlly } from './allianceTargetContinuity'
 import { createDraft, finishDraft } from 'immer'
@@ -916,6 +917,19 @@ function resolveAllianceInteractionPlan(
         lohNominationPlanContext: nominationPlan,
       }
     }
+    const personalPlan = readNpcPlan(game, actorId)
+    if (
+      nominationPlan?.strategy === 'backdoor' &&
+      personalPlan &&
+      activeMembers.some(
+        (id) =>
+          id !== actorId &&
+          (id === nominationPlan.targetId ||
+            (!personalPlan.coreIds.includes(id) &&
+              (context.reality?.relationships[actorId]?.[id]?.trust ?? 0) < 35))
+      )
+    )
+      return null
     const canonicalTargetId = nominationPlan?.targetId
     if (canonicalTargetId) allianceMemberTargetPreferences[actorId] = canonicalTargetId
     const subjectId =

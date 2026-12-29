@@ -1973,7 +1973,26 @@ export function leakRealityAlliance(
   } else if (alliance.fractureRisk >= 0.72) {
     alliance.status = 'FRACTURED'
   }
-  maybeExposeRealityAlliance(state, alliance.id, at, event.id)
+  const exposure = maybeExposeRealityAlliance(state, alliance.id, at, event.id)
+  const harmed =
+    alliance.leaderIds.find((id) => id !== leakerId) ??
+    alliance.memberIds.find((id) => id !== leakerId)
+  if (
+    exposure?.sourceEventId &&
+    harmed &&
+    state.events.some(
+      (entry) => entry.id === exposure.sourceEventId && entry.reason.endsWith(`:${event.id}`)
+    )
+  ) {
+    recordRealityAllianceBetrayal(state, {
+      actorId: leakerId,
+      targetId: harmed,
+      kind: 'SOCIAL_BETRAYAL',
+      at,
+      sourceEventId: exposure.sourceEventId,
+      allianceId: alliance.id,
+    })
+  }
 }
 
 export interface RomanceSettings {

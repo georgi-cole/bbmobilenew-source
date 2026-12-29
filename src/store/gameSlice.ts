@@ -157,7 +157,7 @@ import { hasCachedStoreAccess } from '../vip/vipStorage'
 import { hasEffectiveStoreEntitlement } from '../vip/effectiveEntitlements'
 import { scoreQuickTapVipAiOnly } from '../minigames/quickTapRace/vip/quickTapVipLogic'
 import { CURRENT_QUICK_TAP_AI_TUNING } from '../ai/competition/quickTapAiTuning'
-import type { LohDecisionStage } from '../social/lohReplacementWindow'
+import { getLohDecisionStage, type LohDecisionStage } from '../social/lohReplacementWindow'
 import { canAccessSpecialSettings } from '../utils/debugMode'
 import { pickPhrase, NOMINEE_PLEA_TEMPLATES } from '../utils/juryUtils'
 import { resolveTribunalSize } from '../rules/tribunalPolicy'
@@ -171,6 +171,7 @@ import {
 import { loadSeasonArchives } from './archivePersistence'
 import { resolveSkinAssetPathWithFallback } from '../utils/skinAssets'
 import { resolvePublicSaveNominee } from '../publicOpinion/PublicSaveService'
+import { plannedNpcMove, readNpcPlan } from '../ai/npcSeasonPlan'
 import {
   createInitialPregnancyStoryState,
   normalizePregnancyStoryState,
@@ -1818,6 +1819,7 @@ function getDayNominationProtectedIds(state: GameState): string[] {
   return [
     ...new Set([
       ...getPovProtectedIds(state),
+      ...expandCupidIds(state, state.publicSavedNomineeId ? [state.publicSavedNomineeId] : []),
       ...(state.storeNominationProtections ?? [])
         .filter((protection) => protection.week === state.week)
         .map((protection) => protection.targetId),
@@ -2171,7 +2173,9 @@ function getReplacementEligiblePlayers(
   options: { allowLoh?: boolean; actorId?: string | null } = {}
 ): Player[] {
   const actorId = options.actorId === undefined ? state.lohId : options.actorId
-  const lohRoleIds = new Set(getCupidRoleIds(state, state.lohId))
+  const lohRoleIds = new Set(
+    state.coLohIds?.length ? state.coLohIds : getCupidRoleIds(state, state.lohId)
+  )
   const posRoleIds = new Set(getCupidRoleIds(state, state.posWinnerId))
   const baseEligible = collapseCupidCandidates(
     state,
@@ -2238,6 +2242,70 @@ export function getLohDialogueCandidateIds(
     state,
     getEligibleReplacementNominees(state, lohId).map((p) => p.id)
   )
+}
+
+function updateNpcLohAgenda(state: GameState) {
+  const lohId = state.lohId
+  if (
+    !lohId ||
+    state.npcPlanning?.reason === 'exit' ||
+    !readNpcPlan(state, lohId) ||
+    isVoxPopuliActive(state)
+  )
+    return
+  const stage = getLohDecisionStage(state)
+  const canonical =
+    state.lohNominationPlan?.week === state.week && state.lohNominationPlan.lohId === lohId
+      ? state.lohNominationPlan
+      : null
+  if (stage === 'opening' && canonical) return
+  if (stage !== 'opening' && !state.nomineeIds.length) return
+  const prior =
+    state.lohSocialPlan?.week === state.week && state.lohSocialPlan.lohId === lohId
+      ? state.lohSocialPlan
+      : null
+  const nomination = plannedNpcMove(state, lohId, 'nominations')
+  const eviction = plannedNpcMove(state, lohId, 'eviction')
+  const rankedTargets = (
+    candidates: readonly string[],
+    preferences: ReadonlyArray<string | null | undefined>
+  ) =>
+    preferences.find((id): id is string => Boolean(id && candidates.includes(id))) ??
+    candidates[0] ??
+    null
+  const currentTargetId =
+    stage === 'opening'
+      ? rankedTargets(getLohDialogueCandidateIds(state, lohId, stage), [nomination?.targetId])
+      : rankedTargets(state.nomineeIds, [
+          canonical?.status === 'executed' ? canonical.targetId : null,
+          prior?.currentTargetId,
+          eviction?.targetId,
+          eviction?.fallbackId,
+        ])
+  const specialPowerOwner =
+    state.specialVeto?.activatedWeek === state.week &&
+    ['diamond', 'coup'].includes(state.specialVeto.activeType ?? '')
+  const replacementTargets =
+    stage === 'locked' || specialPowerOwner
+      ? []
+      : getLohDialogueCandidateIds(state, lohId, 'replacement').filter(
+          (id) => id !== currentTargetId
+        )
+  const backupTargetId = rankedTargets(replacementTargets, [
+    canonical?.replacementTargetOverrideId,
+    prior?.backupTargetId,
+    nomination?.fallbackId,
+    nomination?.targetId,
+    canonical?.backupTargetId,
+  ])
+  state.lohSocialPlan = {
+    askCountsByPlayerId: {},
+    ...prior,
+    week: state.week,
+    lohId,
+    currentTargetId,
+    backupTargetId,
+  }
 }
 
 function isEligibleReplacementNominee(
@@ -2412,7 +2480,7 @@ function getSafetyRelationshipBreakdown(
   holderId: string,
   nominee: Player
 ): { total: number; factors: Record<string, AiDecisionFactor> } {
-  return getSafetyRelationshipBreakdownFromRead({
+  const breakdown = getSafetyRelationshipBreakdownFromRead({
     relationship: getStrategicRelationship(state, holderId, nominee.id),
     allianceRead: getStrategicAllianceDecisionRead(state, holderId, nominee.id),
     threat: getAiThreatScore(state, nominee, { actorId: holderId }),
@@ -2427,6 +2495,14 @@ function getSafetyRelationshipBreakdown(
     holderIdentity: state.players.find((player) => player.id === holderId)?.aiGameIdentity,
     hasStrategicAlliances: state.strategicAlliances !== undefined,
   })
+  const planned = plannedNpcMove(state, holderId, 'safety')
+  const support = nominee.id === planned?.targetId ? 9 : nominee.id === planned?.fallbackId ? 3 : 0
+  return support
+    ? {
+        total: breakdown.total + support,
+        factors: { ...breakdown.factors, plannedProtection: support },
+      }
+    : breakdown
 }
 
 export function getSafetyRelationshipScore(
@@ -2445,7 +2521,7 @@ function getNominationTargetBreakdown(
   const loh = state.players.find((player) => player.id === lohId)
   const priorNominations = state.lastWeekNominationRecord
   const wallDeal = state.holdTheWallSafetyDeal
-  return getNominationTargetBreakdownFromRead({
+  const breakdown = getNominationTargetBreakdownFromRead({
     threat: getAiThreatScore(state, candidate, { actorId: lohId }),
     socialRead: state.strategicThreatReadsByActorId?.[lohId]?.[candidate.id],
     relationship: getStrategicRelationship(state, lohId, candidate.id),
@@ -2467,6 +2543,15 @@ function getNominationTargetBreakdown(
         ? getHoldTheWallDealDisposition(state, wallDeal)
         : undefined,
   })
+  const planned = plannedNpcMove(state, lohId, 'nominations')
+  const priority =
+    candidate.id === planned?.targetId ? 9 : candidate.id === planned?.fallbackId ? 4 : 0
+  return priority
+    ? {
+        total: breakdown.total + priority,
+        factors: { ...breakdown.factors, plannedNomination: priority },
+      }
+    : breakdown
 }
 
 export function getNominationTargetScore(
@@ -4865,6 +4950,8 @@ export function chooseAiEvictionVote(
     state.lohNominationPlan.status === 'executed'
       ? state.lohNominationPlan.targetId
       : null
+  const plan = readNpcPlan(state, voterId)
+  const plannedVote = plan?.moves.find(({ decision }) => decision === 'eviction')
   const decision = chooseAiEvictionVoteFromRead({
     week: state.week,
     voterId,
@@ -4887,6 +4974,9 @@ export function chooseAiEvictionVote(
         threat: nominee ? getAiThreatScore(state, nominee, { actorId: voterId }) : 0,
         socialRead: state.strategicThreatReadsByActorId?.[voterId]?.[nomineeId],
         knownJealousy: getKnownRomanticRivalPressure(state, voterId, nomineeId),
+        plannedPressure:
+          plannedVote?.targetId === nomineeId ? 12 : plannedVote?.fallbackId === nomineeId ? 4 : 0,
+        knowsOpportunityToCutAlly: plan?.opportunityTargetId === nomineeId,
       }
     }),
   })
@@ -5176,6 +5266,11 @@ const gameSlice = createSlice({
           state.bellaWill.lastHeirUpdateWeek = state.week
         }
       }
+    },
+    syncNpcSeasonPlans(state, action: PayloadAction<NonNullable<GameState['npcPlanning']>>) {
+      if (state.gameId !== action.payload.gameId || state.week !== action.payload.day) return
+      state.npcPlanning = action.payload
+      updateNpcLohAgenda(state)
     },
     syncStrategicThreatReads(
       state,
@@ -6490,7 +6585,7 @@ const gameSlice = createSlice({
         (coLohIds.length > 0 ? coLohIds.includes(id) : id === state.lohId) ||
         id === state.posWinnerId ||
         state.nomineeIds.includes(id) ||
-        !isEligibleReplacementNominee(state, id)
+        !isEligibleReplacementNominee(state, id, 1, { actorId: coLohOwnerId })
       ) {
         return
       }
@@ -6522,7 +6617,9 @@ const gameSlice = createSlice({
     },
 
     resolveUnfillableReplacement(state) {
-      if (!state.replacementNeeded || getEligibleReplacementNominees(state).length > 0) return
+      const ownerId = state.coLohReplacementOwnerId ?? state.lohId
+      if (!state.replacementNeeded || getEligibleReplacementNominees(state, ownerId).length > 0)
+        return
       state.replacementNeeded = false
       state.coLohReplacementOwnerId = null
       pushEvent(
@@ -12072,7 +12169,7 @@ const gameSlice = createSlice({
             ? pool.filter((p) => !autoNomineeUnitIds.has(p.id))
             : pool
           // The persisted AI LOH plan is created before nomination_results and is
-          // the strategic source of truth when Public Mode is off. Use that same
+          // the strategic source for the LOH's seats. Use that same
           // opening block here instead of independently selecting a second pair and
           // asking the outer planning reducer to rewrite it after the fact.
           //
@@ -12083,7 +12180,6 @@ const gameSlice = createSlice({
             ? nominationPlan?.isDoubleElimination === true
             : nominationPlan?.isDoubleElimination !== true
           const plannedNomineeIds =
-            (!publicModeEnabled || isDoubleEviction) &&
             planMatchesRules &&
             nominationPlan?.week === state.week &&
             nominationPlan?.lohId === state.lohId &&
@@ -13988,6 +14084,7 @@ export const {
   updatePlayer,
   recordConfessionalMisconduct,
   syncStrategicRelationships,
+  syncNpcSeasonPlans,
   syncStrategicThreatReads,
   syncStrategicAlliances,
   setLohSocialPlan,
@@ -14729,14 +14826,17 @@ function resolveDebugBlockers(
   }
 
   if (game.replacementNeeded) {
-    const exclude = new Set<string>([game.lohId ?? '', game.posWinnerId ?? ''])
-    game.nomineeIds.forEach((id) => exclude.add(id))
-    if (game.povSavedId) exclude.add(game.povSavedId)
-    const replacement = pickDebugAlivePlayer(game, rng, exclude, 'highest')
+    const ownerId = game.coLohReplacementOwnerId ?? game.lohId
+    const candidates = getEligibleReplacementNominees(game, ownerId)
+    const replacement = ownerId
+      ? pickStrategicReplacementNomineeFromRead(candidates, rng, (candidate, draw) =>
+          getStrategicReplacementNomineeBreakdown(game, ownerId, candidate, draw)
+        ).chosen
+      : null
     if (replacement) {
       dispatch(setReplacementNominee(replacement.id))
     } else {
-      dispatch(clearBlockingFlags())
+      dispatch(resolveUnfillableReplacement())
     }
     return true
   }

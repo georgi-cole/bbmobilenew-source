@@ -21,6 +21,7 @@ export interface LohPlanningState<P extends LohPlanningPlayer = LohPlanningPlaye
   lastWeekNominationRecord?: { nomineeIds: readonly string[] } | null
   mode?: 'classic' | 'survival'
   publicModeEnabled?: boolean
+  lastHohCompFinisherId?: string | null
   doubleEviction?: { weekActive?: boolean } | null
   voxPopuli?: { status?: string } | null
   cupidArrow?: { status?: string } | null
@@ -57,6 +58,8 @@ export interface LohNominationPlan {
   lohId: string
   /** Increments when this week's pre-nomination plan is rebuilt. */
   revision?: number
+  /** The leader's private intention on winning power, before any discussion. */
+  openingIntent?: { targetId: string; nomineeIds: string[]; strategy: LohNominationStrategy }
   /** Rule snapshot used to build the opening block. */
   isDoubleElimination?: boolean
   targetId: string
@@ -178,10 +181,14 @@ function isCanonicalSingleLohDay(state: LohPlanningState): boolean {
 
 export function isCanonicalPlanningDay(state: LohPlanningState): boolean {
   if (!isCanonicalSingleLohDay(state)) return false
-  const isDoubleElimination = state.doubleEviction?.weekActive === true
-  // Public Mode's automatic nominee is not part of an ordinary AI plan, but
-  // Double Elimination disables that rule and gives the LOH the full three-seat block.
-  if (state.publicModeEnabled && !isDoubleElimination) return false
+  // In Public Mode the opening plan owns the LOH's seats. The game appends the
+  // automatic nominee, whose identity must be available to reserve that seat.
+  if (
+    state.publicModeEnabled &&
+    state.doubleEviction?.weekActive !== true &&
+    !state.lastHohCompFinisherId
+  )
+    return false
   if ((state.depressionShock?.activeDay ?? 0) > 0) return false
   return true
 }
@@ -355,8 +362,12 @@ export function buildLohNominationPlanFromRead<P extends LohPlanningPlayer>(
   const loh = state.players.find((player) => player.id === state.lohId)
   if (!loh || loh.isUser) return null
 
-  const candidates = getAliveLohPlanningPlayers(state).filter((candidate) =>
-    adapters.canPlanAgainst(loh.id, candidate)
+  const automaticNomineeId =
+    state.publicModeEnabled && state.doubleEviction?.weekActive !== true
+      ? state.lastHohCompFinisherId
+      : null
+  const candidates = getAliveLohPlanningPlayers(state).filter(
+    (candidate) => candidate.id !== automaticNomineeId && adapters.canPlanAgainst(loh.id, candidate)
   )
   if (candidates.length < 2) return null
 
@@ -395,7 +406,7 @@ export function buildLohNominationPlanFromRead<P extends LohPlanningPlayer>(
   let strategy: LohNominationStrategy = backdoorRoll < backdoorChance ? 'backdoor' : 'direct'
   // A concealed target needs one more eligible person than the opening block.
   // If the roster cannot support that, use a direct three-person plan instead.
-  if (isDoubleElimination && candidates.length < 4) strategy = 'direct'
+  if (candidates.length < (isDoubleElimination ? 4 : 3)) strategy = 'direct'
   const nomineeCount = Math.min(
     isDoubleElimination ? 3 : 2,
     Math.max(1, candidates.length - (strategy === 'backdoor' ? 1 : 0))
@@ -439,6 +450,7 @@ export function buildLohNominationPlanFromRead<P extends LohPlanningPlayer>(
     week: state.week,
     lohId: loh.id,
     revision: 1,
+    openingIntent: { targetId: target.id, nomineeIds: [...initialNomineeIds], strategy },
     isDoubleElimination,
     targetId: target.id,
     backupTargetId: backupTarget?.id ?? null,

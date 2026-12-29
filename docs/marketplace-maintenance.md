@@ -44,6 +44,10 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-29 reviewed autonomous housemate planning, nomination negotiations,
+  and Public Mode standings. They use the existing game roles, VIP offer,
+  prices, and LIVE conversation limits.
+
 - 2026-12-28 reviewed LIVE results, Incoming follow-ups, alliance decisions,
   nomination commitments, and campaign requests. These fixes use the existing
   game authority, VIP offer, prices, and conversation limits.

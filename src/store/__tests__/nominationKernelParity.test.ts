@@ -313,7 +313,15 @@ describe('shared nomination kernel parity', () => {
       expect(sharedScores).toEqual(beforeExtraction[variant].scores)
       const sharedPlan = buildLohNominationPlanFromRead(sharedRead(state), sharedAdapters(state))
       const browserPlan = buildLohNominationPlan(state, getNominationTargetScore)
-      expect(browserPlan).toEqual(beforeExtraction[variant].plan)
+      const expected = beforeExtraction[variant].plan
+      expect(browserPlan).toEqual({
+        ...expected,
+        openingIntent: {
+          targetId: expected.targetId,
+          nomineeIds: expected.initialNomineeIds,
+          strategy: expected.strategy,
+        },
+      })
       expect(sharedPlan).toEqual(browserPlan)
       expect(state).toEqual(before)
     }

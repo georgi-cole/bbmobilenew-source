@@ -12,8 +12,10 @@ import {
   resolveDirection,
   resetDailyFeedBudget,
   addTemporaryApprovalBoost,
+  publishAudienceStandings,
 } from './publicOpinionSlice'
 import { publicOpinionConfig } from './publicOpinionConfig'
+import { rankAudienceStandings } from './publicStandings'
 import { generateDirectionsForCycle } from './PublicDirectionService'
 import { resolveEventMissionProgress, type MissionGameEvent } from './MissionActionMapper'
 import {
@@ -31,6 +33,7 @@ import { addTvEvent } from '../store/gameSlice'
 import { hasCanonicalLiveAlliance } from '../social/relationshipSemantics'
 
 interface GameState {
+  gameId?: string
   phase: string
   week: number
   lohId: string | null
@@ -942,26 +945,31 @@ export const publicOpinionMiddleware: Middleware = (store) => (next) => (action)
     }
   }
 
-  // ── Public-save twist: apply save reactions when commitPublicSave fires ───────
-  if (actionType === 'game/commitPublicSave') {
-    const savedId =
-      typeof actionPayload === 'string'
-        ? actionPayload
-        : typeof actionPayload === 'object' && actionPayload !== null && 'savedId' in actionPayload
-          ? String(actionPayload.savedId)
-          : undefined
-    if (savedId) {
-      const week = game.week ?? 1
-      const profiles = nextState.publicOpinion?.profiles ?? {}
-      const approvals = buildApprovalMap(profiles)
-      const reactions = computePovSaveReactions({
-        savedPlayerId: savedId,
-        saviorId: null, // public save has no individual savior
-        approvals,
-        week,
-        isPublicSave: true,
-      })
-      dispatchReactionDeltas(store, reactions, week)
+  // Publish once the rules commit the save, after applying its audience reaction.
+  if (
+    actionType === 'game/commitPublicSave' &&
+    prevPhase === 'pre_veto_public_save' &&
+    newPhase !== prevPhase &&
+    game.publicSavedNomineeId
+  ) {
+    const week = game.week ?? 1
+    const reactions = computePovSaveReactions({
+      savedPlayerId: game.publicSavedNomineeId,
+      saviorId: null,
+      approvals: buildApprovalMap(nextState.publicOpinion?.profiles),
+      week,
+      isPublicSave: true,
+    })
+    dispatchReactionDeltas(store, reactions, week)
+    if (game.gameId && game.publicModeEnabled) {
+      const profiles = (store.getState() as StateWithGame).publicOpinion?.profiles ?? {}
+      store.dispatch(
+        publishAudienceStandings({
+          gameId: game.gameId,
+          day: week,
+          standings: rankAudienceStandings(profiles, week),
+        })
+      )
     }
   }
 

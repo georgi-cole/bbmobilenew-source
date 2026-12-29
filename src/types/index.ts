@@ -1477,6 +1477,8 @@ export interface GameState {
    * fake-deal and lifecycle state without owning a second alliance model.
    */
   strategicAlliances?: StrategicAllianceSnapshot[]
+  /** Persisted, observer-specific intentions for the next few decisions. */
+  npcPlanning?: import('../ai/npcSeasonPlan').NpcPlanningSnapshot
   /** Tracks whether the optional second-mission 50% roll has already been resolved. */
   /** Runtime bridge used to keep premium social strategy out of Normal Mode. */
   dramaSocialMode?: boolean

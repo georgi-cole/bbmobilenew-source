@@ -18,6 +18,7 @@ import { commitRealityDomainUpdate, recordSocialAction } from './socialSlice'
 import { hasCanonicalLiveAlliance } from './relationshipSemantics'
 import { canSeeAllianceRequest } from './reality/allianceManagement'
 import type { RealityAllianceRequest } from './reality/types'
+import { getLohDecisionStage } from './lohReplacementWindow'
 
 function allianceRequestUpdateNarrative(
   request: RealityAllianceRequest,
@@ -50,15 +51,34 @@ export const allianceManagementMiddleware: Middleware = (api) => (next) => (acti
   const beforeState = api.getState() as RootState
   const result = next(action)
   const type = (action as { type?: string }).type
-  if (type === 'game/advance') {
-    const state = api.getState() as RootState
-    const context = allianceManagementContext(state)
+  const stateAfterResult = api.getState() as RootState
+  const board = stateAfterResult.game
+  const priorBoard = beforeState.game
+  const publicSave =
+    type === 'game/commitPublicSave' &&
+    priorBoard.phase === 'pre_veto_public_save' &&
+    board.phase === 'pos_comp_announcement' &&
+    Boolean(board.publicSavedNomineeId)
+  const completedSafety =
+    board.npcPlanning?.reason === 'safety_result' &&
+    board.npcPlanning.checkpoint !== priorBoard.npcPlanning?.checkpoint &&
+    getLohDecisionStage(board) === 'locked'
+  if (type === 'game/advance' || publicSave || completedSafety) {
+    const state = stateAfterResult
+    const context = {
+      ...allianceManagementContext(state),
+      officialPlanUpdate: publicSave
+        ? ('public_save' as const)
+        : completedSafety
+          ? ('safety_result' as const)
+          : undefined,
+    }
     // The in-memory domain has already passed hydration normalization. A draft
     // keeps untouched Reality branches shared while these time-based systems
     // update requests and alliance autonomy, avoiding a full structured clone
     // and a second full normalization on every game advance.
     const domainDraft = createDraft(state.social.reality)
-    const requestsChanged = advanceAllianceRequests(domainDraft, context)
+    const requestsChanged = type === 'game/advance' && advanceAllianceRequests(domainDraft, context)
     const autonomyChanged = evaluateAllianceAutonomy(domainDraft, context)
     if (requestsChanged || autonomyChanged) {
       api.dispatch(

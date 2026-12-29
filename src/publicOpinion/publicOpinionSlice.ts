@@ -5,6 +5,7 @@ import { restoreWeekendDebugSnapshot } from '../features/weekend/weekendDebugAct
 import { applyAudienceApprovalDelta, createAudienceBreakdown } from './audienceBreakdown'
 import type {
   PublicOpinionState,
+  PublishedAudienceStandings,
   PlayerPublicProfile,
   PublicDirection,
   PublicFeedEntry,
@@ -154,6 +155,11 @@ const publicOpinionSlice = createSlice({
   name: 'publicOpinion',
   initialState,
   reducers: {
+    publishAudienceStandings(state, action: PayloadAction<PublishedAudienceStandings>) {
+      const { gameId, day } = action.payload
+      if (state.publishedStandings?.gameId === gameId && state.publishedStandings.day >= day) return
+      state.publishedStandings = action.payload
+    },
     initializeProfiles(
       state,
       action: PayloadAction<
@@ -496,6 +502,7 @@ export const {
   addTemporaryApprovalBoost,
   updateMissionProgress,
   hydratePublicOpinion,
+  publishAudienceStandings,
   recordSocialStoryReceipt,
 } = publicOpinionSlice.actions
 

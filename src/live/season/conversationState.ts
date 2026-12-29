@@ -45,4 +45,6 @@ export const adoptLiveConversationNominationTarget = createAction<{
   requesterId: string
   subjectId: string
   expectedRevision: number
+  source?: 'social_review'
+  spareIds?: string[]
 }>('game/adoptLiveConversationNominationTarget')

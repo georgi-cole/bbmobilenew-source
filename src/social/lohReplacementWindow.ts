@@ -6,6 +6,15 @@ interface LohDecisionWindow {
   phase?: string | null
   replacementNeeded?: boolean
   aiReplacementStep?: number
+  awaitingPovDecision?: boolean
+  awaitingPovSaveTarget?: boolean
+  awaitingMissionImmunityOffer?: boolean
+  specialVeto?: {
+    awaitingHolderReplacement?: boolean
+    awaitingCoupReplacement1?: boolean
+    awaitingCoupReplacement2?: boolean
+    vipUseStage?: number
+  } | null
 }
 
 /** The Safety save has happened, but the LOH has not named the backup nominee. */
@@ -19,6 +28,17 @@ export function isLohReplacementPending(game: LohDecisionWindow): boolean {
 export function getLohDecisionStage(game: LohDecisionWindow): LohDecisionStage {
   if (isBeforeInitialNominations(game.phase ?? undefined)) return 'opening'
   if (isLohReplacementPending(game)) return 'replacement'
+  if (
+    game.phase === 'pos_ceremony_results' &&
+    (game.awaitingPovDecision ||
+      game.awaitingPovSaveTarget ||
+      game.awaitingMissionImmunityOffer ||
+      game.specialVeto?.awaitingHolderReplacement ||
+      game.specialVeto?.awaitingCoupReplacement1 ||
+      game.specialVeto?.awaitingCoupReplacement2 ||
+      game.specialVeto?.vipUseStage === 2)
+  )
+    return 'conditional_replacement'
   if (['pos_ceremony_results', 'social_2', 'live_vote'].includes(game.phase ?? '')) return 'locked'
   return 'conditional_replacement'
 }

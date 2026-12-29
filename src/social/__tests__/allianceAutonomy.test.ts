@@ -58,7 +58,7 @@ describe('autonomous alliance strategy', () => {
       domain.events.find(
         (event) => event.type === 'ALLIANCE_STRATEGY_MEETING' && event.allianceId === 'north'
       )?.allianceConsultationSummary
-    ).toContain('current vote')
+    ).toContain('Their first choice is AI-6')
   })
 
   it('changes the agenda when the active block changes and keeps an alternative', () => {
@@ -95,6 +95,37 @@ describe('autonomous alliance strategy', () => {
       domain.events.find((event) => event.type === 'ALLIANCE_STRATEGY_MEETING')
         ?.allianceConsultationSummary
     ).toContain('recent competitions')
+  })
+
+  it('updates the shared agenda once for each official save, using the remaining nominees', () => {
+    const { domain, context } = setup()
+    const alliance = group(domain, 'north', ['ai-1', 'ai-2', 'ai-3'])
+    alliance.currentTargetIds = ['ai-6']
+    const afterPublicSave: AllianceManagementContext = {
+      ...context,
+      at: { day: 4, phase: 'pos_comp_announcement' },
+      atRiskActorIds: ['ai-4', 'ai-5'],
+      officialPlanUpdate: 'public_save',
+    }
+    expect(evaluateAllianceAutonomy(domain, afterPublicSave)).toBe(true)
+    expect([...alliance.currentTargetIds, ...alliance.fallbackTargetIds].sort()).toEqual([
+      'ai-4',
+      'ai-5',
+    ])
+    expect(domain.events.at(-1)?.allianceConsultationSummary).toContain('after the public save')
+    expect(evaluateAllianceAutonomy(domain, afterPublicSave)).toBe(false)
+
+    expect(
+      evaluateAllianceAutonomy(domain, {
+        ...context,
+        at: { day: 4, phase: 'pos_ceremony_results' },
+        atRiskActorIds: ['ai-4', 'ai-1'],
+        officialPlanUpdate: 'safety_result',
+      })
+    ).toBe(true)
+    expect(alliance.currentTargetIds).toEqual(['ai-4'])
+    expect(alliance.fallbackTargetIds).toEqual([])
+    expect(domain.events.filter(({ type }) => type === 'ALLIANCE_STRATEGY_MEETING')).toHaveLength(2)
   })
 
   it('records a member’s competing personal priority without forcing agreement', () => {
