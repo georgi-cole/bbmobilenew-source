@@ -192,7 +192,8 @@ export function applyLiveConversationReceipt(
       intent,
       userText ?? '',
       context.humanId,
-      context.alliance ? undefined : receipt.targetId
+      context.alliance ? undefined : receipt.targetId,
+      context.cast
     )
   ) {
     dispatch(markLiveSeasonReplyApplied(receipt))

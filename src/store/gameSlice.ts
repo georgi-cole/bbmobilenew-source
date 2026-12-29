@@ -1819,7 +1819,6 @@ function getDayNominationProtectedIds(state: GameState): string[] {
   return [
     ...new Set([
       ...getPovProtectedIds(state),
-      ...expandCupidIds(state, state.publicSavedNomineeId ? [state.publicSavedNomineeId] : []),
       ...(state.storeNominationProtections ?? [])
         .filter((protection) => protection.week === state.week)
         .map((protection) => protection.targetId),
@@ -2664,13 +2663,14 @@ function recordUnavoidableNominationReason(
   selectedIds: string[],
   legalCandidates: Player[],
   stage: 'INITIAL' | 'REPLACEMENT'
-): void {
+): boolean {
   if (
     !lohId ||
+    selectedIds.length === 0 ||
     legalCandidates.length !== selectedIds.length ||
     !selectedIds.every((id) => legalCandidates.some((candidate) => candidate.id === id))
   )
-    return
+    return false
 
   state.nominationDecisionReasons ??= {}
   for (const nomineeId of selectedIds) {
@@ -2705,6 +2705,7 @@ function recordUnavoidableNominationReason(
       trustAtDecision: state.strategicRelationships?.[nomineeId]?.[lohId]?.affinity,
     }
   }
+  return true
 }
 
 function recordNominationDecisionReason(
@@ -2779,7 +2780,7 @@ export function pickStrategicReplacementNominee(
   decisionMakerId: string | null | undefined,
   candidates: Player[],
   rng: () => number,
-  options: { reason?: string } = {}
+  options: { reason?: string; partOfSlate?: boolean } = {}
 ): Player | null {
   if (!decisionMakerId || candidates.length === 0) return null
   const { chosen, scored, tiedBestCount } = pickStrategicReplacementNomineeFromRead(
@@ -2805,7 +2806,17 @@ export function pickStrategicReplacementNominee(
       factors: { ...entry.factors, selected: entry.player.id === chosen?.id },
     })),
   })
-  if (chosen) {
+  if (
+    chosen &&
+    (options.partOfSlate ||
+      !recordUnavoidableNominationReason(
+        state,
+        decisionMakerId,
+        [chosen.id],
+        candidates,
+        'REPLACEMENT'
+      ))
+  ) {
     const chosenEntry = scored.find((entry) => entry.player.id === chosen.id)!
     recordNominationDecisionReason(
       state,
@@ -2830,12 +2841,22 @@ function pickStrategicReplacementNominees(
   const remaining = [...candidates]
   const chosen: Player[] = []
   while (chosen.length < count && remaining.length > 0) {
-    const next = pickStrategicReplacementNominee(state, decisionMakerId, remaining, rng, options)
+    const next = pickStrategicReplacementNominee(state, decisionMakerId, remaining, rng, {
+      ...options,
+      partOfSlate: true,
+    })
     if (!next) break
     chosen.push(next)
     const index = remaining.findIndex((candidate) => candidate.id === next.id)
     if (index >= 0) remaining.splice(index, 1)
   }
+  recordUnavoidableNominationReason(
+    state,
+    decisionMakerId,
+    chosen.map(({ id }) => id),
+    candidates,
+    'REPLACEMENT'
+  )
   return chosen
 }
 
@@ -2984,7 +3005,11 @@ function applyVoxNominationResolution(
   })
 }
 
-export function getEligibleNominationTargets(state: GameState, actorId: string): Player[] {
+export function getEligibleNominationTargets(
+  state: GameState,
+  actorId: string,
+  { includeAutomatic = false }: { includeAutomatic?: boolean } = {}
+): Player[] {
   const alive = getAlivePlayers(state)
 
   if (isVoxPopuliActive(state)) {
@@ -3022,7 +3047,7 @@ export function getEligibleNominationTargets(state: GameState, actorId: string):
 
   const canUsePublicAutoNominee =
     state.publicModeEnabled === true && state.doubleEviction?.weekActive !== true
-  if (canUsePublicAutoNominee && state.lastHohCompFinisherId) {
+  if (!includeAutomatic && canUsePublicAutoNominee && state.lastHohCompFinisherId) {
     const forcedUnitIds = new Set(expandCupidIds(state, [state.lastHohCompFinisherId]))
     candidates = candidates.filter((candidate) => !forcedUnitIds.has(candidate.id))
   }
@@ -6854,7 +6879,8 @@ const gameSlice = createSlice({
     /**
      * Resolve the pre-veto public save phase (normal weeks only).
      * The UI calls this with the ID of the nominee to save (highest approval).
-     * Removes the saved player from nomineeIds, records publicSavedNomineeId,
+     * Removes the saved player from the current block without granting Safety
+     * replacement immunity. Records publicSavedNomineeId,
      * clears awaitingPublicSave, and advances the phase to pos_comp_announcement.
      */
     commitPublicSave(state, action: PayloadAction<CommitPublicSavePayload>) {
@@ -12215,7 +12241,16 @@ const gameSlice = createSlice({
             }
           }
           state.nomineeIds = nominees.map((n) => n.id)
-          if (canUsePlannedBlock) {
+          if (
+            !recordUnavoidableNominationReason(
+              state,
+              state.lohId,
+              state.nomineeIds,
+              aiPool,
+              'INITIAL'
+            ) &&
+            canUsePlannedBlock
+          ) {
             const decisionCandidates = aiPool.map((candidate) => ({
               player: candidate,
               ...getNominationTargetBreakdown(state, state.lohId!, candidate),

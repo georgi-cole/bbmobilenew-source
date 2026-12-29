@@ -125,6 +125,9 @@ describe('Down Memory Lane question bank', () => {
     const second = buildMemoryLaneQuestionBank(state, 4242)
     expect(second).toEqual(first)
     expect(first.length).toBeGreaterThanOrEqual(10)
+    const prompts = first.map(({ prompt }) => prompt)
+    expect(prompts).toContain('Day 2 brought the season’s first elimination. Who left the game?')
+    expect(prompts.join(' ')).not.toMatch(/\bweek\b/iu)
     expect(
       first.some(
         (question) =>

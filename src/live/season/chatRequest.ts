@@ -162,6 +162,42 @@ function clock(value: unknown): boolean {
   )
 }
 
+function validNominationRules(value: unknown): boolean {
+  if (
+    !object(value) ||
+    !fields(
+      value,
+      [],
+      [
+        'automaticNomineeId',
+        'opening',
+        'forcedOwnNomineeIds',
+        'publicSavedId',
+        'finalFourSafetyDecides',
+      ]
+    )
+  )
+    return false
+  const {
+    automaticNomineeId,
+    opening,
+    forcedOwnNomineeIds,
+    publicSavedId,
+    finalFourSafetyDecides,
+  } = value
+  return (
+    (automaticNomineeId === undefined || isLiveSeasonId(automaticNomineeId)) &&
+    (publicSavedId === undefined || isLiveSeasonId(publicSavedId)) &&
+    (forcedOwnNomineeIds === undefined || strings(forcedOwnNomineeIds, 12)) &&
+    (finalFourSafetyDecides === undefined || finalFourSafetyDecides === true) &&
+    (opening === undefined ||
+      (object(opening) &&
+        fields(opening, ['slots', 'allChoicesRequired']) &&
+        (opening.slots === 2 || opening.slots === 3) &&
+        typeof opening.allChoicesRequired === 'boolean'))
+  )
+}
+
 function validActorContinuity(actor: Record<string, unknown>): boolean {
   const p = actor.ownNominationPlan
   const d = actor.listenerDisclosure
@@ -409,6 +445,7 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
       [
         'coLohIds',
         'nominationStage',
+        'nominationRules',
         'specialSafety',
         'doubleEviction',
         'socialAvailable',
@@ -438,6 +475,7 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
         strings(c.alliance.memberIds, 24)
       )) ||
     (c.coLohIds !== undefined && !strings(c.coLohIds, 4)) ||
+    (c.nominationRules !== undefined && !validNominationRules(c.nominationRules)) ||
     (c.nominationStage !== undefined &&
       !['opening', 'conditional_replacement', 'replacement', 'locked'].includes(
         String(c.nominationStage)
@@ -621,6 +659,7 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
     return null
   const context = c as unknown as LiveSeasonContext
   const ids = new Set(context.cast.map((p) => p.id))
+  const rules = context.nominationRules
   if (
     ids.size !== context.cast.length ||
     context.cast.filter((p) => p.isHuman).length !== 1 ||
@@ -637,6 +676,12 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
       context.safetyWinnerId,
       context.safetySavedId,
     ].some((id) => id !== null && !ids.has(id)) ||
+    (rules &&
+      ((rules.automaticNomineeId !== undefined && !ids.has(rules.automaticNomineeId)) ||
+        (rules.publicSavedId !== undefined &&
+          (!context.publicVote || !ids.has(rules.publicSavedId))) ||
+        rules.forcedOwnNomineeIds?.some((id) => !ids.has(id) || id === context.actor.id) ||
+        (rules.finalFourSafetyDecides && context.activeIds.length !== 4))) ||
     context.actor.events.some((event) => event.day > context.day) ||
     context.actor.memories.some((memory) => memory.day > context.day) ||
     context.actor.canonicalConversation?.some((entry) => entry.day > context.day) ||

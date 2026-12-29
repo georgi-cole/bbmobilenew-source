@@ -108,9 +108,7 @@ describe('personal NPC season plans', () => {
       const currentTarget = state().game.lohSocialPlan?.currentTargetId
       expect([alternateId, 'blue']).toContain(currentTarget)
       expect(state().game.lohSocialPlan?.disclosedTargetByPlayerId?.human).toBe(primaryId)
-      expect(getEligibleReplacementNominees(state().game).map(({ id }) => id)).not.toContain(
-        primaryId
-      )
+      expect(getEligibleReplacementNominees(state().game).map(({ id }) => id)).toContain(primaryId)
       expect(buildLiveSeasonContext(state(), lohId)?.actor.ownNominationPlan?.targetId).toBe(
         currentTarget
       )

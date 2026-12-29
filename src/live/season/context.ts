@@ -35,6 +35,7 @@ import { getRecordedSafetySaveChoices } from '../../ai/safetyDecision'
 import { canManageAllianceInLiveChat } from './allianceConversation'
 import { buildLivePromises } from './agreements'
 import { projectLiveNominationDisclosures } from './nominationDisclosures'
+import { projectLiveNominationRules } from './nominationRules'
 import { wasMisreadPersonalDisclosure } from './personalDisclosure'
 import {
   hasLiveInvitationTerms,
@@ -754,6 +755,7 @@ export function buildLiveSeasonContext(
     activeIds,
     lohId: game.lohId,
     nominationStage,
+    nominationRules: projectLiveNominationRules(game, targetId, recentResults, activeIds),
     nomineeIds: [...game.nomineeIds],
     safetyWinnerId: game.posWinnerId ?? null,
     safetySavedId: game.povSavedId ?? null,

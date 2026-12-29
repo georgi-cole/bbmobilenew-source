@@ -867,7 +867,10 @@ test.each([false, true])(
                   const ballot = decision.moves.find((move) => move.decision === 'eviction')
                   if (ballot?.targetId && game.nomineeIds.length > 0) {
                     expect(game.nomineeIds).toContain(ballot.targetId)
-                    if (game.publicSavedNomineeId)
+                    if (
+                      game.publicSavedNomineeId &&
+                      !game.nomineeIds.includes(game.publicSavedNomineeId)
+                    )
                       expect(ballot.targetId).not.toBe(game.publicSavedNomineeId)
                     if (game.povSavedId) expect(ballot.targetId).not.toBe(game.povSavedId)
                   }
