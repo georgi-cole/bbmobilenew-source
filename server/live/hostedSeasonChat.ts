@@ -11,6 +11,7 @@ import {
 } from '../../src/live/budget'
 import {
   getLiveSeasonContextKey,
+  matchesLiveSeasonContextKey,
   getVipGameDayReplyLimit,
   isLiveSeasonChatPhase,
   LIVE_REPLY_AD_REWARD,
@@ -965,6 +966,15 @@ export function createHostedSeasonChat({
       currentStatus(state, seasonId, day, vip, activeHousemates)
     const render = (state: HostedLiveState, outcome: Outcome, revoked = false) => {
       const current = chatStatus(state)
+      if (
+        'receipt' in outcome &&
+        isDialogueTurn(turn) &&
+        matchesLiveSeasonContextKey(turn.context, outcome.receipt.contextKey)
+      ) {
+        const contextKey = getLiveSeasonContextKey(turn.context)
+        if (outcome.receipt.contextKey !== contextKey)
+          outcome = { ...outcome, receipt: { ...outcome.receipt, contextKey } }
+      }
       return json({ ...outcome, chat: revoked ? suspended(current) : current })
     }
     const reject = (state: HostedLiveState, reason: string, code = 409) => {

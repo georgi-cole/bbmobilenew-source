@@ -282,6 +282,121 @@ describe('hosted Supabase LIVE pilot', () => {
       body: JSON.stringify(body),
     })
 
+  it.each(['legacy', 'current'] as const)(
+    'delivers three Day 1 replies and recovers a sent reply for the %s app',
+    async (version) => {
+      const fetchProvider = vi.fn<typeof fetch>(async () =>
+        providerResponse(
+          JSON.stringify({ reply: 'I would like to get to know you better.', effect: ZERO })
+        )
+      )
+      const hosted = createHostedSeasonChat({
+        store: hostedStore(),
+        authenticateTester,
+        geminiKey: TEST_KEY,
+        fetchProvider,
+      })
+      const c = context({ language: 'en', lohId: null, immuneIds: [] })
+      const rules = { opening: { slots: 2, allChoicesRequired: false } }
+      if (version === 'current') c.nominationRules = rules
+      // Keep the installed app's array format independent of the server helper.
+      const fields = [
+        c.seasonId,
+        c.day,
+        c.phase,
+        c.humanId,
+        true,
+        false,
+        c.actor.id,
+        c.activeIds,
+        null,
+        [],
+        ...(version === 'current' ? [rules] : []),
+        null,
+        null,
+        [],
+        [],
+        [],
+        true,
+        false,
+        [],
+        null,
+        false,
+        true,
+        JSON.stringify(c.actor),
+        null,
+      ]
+      const expectedKey = JSON.stringify(fields)
+      const prompts = [
+        'I enjoyed the way you handled yourself in there.',
+        'I have been watching your game and I am honestly impressed.',
+        'Do u mind if we got to know each other better?',
+      ]
+      for (const [index, text] of prompts.entries()) {
+        const turn = command(`same-phase-${index}`, c, text)
+        const result = await (await hosted(post('chat', turn))).json()
+        expect(result).toMatchObject({
+          status: 'ok',
+          receipt: {
+            requestId: turn.requestId,
+            day: 1,
+            phase: 'social_1',
+            contextKey: expectedKey,
+          },
+        })
+        clock += 45_000
+        const recovered = await (await hosted(post('check-reply', turn))).json()
+        expect(recovered).toMatchObject({ status: 'ok', receipt: result.receipt })
+      }
+      expect(fetchProvider).toHaveBeenCalledTimes(3)
+    }
+  )
+
+  it('repairs a cached reply created during the incompatible rollout without serving it to a different turn', async () => {
+    const store = hostedStore()
+    const commit = store.commit.bind(store)
+    const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+    const turn = command('sent-during-deploy', { lohId: null })
+    store.commit = async (owner, season, revision, global, state) => {
+      const row = state.requests.find(({ id }) => id === turn.requestId)
+      if (row?.outcome && 'receipt' in row.outcome) {
+        const originalScope = JSON.parse(row.outcome.receipt.contextKey) as unknown[]
+        originalScope.splice(10, 0, null)
+        row.outcome.receipt.contextKey = JSON.stringify(originalScope)
+      }
+      return commit(owner, season, revision, global, state)
+    }
+    const hosted = createHostedSeasonChat({
+      store,
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const first = await (await hosted(post('chat', turn))).json()
+    expect(first).toMatchObject({ status: 'ok' })
+    const cached = (await store.read('tester', turn.context.seasonId, 1))?.season?.requests[0]
+      .outcome
+    expect(cached).toMatchObject({
+      status: 'ok',
+      receipt: { contextKey: getLiveSeasonContextKey(turn.context, true) },
+    })
+    const replay = await (await hosted(post('check-reply', turn))).json()
+    expect(replay).toMatchObject({
+      status: 'ok',
+      receipt: { contextKey: getLiveSeasonContextKey(turn.context) },
+    })
+    const modified = await (
+      await hosted(
+        post('check-reply', {
+          ...turn,
+          context: { ...turn.context, phase: 'social_2' },
+        })
+      )
+    ).json()
+    expect(modified).toMatchObject({ status: 'rejected', reason: 'idempotency_conflict' })
+    expect(fetchProvider).toHaveBeenCalledOnce()
+  })
+
   it.each([true, false])(
     'replays Aria’s Day 3 follow-ups without model calls (decision markers: %s)',
     async (markers) => {

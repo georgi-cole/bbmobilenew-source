@@ -2,7 +2,7 @@ import type { AppDispatch, RootState } from '../../store/store'
 import { markLiveSeasonReplyApplied, spendWeekendSocialResources } from '../../store/gameSlice'
 import { applyEnergyDelta, recordSocialAction } from '../../social/socialSlice'
 import { isUnrequestedSocialIntent } from './personalDisclosure'
-import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
+import { buildLiveSeasonContext } from './context'
 import {
   executeLiveConversationCommand,
   readPrivateGameVotePromise,
@@ -12,7 +12,11 @@ import { recordLiveConversationEntry } from './conversationState'
 import { applyLiveSeasonReplyEffect } from './effects'
 import { readOwnAllianceDeparture } from './allianceDeparture'
 import { canApplyLiveSeasonReply } from './receiptScope'
-import type { LiveSeasonReplyEffect, LiveSeasonReplyReceipt } from './protocol'
+import {
+  matchesLiveSeasonContextKey,
+  type LiveSeasonReplyEffect,
+  type LiveSeasonReplyReceipt,
+} from './protocol'
 import { normalizeLivePrivateIntent, type LiveConversationEntry } from './conversationTypes'
 import { conversationWithoutVotePromise, votePromiseQuestion } from './votePromiseIntent'
 import { getLiveSocialResources, liveChatSocialEnergyNotice } from './socialResources'
@@ -86,7 +90,7 @@ export function applyLiveConversationReceipt(
       JSON.stringify([...(receipt.audienceIds ?? [])].sort()) !==
         JSON.stringify([...context.alliance.memberIds].sort())) ||
     !canApplyLiveSeasonReply(state.game, receipt) ||
-    getLiveSeasonContextKey(context) !== receipt.contextKey
+    !matchesLiveSeasonContextKey(context, receipt.contextKey)
   ) {
     const stale: LiveConversationEntry = {
       ...entry,
