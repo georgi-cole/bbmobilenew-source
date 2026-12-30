@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import MinigameHost, { type MinigameParticipant } from '../../components/MinigameHost/MinigameHost'
 import { getAll as getAllHouseguests } from '../../data/houseguests'
 import { getAllGames, type GameRegistryEntry } from '../../minigames/registry'
+import { loadOnlineMinigameCatalog, makeOnlineGameEntry } from '../../minigames/onlineRotation'
 import { isSocialChallengeGameKey } from '../../minigames/socialChallenges/shared'
 import { setPhase } from '../../store/gameSlice'
 import { store } from '../../store/store'
@@ -77,9 +78,26 @@ function formatGameLabel(game: GameRegistryEntry | null): string {
 export default function MinigameLab({ keyboardGamesOnly = false }: MinigameLabProps) {
   const params = useMemo(() => getRouteSearchParams(), [])
   const testCompetitionContext = params.get('testCompetitionContext')
+  const [onlineGames, setOnlineGames] = useState<GameRegistryEntry[]>([])
+  const [onlineLoaded, setOnlineLoaded] = useState(false)
+  const [loadOnline, setLoadOnline] = useState(
+    () => params.get('game')?.startsWith('online:') || getRouteFlag('online')
+  )
+  useEffect(() => {
+    if (!import.meta.env.DEV || keyboardGamesOnly || !loadOnline) return
+    let active = true
+    void loadOnlineMinigameCatalog().then((catalog) => {
+      if (!active) return
+      setOnlineGames((catalog?.games ?? []).map((game) => makeOnlineGameEntry(game, 'quickTap')))
+      setOnlineLoaded(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [keyboardGamesOnly, loadOnline])
   const activeGames = useMemo(
     () =>
-      getAllGames()
+      [...getAllGames(), ...onlineGames]
         .filter((game) => !game.retired || game.vipOnly)
         .filter(
           (game) =>
@@ -91,7 +109,7 @@ export default function MinigameLab({ keyboardGamesOnly = false }: MinigameLabPr
           const titleDiff = left.title.localeCompare(right.title)
           return titleDiff !== 0 ? titleDiff : left.key.localeCompare(right.key)
         }),
-    [keyboardGamesOnly]
+    [keyboardGamesOnly, onlineGames]
   )
 
   const initialGameKey = params.get('game') ?? activeGames[0]?.key ?? ''
@@ -122,11 +140,14 @@ export default function MinigameLab({ keyboardGamesOnly = false }: MinigameLabPr
   const freezeEnabled = getRouteFlag('freeze')
   const capitalizationContext =
     params.get('context') === 'battleBack' ? ('battleBack' as const) : undefined
+  const requestedOnline = selectedGameKey.startsWith('online:')
   const selectedGame =
-    activeGames.find((game) => game.key === selectedGameKey) ?? activeGames[0] ?? null
+    activeGames.find((game) => game.key === selectedGameKey) ??
+    (requestedOnline ? null : (activeGames[0] ?? null))
   const socialChallenge = selectedGame && isSocialChallengeGameKey(selectedGame.key)
-  const minimumPlayers = (socialChallenge ? selectedGame.minPlayers : undefined) ?? MIN_PLAYERS
-  const maximumPlayers = (socialChallenge ? selectedGame.maxPlayers : undefined) ?? MAX_PLAYERS
+  const hasRosterBounds = socialChallenge || selectedGame?.online != null
+  const minimumPlayers = (hasRosterBounds ? selectedGame?.minPlayers : undefined) ?? MIN_PLAYERS
+  const maximumPlayers = (hasRosterBounds ? selectedGame?.maxPlayers : undefined) ?? MAX_PLAYERS
   const previewPlayerCount = clamp(playerCount, minimumPlayers, maximumPlayers)
   const usesPortraitRoster =
     !!socialChallenge ||
@@ -220,6 +241,13 @@ export default function MinigameLab({ keyboardGamesOnly = false }: MinigameLabPr
   if (isMinimized) {
     return (
       <main className="minigame-lab minigame-lab--minimized" data-testid="minigame-lab">
+        {requestedOnline && !selectedGame && (
+          <p role="status">
+            {onlineLoaded
+              ? 'The requested online game is unavailable.'
+              : 'Loading published online game…'}
+          </p>
+        )}
         {selectedGame && (
           <MinigameHost
             key={previewKey}
@@ -311,6 +339,16 @@ export default function MinigameLab({ keyboardGamesOnly = false }: MinigameLabPr
         </div>
 
         <div className="minigame-lab__controls">
+          {!keyboardGamesOnly && !onlineLoaded && (
+            <button
+              type="button"
+              className="minigame-lab__restart"
+              disabled={loadOnline}
+              onClick={() => setLoadOnline(true)}
+            >
+              {loadOnline ? 'Loading GitHub games…' : 'Load GitHub games'}
+            </button>
+          )}
           <label className="minigame-lab__field">
             <span>Game</span>
             <select
@@ -318,6 +356,11 @@ export default function MinigameLab({ keyboardGamesOnly = false }: MinigameLabPr
               onChange={handleGameChange}
               aria-label="Selected game"
             >
+              {requestedOnline && !selectedGame && (
+                <option value="">
+                  {onlineLoaded ? 'Online game unavailable' : 'Loading online game…'}
+                </option>
+              )}
               {activeGames.map((game) => (
                 <option key={game.key} value={game.key}>
                   {game.title}

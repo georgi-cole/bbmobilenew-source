@@ -2,6 +2,13 @@ import { Capacitor } from '@capacitor/core'
 import { useEffect, useRef } from 'react'
 import { loadPublishedOnlineMinigameHtml } from '../content/publishedContent'
 import type { OnlineMinigameLaunch } from './onlineRotation'
+import type { ReactMinigameCompletion } from './competitionResult'
+import type { MinigameStrategicContext } from '../ai/competition/allianceMinigameStrategy'
+import {
+  createOnlineStandingsContext,
+  parseOnlineStandings,
+  type OnlineParticipant,
+} from './onlineStandings'
 
 const START_TIMEOUT_MS = 3_000
 const FINISH_GRACE_MS = 1_500
@@ -34,6 +41,8 @@ export default function OnlineMinigameFrame({
   title,
   seed,
   timeLimitMs,
+  participants,
+  strategy,
   onStart,
   onFinish,
   onUnavailable,
@@ -42,16 +51,20 @@ export default function OnlineMinigameFrame({
   title: string
   seed: number
   timeLimitMs: number
+  participants: readonly OnlineParticipant[]
+  strategy: MinigameStrategicContext
   onStart: () => void
-  onFinish: (score: number) => void
+  onFinish: (score: number, completion?: ReactMinigameCompletion) => void
   onUnavailable: () => void
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const callbacks = useRef({ onStart, onFinish, onUnavailable })
+  const launchInputs = useRef({ participants, strategy })
 
   useEffect(() => {
     callbacks.current = { onStart, onFinish, onUnavailable }
-  }, [onStart, onFinish, onUnavailable])
+    launchInputs.current = { participants, strategy }
+  }, [onStart, onFinish, onUnavailable, participants, strategy])
 
   useEffect(() => {
     const element = frame.current
@@ -59,41 +72,55 @@ export default function OnlineMinigameFrame({
     let stopped = false
     let started = false
     let timeout: ReturnType<typeof setTimeout> | undefined
+    const standings = game.mode === 'standings'
+    const context = standings
+      ? createOnlineStandingsContext(
+          game,
+          launchInputs.current.participants,
+          seed,
+          launchInputs.current.strategy
+        )
+      : null
 
-    function finish(score?: number) {
+    function finish(score?: number, completion?: ReactMinigameCompletion) {
       if (stopped) return
       stopped = true
       clearTimeout(timeout)
       if (score === undefined) callbacks.current.onUnavailable()
-      else callbacks.current.onFinish(score)
+      else callbacks.current.onFinish(score, completion)
     }
 
     const handleMessage = (event: MessageEvent) => {
       const target = element.contentWindow
       if (stopped || !target || event.source !== target || event.origin !== 'null') return
-      const { type, score } = event.data ?? {}
+      const { type, score, results } = event.data ?? {}
       if (type === 'big-eye:minigame:unavailable') finish()
       if (type === 'big-eye:minigame:ready' && !started) {
         started = true
         clearTimeout(timeout)
         timeout = setTimeout(finish, timeLimitMs + FINISH_GRACE_MS)
         callbacks.current.onStart()
-        target.postMessage({ type: 'big-eye:minigame:start', seed, timeLimitMs }, '*')
+        target.postMessage({ type: 'big-eye:minigame:start', seed, timeLimitMs, ...context }, '*')
       }
-      if (
-        started &&
-        type === 'big-eye:minigame:complete' &&
-        typeof score === 'number' &&
-        Number.isFinite(score) &&
-        score >= 0 &&
-        score <= 100
-      ) {
-        finish(score)
+      if (started && type === 'big-eye:minigame:complete') {
+        if (context) {
+          const completion = parseOnlineStandings(results, game, context)
+          if (completion && completion.rawValue !== undefined)
+            finish(completion.rawValue, completion)
+          else finish()
+        } else if (
+          typeof score === 'number' &&
+          Number.isFinite(score) &&
+          score >= 0 &&
+          score <= 100
+        ) {
+          finish(score)
+        }
       }
     }
 
     const iosBridgeGuard = Reflect.get(window, 'BigEyeOnlineMinigameBridgeGuard') === true
-    if (Capacitor.getPlatform() === 'ios' && !iosBridgeGuard) {
+    if ((standings && !context) || (Capacitor.getPlatform() === 'ios' && !iosBridgeGuard)) {
       finish()
       return
     }
@@ -122,7 +149,7 @@ export default function OnlineMinigameFrame({
       title={title}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
-      style={{ display: 'block', width: '100%', height: '100%', border: 0 }}
+      style={{ display: 'block', width: '100%', height: '100%', border: 0, background: '#090b16' }}
     />
   )
 }

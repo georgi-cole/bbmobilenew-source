@@ -1,4 +1,5 @@
 import { createHash, webcrypto } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { configureStore } from '@reduxjs/toolkit'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -54,6 +55,38 @@ function competition(phase: RootState['game']['phase']) {
 }
 
 describe('published online minigames', () => {
+  it('covers every actual 4–16 player bracket with the same 50/50 source chance', () => {
+    const source = JSON.parse(
+      readFileSync('content/online-minigames.json', 'utf8')
+    ) as OnlineMinigameCatalog
+    const published = parseOnlineMinigameCatalog({
+      ...source,
+      games: source.games.map((game) => {
+        const body = readFileSync(`content/online-minigames/${game.id}/index.html`)
+        return {
+          ...game,
+          revision: createHash('sha256').update(body).digest('hex'),
+          bytes: body.length,
+        }
+      }),
+    })!
+    expect(published.onlineChance).toBe(0.5)
+    const bundled = getGame('quickTap')!
+    for (let participantCount = 4; participantCount <= 16; participantCount++) {
+      const expected =
+        participantCount <= 6
+          ? 'glass-bloom'
+          : participantCount <= 9
+            ? 'nothing-to-declare'
+            : 'splashback'
+      const picks = Array.from({ length: 1000 }, (_, seed) =>
+        pickOnlineMinigame({ catalog: published, bundled, seed, participantCount, playedKeys: [] })
+      ).filter((game) => game.online)
+      expect(picks.length).toBeGreaterThan(450)
+      expect(picks.length).toBeLessThan(550)
+      expect(new Set(picks.map((game) => game.key))).toEqual(new Set([`online:${expected}`]))
+    }
+  })
   it('accepts an empty catalog and rejects unsafe identifiers and duplicates', () => {
     expect(parseOnlineMinigameCatalog({ ...catalog, games: [] })?.games).toEqual([])
     expect(parseOnlineMinigameCatalog({ ...catalog, games: [entry, entry] })).toBeNull()
@@ -71,7 +104,7 @@ describe('published online minigames', () => {
     }
     const selections = Array.from({ length: 1_000 }, (_, seed) => {
       const pick = (source: OnlineMinigameCatalog) =>
-        pickOnlineMinigame({ catalog: source, seed, bundled, playedKeys: [] })
+        pickOnlineMinigame({ catalog: source, seed, bundled, playedKeys: [], participantCount: 8 })
       const first = pick(catalog)
       expect(Boolean(first.online)).toBe(Boolean(pick(twentyGames).online))
       return first
@@ -84,7 +117,13 @@ describe('published online minigames', () => {
 
   it('keeps the exact bundled game when offline or no game matches the category', () => {
     const bundled = getGame('quickTap')!
-    const opts = { catalog: { ...catalog, onlineChance: 1 }, seed: 1, bundled, playedKeys: [] }
+    const opts = {
+      catalog: { ...catalog, onlineChance: 1 },
+      seed: 1,
+      bundled,
+      playedKeys: [],
+      participantCount: 8,
+    }
     expect(pickOnlineMinigame({ ...opts, category: 'trivia' })).toBe(bundled)
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     try {
@@ -92,6 +131,44 @@ describe('published online minigames', () => {
     } finally {
       online.mockRestore()
     }
+  })
+
+  it('uses the actual contestant count, not the house size, and preserves native points', () => {
+    const game = {
+      ...entry,
+      mode: 'standings' as const,
+      minPlayers: 7,
+      maxPlayers: 9,
+      roundCount: 'opponents' as const,
+    }
+    const next = { schemaVersion: 2 as const, onlineChance: 1, games: [game] }
+    expect(parseOnlineMinigameCatalog(next)).toEqual(next)
+    expect(parseOnlineMinigameCatalog({ ...next, schemaVersion: 1 })).toBeNull()
+    expect(parseOnlineMinigameCatalog({ ...next, games: [{ ...game, minPlayers: 3 }] })).toBeNull()
+    expect(parseOnlineMinigameCatalog({ ...next, games: [{ ...game, maxPlayers: 6 }] })).toBeNull()
+    expect(parseOnlineMinigameCatalog({ ...next, games: [{ ...game, roundCount: 0 }] })).toBeNull()
+    const bundled = getGame('quickTap')!
+    for (const participantCount of [4, 6, 10, 16]) {
+      expect(
+        pickOnlineMinigame({ catalog: next, seed: 1, bundled, playedKeys: [], participantCount })
+      ).toBe(bundled)
+    }
+    for (const participantCount of [7, 8, 9]) {
+      expect(
+        pickOnlineMinigame({ catalog: next, seed: 1, bundled, playedKeys: [], participantCount })
+      ).toMatchObject({
+        key: 'online:test-game',
+        authoritative: true,
+        scoringParams: { minRaw: 0 },
+        online: { mode: 'standings', minPlayers: 7, maxPlayers: 9, roundCount: 'opponents' },
+      })
+    }
+    const { store, participants } = competition('pos_comp')
+    expect(
+      store.dispatch(
+        startChallenge(104, participants.slice(0, 6), { prizeType: 'POS', onlineCatalog: next })
+      ).online
+    ).toBeUndefined()
   })
 
   it('requires the exact published bytes before running a game', async () => {

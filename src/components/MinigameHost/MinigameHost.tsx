@@ -1065,18 +1065,26 @@ export default function MinigameHost({
           title={game.title}
           seed={seed}
           timeLimitMs={game.timeLimitMs}
+          participants={participants ?? []}
+          strategy={strategicContext}
           onStart={() => {
             if (!isActiveAttempt()) return
             store.dispatch(markOnlineChallengeStarted({ id: sessionId, number: attempt }))
             void persistCompetitionCheckpoint()
           }}
-          onFinish={(value) => handleAttemptComplete({ value })}
+          onFinish={(value, completion) => {
+            if (!isActiveAttempt()) return
+            if (completion) showReactResult(value, undefined, completion)
+            else handleAttemptComplete({ value })
+          }}
           onUnavailable={() => {
             if (!isActiveAttempt()) return
             if (
               store.dispatch(replaceUnavailableOnlineChallenge({ id: sessionId, number: attempt }))
             ) {
               void persistCompetitionCheckpoint()
+            } else if (gameOptions.labPreview) {
+              handleAttemptQuit({ value: 0 })
             }
           }}
         />

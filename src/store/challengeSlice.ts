@@ -864,6 +864,7 @@ export const startChallenge =
         category: categoryByMode[mode] ?? opts.category,
         excludedKeys: opts.excludeKeys,
         playedKeys: allHistoryGameKeys,
+        participantCount: finalParticipants.length,
       })
     }
     // Derive a per-challenge seed from the base seed + game key hash.

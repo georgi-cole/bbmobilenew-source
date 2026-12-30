@@ -1,6 +1,7 @@
 import {
   parseOnlineMinigameCatalog,
   type OnlineMinigameAsset,
+  type OnlineMinigame,
   type OnlineMinigameCatalog,
 } from '../content/onlineMinigameCatalog'
 import { loadPublishedJson, USE_PUBLISHED_CONTENT } from '../content/publishedContent'
@@ -9,6 +10,10 @@ import type { GameCategory, GameRegistryEntry } from './registryBase'
 
 export interface OnlineMinigameLaunch extends OnlineMinigameAsset {
   fallbackGameKey: string
+  mode?: OnlineMinigame['mode']
+  roundCount?: OnlineMinigame['roundCount']
+  minPlayers?: number
+  maxPlayers?: number
 }
 
 export const USE_ONLINE_MINIGAMES =
@@ -33,6 +38,7 @@ export function pickOnlineMinigame({
   category,
   excludedKeys,
   playedKeys,
+  participantCount,
 }: {
   catalog: OnlineMinigameCatalog
   seed: number
@@ -40,6 +46,7 @@ export function pickOnlineMinigame({
   category?: GameCategory
   excludedKeys?: string[]
   playedKeys: string[]
+  participantCount: number
 }): GameRegistryEntry {
   if (globalThis.navigator?.onLine === false) return bundled
   const sourceRoll = mulberry32(seed ^ 0x02e5be29)()
@@ -47,7 +54,10 @@ export function pickOnlineMinigame({
 
   const eligible = catalog.games.filter(
     (game) =>
-      (!category || game.category === category) && !excludedKeys?.includes(`online:${game.id}`)
+      (!category || game.category === category) &&
+      !excludedKeys?.includes(`online:${game.id}`) &&
+      participantCount >= (game.minPlayers ?? 4) &&
+      participantCount <= (game.maxPlayers ?? 16)
   )
   const unplayed = eligible.filter((game) => !playedKeys.includes(`online:${game.id}`))
   const pool = unplayed.length ? unplayed : eligible
@@ -55,6 +65,15 @@ export function pickOnlineMinigame({
   const game = pool[Math.floor(gameRoll * pool.length)]
   if (!game) return bundled
 
+  return makeOnlineGameEntry(game, bundled.key)
+}
+
+/** Shared by campaign rotation and the development minigame lab. */
+export function makeOnlineGameEntry(
+  game: OnlineMinigame,
+  fallbackGameKey: string
+): GameRegistryEntry {
+  const standings = game.mode === 'standings'
   return {
     key: `online:${game.id}`,
     title: game.title,
@@ -63,11 +82,21 @@ export function pickOnlineMinigame({
     metricKind: 'points',
     metricLabel: 'Points',
     timeLimitMs: game.timeLimitMs,
-    authoritative: false,
+    authoritative: standings,
     scoringAdapter: 'raw',
-    scoringParams: { minRaw: 0, maxRaw: 100 },
+    scoringParams: standings ? { minRaw: 0 } : { minRaw: 0, maxRaw: 100 },
     implementation: 'online',
-    online: { revision: game.revision, bytes: game.bytes, fallbackGameKey: bundled.key },
+    online: {
+      revision: game.revision,
+      bytes: game.bytes,
+      fallbackGameKey,
+      mode: game.mode,
+      roundCount: game.roundCount,
+      minPlayers: game.minPlayers,
+      maxPlayers: game.maxPlayers,
+    },
+    minPlayers: game.minPlayers,
+    maxPlayers: game.maxPlayers,
     legacy: false,
     weight: 1,
     category: game.category,
