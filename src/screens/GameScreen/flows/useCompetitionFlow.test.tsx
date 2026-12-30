@@ -9,6 +9,7 @@ import profilesReducer, { createProfile } from '../../../store/profilesSlice'
 import challengeReducer, { setPendingChallenge } from '../../../store/challengeSlice'
 import { getGame } from '../../../minigames/registry'
 import type { RootState } from '../../../store/store'
+import { readPublishedResults } from '../../../store/publishedResults'
 import { useCompetitionFlow } from './useCompetitionFlow'
 
 describe('competition result ceremony handoff', () => {
@@ -62,6 +63,7 @@ describe('competition result ceremony handoff', () => {
       }
     )
 
+    expect(readPublishedResults(store.getState().game)).toEqual([])
     act(() => result.current.handleChallengeDone(0, false))
 
     expect(result.current.pendingWinnerCeremony?.winnerId).toBe(players[1].id)
@@ -72,10 +74,19 @@ describe('competition result ceremony handoff', () => {
       'nominated',
     ])
     expect(store.getState().game.voxPopuli?.autoNomineeId).toBeNull()
+    const announced = readPublishedResults(store.getState().game)
+    expect(announced).toEqual([
+      expect.objectContaining({
+        kind: 'immunity',
+        actorIds: [players[1].id],
+        lastPlaceId: players[0].id,
+      }),
+    ])
 
     act(() => result.current.handleWinnerCeremonyDone())
 
     expect(store.getState().game.voxPopuli?.autoNomineeId).toBe(players[0].id)
+    expect(readPublishedResults(store.getState().game)).toEqual(announced)
   })
 
   it.each([
@@ -140,8 +151,17 @@ describe('competition result ceremony handoff', () => {
           ),
         }
       )
+      expect(readPublishedResults(store.getState().game)).toEqual([])
       act(() => result.current.handleChallengeDone(0, partial))
       expect(result.current.pendingWinnerCeremony?.winnerId).toBe(players[1].id)
+      const announced = readPublishedResults(store.getState().game)
+      expect(announced).toEqual([
+        expect.objectContaining({
+          kind: prizeType === 'LOH' ? 'loh' : 'safety',
+          actorIds: [players[1].id],
+        }),
+      ])
+      expect(announced[0]).not.toHaveProperty('lastPlaceId')
       expect(
         prizeType === 'LOH' ? store.getState().game.lohId : store.getState().game.posWinnerId
       ).toBeNull()
@@ -198,6 +218,7 @@ describe('competition result ceremony handoff', () => {
       expect(
         prizeType === 'LOH' ? store.getState().game.lohId : store.getState().game.posWinnerId
       ).toBe(players[1].id)
+      expect(readPublishedResults(store.getState().game)).toEqual(announced)
       if (!leave) expect(result.current.pendingWinnerCeremony).toBeNull()
       act(() => result.current.handleWinnerCeremonyDone())
       expect(
@@ -265,6 +286,9 @@ it.each([1, 2, 3] as const)(
     expect(store.getState().challenge.pending).toBeNull()
     expect(store.getState().game.phase).not.toBe(`final3_comp${part}_minigame`)
     const committedGame = store.getState().game
+    expect(readPublishedResults(committedGame)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ contestPart: part, actorIds: [ids[1]] })])
+    )
     act(() => done())
     expect(store.getState().challenge.pending).toBeNull()
     expect(store.getState().game).toBe(committedGame)

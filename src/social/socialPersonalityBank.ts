@@ -91,6 +91,82 @@ export const SOCIAL_PERSONALITY_BANK: Record<string, Partial<SocialPersonality>>
   },
 }
 
+const HOUSEMATE_CHARACTER_TRAITS: Record<string, Partial<SocialPersonality>> = {
+  kian: {
+    warmth: 0.8,
+    loyalty: 0.82,
+    assertiveness: 0.57,
+    emotionalReactivity: 0.52,
+    strategicCalculation: 0.68,
+    gossipPropensity: 0.34,
+    riskTolerance: 0.4,
+    forgiveness: 0.68,
+    socialEnergy: 0.75,
+    deceptionComfort: 0.25,
+    publicConflictComfort: 0.32,
+    dramaSeeking: 0.16,
+  },
+  lux: {
+    warmth: 0.46,
+    loyalty: 0.7,
+    assertiveness: 0.64,
+    emotionalReactivity: 0.5,
+    strategicCalculation: 0.75,
+    gossipPropensity: 0.18,
+    riskTolerance: 0.58,
+    forgiveness: 0.35,
+    socialEnergy: 0.53,
+    deceptionComfort: 0.55,
+    publicConflictComfort: 0.31,
+    dramaSeeking: 0.12,
+  },
+  zed: {
+    warmth: 0.26,
+    loyalty: 0.36,
+    assertiveness: 0.65,
+    emotionalReactivity: 0.23,
+    strategicCalculation: 0.95,
+    gossipPropensity: 0.25,
+    riskTolerance: 0.66,
+    forgiveness: 0.41,
+    socialEnergy: 0.47,
+    deceptionComfort: 0.64,
+    publicConflictComfort: 0.47,
+    dramaSeeking: 0.12,
+  },
+  kai: { warmth: 0.48, strategicCalculation: 0.83, gossipPropensity: 0.36 },
+  ivy: { warmth: 0.65, strategicCalculation: 0.65, forgiveness: 0.64 },
+  ash: { loyalty: 0.76, assertiveness: 0.29, socialEnergy: 0.35, publicConflictComfort: 0.14 },
+  remy: { warmth: 0.68, loyalty: 0.44, socialEnergy: 0.83, deceptionComfort: 0.7 },
+  blue: { loyalty: 0.68, strategicCalculation: 0.76, gossipPropensity: 0.29, socialEnergy: 0.39 },
+  jax: { warmth: 0.7, assertiveness: 0.76, publicConflictComfort: 0.57, riskTolerance: 0.78 },
+  echo: { warmth: 0.68, loyalty: 0.73, publicConflictComfort: 0.26, socialEnergy: 0.38 },
+  vee: { warmth: 0.76, assertiveness: 0.44, strategicCalculation: 0.8, socialEnergy: 0.67 },
+  sol: { warmth: 0.81, emotionalReactivity: 0.56, forgiveness: 0.74, socialEnergy: 0.83 },
+  quinn: {
+    warmth: 0.39,
+    emotionalReactivity: 0.25,
+    strategicCalculation: 0.88,
+    deceptionComfort: 0.78,
+  },
+  aria: { warmth: 0.77, loyalty: 0.73, assertiveness: 0.43, publicConflictComfort: 0.28 },
+  dex: { warmth: 0.4, assertiveness: 0.6, strategicCalculation: 0.79, dramaSeeking: 0.12 },
+  rune: {
+    warmth: 0.65,
+    emotionalReactivity: 0.78,
+    gossipPropensity: 0.23,
+    publicConflictComfort: 0.3,
+  },
+  bea: { warmth: 0.86, loyalty: 0.78, emotionalReactivity: 0.59, forgiveness: 0.74 },
+  nico: { warmth: 0.72, assertiveness: 0.58, gossipPropensity: 0.58, deceptionComfort: 0.72 },
+  lia: { warmth: 0.69, loyalty: 0.79, emotionalReactivity: 0.32, strategicCalculation: 0.71 },
+  ali: { warmth: 0.73, loyalty: 0.77, assertiveness: 0.38, publicConflictComfort: 0.28 },
+  noa: { warmth: 0.84, loyalty: 0.75, gossipPropensity: 0.32, socialEnergy: 0.65 },
+  pax: { warmth: 0.77, emotionalReactivity: 0.34, strategicCalculation: 0.72, forgiveness: 0.77 },
+  rey: { warmth: 0.86, loyalty: 0.76, forgiveness: 0.72, socialEnergy: 0.75 },
+  bella: { warmth: 0.8, loyalty: 0.81, assertiveness: 0.63, socialEnergy: 0.81 },
+}
+
 function hashUnit(seed: string, salt: number): number {
   let hash = 2166136261 ^ salt
   for (let index = 0; index < seed.length; index += 1) {
@@ -119,6 +195,11 @@ function generatedProfile(playerId: string): SocialPersonality {
   }
 }
 
-export function getSocialPersonality(playerId: string): SocialPersonality {
-  return { ...generatedProfile(playerId), ...(SOCIAL_PERSONALITY_BANK[playerId] ?? {}) }
+export function getSocialPersonality(playerId: string, characterAware = false): SocialPersonality {
+  const bank =
+    characterAware && Object.hasOwn(HOUSEMATE_CHARACTER_TRAITS, playerId)
+      ? HOUSEMATE_CHARACTER_TRAITS
+      : SOCIAL_PERSONALITY_BANK
+  const overrides = Object.hasOwn(bank, playerId) ? bank[playerId] : undefined
+  return { ...generatedProfile(playerId), ...overrides }
 }

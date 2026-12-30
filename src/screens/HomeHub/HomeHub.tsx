@@ -714,7 +714,7 @@ export default function HomeHub() {
           if (live) {
             withLiveSeasonLaunch(() => {
               dispatch(resetGame(savedArchives))
-              dispatch(configureLiveSeason({ houseStories: true }))
+              dispatch(configureLiveSeason({ houseStories: true, houseStoryVersion: 2 }))
             })
             return
           }

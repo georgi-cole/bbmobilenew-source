@@ -420,7 +420,17 @@ export class LiveSeasonClient {
       (!text.trim() || text.length > LIVE_SEASON_TEST_POLICY.maxTextCharacters)
     )
       throw new Error('invalid_message')
-    const request = prepareLiveSeasonChatRequest({ requestId, kind, text: text.trim(), context })
+    const compatible = { ...context }
+    if (this.state.session?.publishedResultsVersion !== 1) {
+      delete compatible.publishedResults
+      delete compatible.housemateMood
+    } else compatible.publishedResults ??= []
+    const request = prepareLiveSeasonChatRequest({
+      requestId,
+      kind,
+      text: text.trim(),
+      context: compatible,
+    })
     if (!request) {
       this.update({ error: 'invalid_command' })
       throw new Error('invalid_command')

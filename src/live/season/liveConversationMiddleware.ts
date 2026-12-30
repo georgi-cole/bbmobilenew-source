@@ -2,13 +2,18 @@ import type { Middleware } from '@reduxjs/toolkit'
 import type { AppDispatch, RootState } from '../../store/store'
 import { resolveLanguagePreference } from '../../i18n/languages'
 import { addTvEvent } from '../../store/gameSlice'
-import { commitRealityDomainUpdate } from '../../social/socialSlice'
+import { createDraft, finishDraft } from 'immer'
+import {
+  applyScheduledIncomingInteractionDelivery,
+  commitRealityDomainUpdate,
+} from '../../social/socialSlice'
 import { processLiveConversationTasks } from './tasks'
 import { reconcileLiveVotePromises } from './votePromises'
 import { recordLiveConversationEntry } from './conversationState'
 import { shareLiveAllianceConversation } from './groupMemory'
 import { advanceLiveHouseStories } from './houseStories'
 import { houseStoryBeatText } from './houseStoryCopy'
+import { expireBackgroundExchanges } from '../../social/reality/backgroundExchange'
 
 /** Conversation work follows the normal game clock and the actual ballot. */
 export const liveConversationMiddleware: Middleware = (store) => {
@@ -51,6 +56,48 @@ export const liveConversationMiddleware: Middleware = (store) => {
     }
     const result = next(action)
     const after = getState()
+    if (
+      after.game.liveSeason?.houseStoryVersion === 2 &&
+      applyScheduledIncomingInteractionDelivery.match(action) &&
+      action.payload.deliveries.some(({ interaction }) => interaction.payload?.backgroundThreadId)
+    ) {
+      const humanId = after.game.players.find(({ isUser }) => isUser)?.id
+      if (humanId) {
+        const domain = createDraft(after.social.reality)
+        const { week: day, phase, deliveries } = action.payload
+        for (const { interaction } of deliveries) {
+          const id = interaction.payload?.backgroundThreadId
+          const thread = typeof id === 'string' ? domain.threads[id] : undefined
+          const campaign = thread?.backgroundExchange
+          if (
+            !thread ||
+            !campaign ||
+            campaign.sourceTargetId !== interaction.fromId ||
+            campaign.subjectId !== humanId ||
+            campaign.relays.some((relay) => relay.recipientId === humanId)
+          )
+            continue
+          campaign.relays.push({ speakerId: interaction.fromId, recipientId: humanId })
+          thread.stage = 'WARNING_SHARED'
+          thread.houseStoryBeats ??= []
+          thread.houseStoryBeats.push({
+            day,
+            phase,
+            kind: 'incoming_warning',
+            eventId: interaction.id,
+            actorId: interaction.fromId,
+            targetId: humanId,
+            subjectId: campaign.sourceActorId,
+            visibility: 'PAIR_ONLY',
+          })
+        }
+        const updated = finishDraft(domain)
+        if (updated !== after.social.reality)
+          store.dispatch(
+            commitRealityDomainUpdate({ domain: updated, changedRelationshipPairs: [] })
+          )
+      }
+    }
     if (before.game !== after.game || before.social.reality !== after.social.reality) {
       handling = true
       try {
@@ -68,7 +115,27 @@ export const liveConversationMiddleware: Middleware = (store) => {
           before.game.gameId === after.game.gameId &&
           (before.game.phase !== after.game.phase || before.game.week !== after.game.week)
         )
-          advanceHouseStories()
+          if (after.game.liveSeason?.houseStoryVersion === 2) {
+            const current = getState()
+            const domain = createDraft(current.social.reality)
+            expireBackgroundExchanges(
+              domain,
+              { day: current.game.week, phase: current.game.phase },
+              new Set(
+                current.game.players
+                  .filter(({ status }) => status !== 'evicted' && status !== 'jury')
+                  .map(({ id }) => id)
+              ),
+              current.game.status === 'completed' || current.game.status === 'failed'
+            )
+            const updated = finishDraft(domain)
+            if (updated !== current.social.reality)
+              store.dispatch(
+                commitRealityDomainUpdate({ domain: updated, changedRelationshipPairs: [] })
+              )
+          } else {
+            advanceHouseStories()
+          }
       } finally {
         handling = false
       }

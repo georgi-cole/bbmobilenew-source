@@ -9,6 +9,9 @@ import { readWitnessedCampaignVotes } from './reality/campaignVotePromises'
 import { resolveStrategicModeContext } from './strategicModeContext'
 import { reviewLohNominations } from './lohNominationReview'
 import { getLohDecisionStage } from './lohReplacementWindow'
+import { recordPublishedSocialCeremonies } from './ceremonyRecorder'
+import type { RealitySocialEvent } from './reality/types'
+import { reflectOnObservedCommitments } from './reality/memory'
 
 type Reason = NpcPlanningSnapshot['reason']
 type PlanningState = Pick<RootState, 'game' | 'social' | 'publicOpinion'>
@@ -27,6 +30,7 @@ const stages: Partial<Record<GameState['phase'], Reason>> = {
   pos_results: 'safety_holder',
   pos_ceremony: 'safety_holder',
   pos_ceremony_results: 'safety_result',
+  final4_eviction: 'vote',
   social_2: 'vote',
   live_vote: 'vote',
   eviction_results: 'exit',
@@ -49,6 +53,53 @@ function isInGame(player: Pick<Player, 'status'>) {
 
 function bounded(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value))
+}
+
+function characterSimulationEnabled(game: GameState): boolean {
+  return game.liveSeason?.enabled === true && game.liveSeason.houseStoryVersion === 2
+}
+
+/** A reveal may precede the award's gameplay transition. Use it for plans
+ * while the canonical move selectors still govern which actions are available. */
+function publishedPlanningBoard(game: GameState): GameState {
+  if (!game.liveSeason?.enabled) return game
+  const announced = game.publishedResults
+    ?.filter(
+      (result) =>
+        result.day === game.week &&
+        ((game.phase === 'loh_comp' && ['loh', 'immunity'].includes(result.kind)) ||
+          (game.phase === 'pos_comp' && result.kind === 'safety') ||
+          (game.phase === 'pre_veto_public_save' && result.kind === 'public_save'))
+    )
+    .at(-1)
+  if (!announced) return game
+  const winner = announced.actorIds[0]
+  if (announced.kind === 'loh' && winner) {
+    return {
+      ...game,
+      phase: 'loh_results',
+      lohId: winner,
+      coLohIds: announced.holderIds && announced.holderIds.length > 1 ? announced.holderIds : [],
+    }
+  }
+  if (announced.kind === 'immunity' && winner && game.voxPopuli?.status === 'active') {
+    return {
+      ...game,
+      phase: 'loh_results',
+      voxPopuli: { ...game.voxPopuli, immunityWinnerId: winner },
+    }
+  }
+  if (announced.kind === 'safety' && winner) {
+    return { ...game, phase: 'pos_results', posWinnerId: winner }
+  }
+  if (announced.kind === 'public_save' && announced.targetIds[0]) {
+    return {
+      ...game,
+      publicSavedNomineeId: announced.targetIds[0],
+      nomineeIds: game.nomineeIds.filter((id) => !announced.targetIds.includes(id)),
+    }
+  }
+  return game
 }
 
 function checkpointFor(game: GameState) {
@@ -126,7 +177,14 @@ function planForActor(
   const allies = new Set(ownAlliances.flatMap(({ memberIds }) => memberIds))
   const previous =
     game.npcPlanning?.gameId === game.gameId ? game.npcPlanning.plans[actor.id] : undefined
-  const personality = getSocialPersonality(actor.id)
+  const personalPlanning = characterSimulationEnabled(game)
+  const personality = getSocialPersonality(actor.id, personalPlanning)
+  const observedCommitments =
+    personalPlanning && reality
+      ? reflectOnObservedCommitments(reality, actor.id, { day: game.week, phase: game.phase })
+      : undefined
+  const betrayalThreshold = personalPlanning ? (personality.loyalty - 0.5) * 0.7 : 0
+  const pressure = personalPlanning ? (reality?.contestants[actor.id]?.stress ?? 0) : 0
   const finalPressure = bounded((11 - alive.length) / 6, 0, 1)
   const nominees = new Set(rules.nomineeIds)
   const witnessedVotes = readWitnessedCampaignVotes(reality, game.week, actor.id, nominees)
@@ -163,6 +221,23 @@ function planForActor(
       const publishedSupport = audience.get(id) ?? 0
       const strength = observedWins * 1.65 + socialThreat * 1.55 + publishedSupport * 0.85
       const member = allies.has(id)
+      const reflection = observedCommitments?.get(id)
+      const followThrough = reflection
+        ? bounded(
+            (reflection.keptEventIds.length - reflection.brokenEventIds.length) * 0.06,
+            -0.15,
+            0.15
+          )
+        : 0
+      const personalBond =
+        personalPlanning && relationship
+          ? bounded(
+              (relationship.intimacy / 100) * (0.25 + 0.35 * personality.warmth) +
+                (relationship.gratitude / 100) * (0.3 + 0.4 * personality.loyalty),
+              -0.3,
+              0.85
+            )
+          : 0
       const valueOfProtection = bounded(
         Math.max(0, affinity) / 100 + Math.max(0, trust + loyalty) * 0.5 + (member ? 0.55 : 0),
         0,
@@ -176,6 +251,8 @@ function planForActor(
         suspicion +
         (member ? 0.75 : 0) +
         observedWins * 0.35 +
+        personalBond +
+        followThrough +
         (previous?.coreIds.includes(id) ? 0.16 : 0)
       const intimidated = (Math.max(0, -affinity) / 100) * 1.15 + Math.max(0, -trust) * 0.65
       const pastShot =
@@ -187,7 +264,10 @@ function planForActor(
         (pastShot ? 1 : 0) +
         (conflictingVotes ? 0.85 : 0) +
         (exposed ? 0.95 : 0)
-      const strategicCost = valueOfProtection * (1.3 - finalPressure * 0.42)
+      const strategicCost =
+        valueOfProtection * (1.3 - finalPressure * 0.42) +
+        personalBond * (0.48 + personality.loyalty * 0.72) +
+        (member ? loyalty * betrayalThreshold : 0)
       return {
         id,
         member,
@@ -196,8 +276,12 @@ function planForActor(
         trustScore,
         strength,
         valueOfProtection,
+        personalBond,
         publishedSupport,
-        threat: risk - strategicCost - (member ? 0.35 : 0),
+        threat:
+          risk * (1 + (personalPlanning ? pressure / 1000 : 0)) -
+          strategicCost -
+          (member ? 0.35 : 0),
       }
     })
   const byTrust = order
@@ -267,7 +351,9 @@ function planForActor(
                 1.45 +
                   entry.valueOfProtection * 0.48 -
                   finalPressure * 0.15 -
-                  personality.riskTolerance * 0.18
+                  personality.riskTolerance * 0.18 +
+                  betrayalThreshold +
+                  entry.personalBond * 0.35
             )
           })
           .sort((a, b) => b.threat - a.threat || a.id.localeCompare(b.id))[0]
@@ -333,15 +419,16 @@ function planForActor(
  * commitments, and the last published audience standings. No hidden ballots or live ratings. */
 export function planNpcSeason(
   state: PlanningState,
-  refreshEvidence = false
+  refreshEvidence: boolean | ReadonlySet<string> = false
 ): NpcPlanningSnapshot | null {
-  const { game } = state
+  const game = publishedPlanningBoard(state.game)
+  const observed = game === state.game ? state : { ...state, game }
   const checkpoint = checkpointFor(game)
   if (!checkpoint || (!refreshEvidence && game.npcPlanning?.checkpoint === checkpoint.checkpoint))
     return null
   const rules = resolveStrategicModeContext(game)
   const alive = game.players.filter(isInGame)
-  const audience = publicSupportByPlayer(state)
+  const audience = publicSupportByPlayer(observed)
   const exposedLeakers = new Set(
     (state.social.reality?.events ?? [])
       .filter(
@@ -354,15 +441,62 @@ export function planNpcSeason(
       )
       .flatMap((event) => (event.actorId ? [event.actorId] : []))
   )
+  const previous = game.npcPlanning
   const plans = Object.fromEntries(
     alive
       .filter(({ isUser }) => !isUser)
-      .map((actor) => [
-        actor.id,
-        planForActor(state, actor, alive, rules, audience, exposedLeakers, checkpoint.reason),
-      ])
+      .map((actor) => {
+        const existing = previous?.checkpoint === checkpoint.checkpoint && previous.plans[actor.id]
+        const refreshActor = typeof refreshEvidence !== 'boolean' && refreshEvidence.has(actor.id)
+        const plan =
+          existing && typeof refreshEvidence !== 'boolean' && !refreshActor
+            ? existing
+            : planForActor(
+                observed,
+                actor,
+                alive,
+                rules,
+                audience,
+                exposedLeakers,
+                checkpoint.reason
+              )
+        return [actor.id, plan]
+      })
   )
   return { gameId: game.gameId, day: game.week, ...checkpoint, plans }
+}
+
+function affectedActors(event: RealitySocialEvent): readonly string[] {
+  const fightOrRepair = event.actionId === 'apologize' || event.actionId === 'confront'
+  if (
+    !fightOrRepair &&
+    event.actionId !== 'pitch_target' &&
+    event.relatedPromiseIds.length === 0 &&
+    !event.tags.includes('BACKGROUND_EXCHANGE')
+  )
+    return []
+  return [...event.participantIds, ...event.witnessIds]
+}
+
+function refreshActorIds(before: PlanningState, after: PlanningState): ReadonlySet<string> | false {
+  if (
+    !characterSimulationEnabled(after.game) ||
+    before.game.gameId !== after.game.gameId ||
+    before.social.reality === after.social.reality ||
+    !before.social.reality ||
+    !after.social.reality
+  )
+    return false
+  const ids = new Set(
+    after.social.reality.events
+      .slice(-16)
+      .filter(
+        (event) =>
+          event.sequence >= before.social.reality.nextSequence && event.day === after.game.week
+      )
+      .flatMap(affectedActors)
+  )
+  return ids.size > 0 ? ids : false
 }
 
 /** Run between the official-result reducers and any allied outreach for that decision. */
@@ -378,11 +512,15 @@ export const npcSeasonPlanningMiddleware: Middleware = (api) => (next) => (actio
     }
   }
   const result = next(action)
+  if (type !== 'game/hydrateGame') {
+    recordPublishedSocialCeremonies(api, before.game, (api.getState() as RootState).game)
+  }
   const after = api.getState() as RootState
   const refreshedEvidence =
     type === 'social/hydrateSocial' || type === 'publicOpinion/publishAudienceStandings'
-  if (type !== syncNpcSeasonPlans.type && (before.game !== after.game || refreshedEvidence)) {
-    const snapshot = planNpcSeason(after, refreshedEvidence)
+  const refresh = refreshedEvidence || refreshActorIds(before, after)
+  if (type !== syncNpcSeasonPlans.type && (before.game !== after.game || refresh)) {
+    const snapshot = planNpcSeason(after, refresh)
     if (snapshot) api.dispatch(syncNpcSeasonPlans(snapshot))
   }
   return result

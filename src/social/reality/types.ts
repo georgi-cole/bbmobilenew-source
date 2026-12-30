@@ -251,10 +251,28 @@ export interface RealityHouseStoryBeat extends RealityClock {
     | 'withdrawal'
     | 'conditions'
     | 'departure'
+    | 'strategy_pitch'
+    | 'personal_check_in'
+    | 'warning_shared'
+    | 'claim_checked'
+    | 'reconciliation'
+    | 'incoming_warning'
   actorId: RealityActorId
   targetId: RealityActorId
   subjectId?: RealityActorId
   visibility: 'PAIR_ONLY' | 'HOUSE_PUBLIC'
+  response?: RealityResponseKind
+}
+
+export interface BackgroundExchangeThread {
+  family: 'strategy' | 'bond' | 'repair'
+  sourceActorId: string
+  sourceTargetId: string
+  subjectId?: string
+  sourceActionId: string
+  lastExchange: RealityClock
+  lastSequence: number
+  relays: Array<{ speakerId: string; recipientId: string; eventId?: string }>
 }
 
 export interface RealityThread {
@@ -278,6 +296,7 @@ export interface RealityThread {
   romanticRivalId?: RealityActorId
   /** Bounded, audience-scoped scenes retained after the main event journal rolls over. */
   houseStoryBeats?: RealityHouseStoryBeat[]
+  backgroundExchange?: BackgroundExchangeThread
 }
 
 /**

@@ -27,7 +27,13 @@ import { hasHouseWelcomeSafety } from '../../features/houseWelcome'
 import { getLohDecisionStage } from '../../social/lohReplacementWindow'
 import { inquiryDecisionKey } from './powerDecision'
 import { isBellaHeirImmune } from '../../features/twists/bellasWill'
-import { hasLivePublicNominationResult, type LiveSeasonContext } from './protocol'
+import {
+  hasLivePublicNominationResult,
+  MAX_LIVE_PUBLISHED_RESULTS,
+  type LiveSeasonContext,
+} from './protocol'
+import { readPublishedResults } from '../../store/publishedResults'
+import { readHousemateMood } from '../../social/housemateCharacter'
 import { getLiveAllianceScope } from './groupScope'
 import { projectLiveIncomingTopic } from './incomingTopic'
 import { projectLiveOwnPacts } from './pactKnowledge'
@@ -233,7 +239,18 @@ export function buildLiveSeasonContext(
   }
   const conversationEvents = visibleEvents.filter((event) => eventIds.has(event.id))
   const eventsById = new Map(visibleEvents.map((event) => [event.id, event]))
+  const allowedMemoryEvents = new Set(eventsById.keys())
   const knownCast = new Set(game.players.map((player) => player.id))
+  const publishedResults = readPublishedResults(game)
+    .filter((result) =>
+      [
+        ...result.actorIds,
+        ...result.targetIds,
+        ...(result.holderIds ?? []),
+        ...(result.lastPlaceId ? [result.lastPlaceId] : []),
+      ].every((id) => knownCast.has(id))
+    )
+    .slice(-MAX_LIVE_PUBLISHED_RESULTS)
   const ownEdges = domain.relationships[targetId] ?? {}
   const mentionedIds = active
     .filter((player) => {
@@ -756,6 +773,10 @@ export function buildLiveSeasonContext(
     lohId: game.lohId,
     nominationStage,
     nominationRules: projectLiveNominationRules(game, targetId, recentResults, activeIds),
+    publishedResults,
+    ...(game.liveSeason.houseStoryVersion
+      ? { housemateMood: readHousemateMood(domain, target.id) }
+      : {}),
     nomineeIds: [...game.nomineeIds],
     safetyWinnerId: game.posWinnerId ?? null,
     safetySavedId: game.povSavedId ?? null,
@@ -866,6 +887,11 @@ export function buildLiveSeasonContext(
       memories: retrieveMemories(domain, targetId, {
         day: game.week,
         participantIds: [human.id, ...mentionedIds],
+        allowedEventIds: allowedMemoryEvents,
+        activePromiseIds: promises.flatMap((promise) =>
+          promise.status === 'ACTIVE' && promise.id ? [promise.id] : []
+        ),
+        preferPersonal: !alliance,
         limit: 6,
       })
         .filter((memory) => memory.ownerId === targetId && eventsById.has(memory.eventId))

@@ -12,7 +12,7 @@ export function visibleHouseStories(
   seasonId: string,
   viewerId: string
 ) {
-  return Object.entries(houseStoryThreadIds(seasonId)).flatMap(([kind, threadId]) => {
+  const visible = (threadId: string, kind: string) => {
     const beats = reality.threads[threadId]?.houseStoryBeats?.filter(
       (beat) =>
         beat.visibility === 'HOUSE_PUBLIC' ||
@@ -21,7 +21,37 @@ export function visibleHouseStories(
     )
     const latest = beats?.at(-1)
     return beats && latest ? [{ kind, threadId, beats, latest }] : []
-  })
+  }
+  const existing = Object.entries(houseStoryThreadIds(seasonId)).flatMap(([kind, threadId]) =>
+    visible(threadId, kind)
+  )
+  const background = Object.values(reality.threads)
+    .filter(
+      ({ id, backgroundExchange }) =>
+        backgroundExchange && id.startsWith(`house-exchange:${seasonId}:`)
+    )
+    .flatMap(({ id, backgroundExchange }) => visible(id, backgroundExchange!.family))
+    .reverse()
+  return [
+    ...existing,
+    ...background.filter(({ kind }) => kind === 'strategy').slice(0, 2),
+    ...background.filter(({ kind }) => kind !== 'strategy').slice(0, 1),
+  ]
+}
+
+export function houseStoryTitle(kind: string, bg: boolean) {
+  switch (kind) {
+    case 'confidence':
+      return bg ? 'Дадена дума' : 'A word in confidence'
+    case 'strategy':
+      return bg ? 'Разговори за играта' : 'Behind the game'
+    case 'bond':
+      return bg ? 'Личен разговор' : 'A personal moment'
+    case 'repair':
+      return bg ? 'Опит за помирение' : 'Making amends'
+    default:
+      return bg ? 'Съюз под въпрос' : 'A deal on shaky ground'
+  }
 }
 
 export function houseStoryBeatText(
@@ -73,5 +103,42 @@ export function houseStoryBeatText(
       return bg
         ? `Разговорът за общ план между ${actor} и ${target} пропадна след отпадането на ${subject}.`
         : `The plan for ${actor} and ${target} to compare notes ended when ${subject} left the game.`
+    case 'strategy_pitch':
+      return beat.response === 'ACCEPT'
+        ? bg
+          ? `${target} подкрепи предложението на ${actor} за ${subject}.`
+          : `${target} backed ${actor}’s proposal about ${subject}.`
+        : bg
+          ? `${actor} предложи на ${target} ход срещу ${subject}. Подкрепата остана несигурна.`
+          : `${actor} pitched a move against ${subject} to ${target}. Support was still uncertain.`
+    case 'personal_check_in':
+      return beat.response === 'ACCEPT'
+        ? bg
+          ? `${actor} и ${target} поговориха насаме.`
+          : `${actor} and ${target} took time for a private conversation.`
+        : bg
+          ? `${actor} опита да поведе личен разговор, но ${target} запази дистанция.`
+          : `${actor} tried to open up, but ${target} kept some distance.`
+    case 'warning_shared':
+    case 'incoming_warning':
+      return bg
+        ? `${actor} предупреди ${target} за предложение на ${subject}.`
+        : `${actor} warned ${target} about a proposal from ${subject}.`
+    case 'claim_checked':
+      return beat.response === 'ACCEPT'
+        ? bg
+          ? `${target} потвърди пред ${actor}, че е обсъждал ход срещу ${subject}.`
+          : `${target} confirmed to ${actor} that a move against ${subject} had been discussed.`
+        : bg
+          ? `${actor} не получи потвърждение от ${target} за слуха около ${subject}.`
+          : `${actor} asked ${target} about ${subject}. The claim remained unconfirmed.`
+    case 'reconciliation':
+      return beat.response === 'ACCEPT'
+        ? bg
+          ? `${target} прие извинението на ${actor}.`
+          : `${target} accepted ${actor}’s apology.`
+        : bg
+          ? `${actor} се извини, а ${target} още имаше нужда от време.`
+          : `${actor} apologized. ${target} still needed time.`
   }
 }

@@ -44,6 +44,11 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-30 reviewed LIVE competition awareness, character reactions and
+  private AI conversations. The game simulates background exchanges locally
+  within its existing social budgets. Player replies use the current LIVE
+  allowances and the existing Marketplace offer.
+
 - 2026-12-29 reviewed autonomous housemate planning, nomination negotiations,
   and Public Mode standings. They use the existing game roles, VIP offer,
   prices, and LIVE conversation limits.

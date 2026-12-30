@@ -14,6 +14,7 @@ import { socialAIDriver } from '../src/social/socialAIDriver'
 import {
   advance,
   applyMinigameWinner,
+  configureClassicLiveChat,
   configureLiveSeason,
   finalizeGame,
   requestPublicModeChange,
@@ -23,6 +24,7 @@ import {
   simulateImmediateEliminationCycle,
 } from '../src/store/gameSlice'
 import { mulberry32 } from '../src/store/rng'
+import { setGameUX } from '../src/store/settingsSlice'
 import { store, type RootState } from '../src/store/store'
 import { readPublicStandings } from '../src/publicOpinion/publicStandings'
 import type { GameState, Player, TvEvent } from '../src/types'
@@ -36,7 +38,11 @@ import {
   getLiveConversationMoves,
 } from '../src/live/season/commands'
 import { bindLiveConversationMove } from '../server/live/seasonChatMoves'
-import { parseLiveSeasonChatRequest } from '../server/live/seasonChatContext'
+import {
+  getGroundedLiveDialogueText,
+  parseLiveSeasonChatRequest,
+} from '../server/live/seasonChatContext'
+import { readPublishedResults } from '../src/store/publishedResults'
 import { selectRequiredIncomingDecision } from '../src/social/incomingDecisions'
 import { respondToIncomingInteraction } from '../src/social/incomingInteractions'
 import {
@@ -250,7 +256,7 @@ function aiSocialMetrics(
   }
 }
 
-type LiveSimulation = 'chat' | 'stories'
+type LiveSimulation = 'chat' | 'stories' | 'autonomy'
 
 function startSeededSeason(
   seeds: SimulationSeeds,
@@ -260,7 +266,13 @@ function startSeededSeason(
   window.__E2E__ = true
   window.__bbE2ENewSeason = { rosterSeed: seeds.roster, seasonSeed: seeds.season }
   SocialEngine.init(store)
-  if (live) {
+  if (live === 'autonomy') {
+    store.dispatch(
+      setGameUX({ dramaMode: true, dramaModeAdminOverride: true, weekendsEnabled: false })
+    )
+    store.dispatch(resetGame([]))
+    store.dispatch(configureClassicLiveChat())
+  } else if (live) {
     withLiveSeasonLaunch(() => store.dispatch(resetGame([])))
     store.dispatch(configureLiveSeason(live === 'stories' ? { houseStories: true } : undefined))
   } else store.dispatch(resetGame([]))
@@ -926,6 +938,83 @@ test.each([false, true])(
     }
   },
   120_000
+)
+
+test.each([false, true])(
+  'completes full autonomous LIVE seasons with Public Mode %s',
+  async (publicMode) => {
+    const muted = ['log', 'info', 'debug', 'table', 'groupCollapsed', 'groupEnd'].map((method) =>
+      vi.spyOn(console, method as 'log').mockImplementation(() => undefined)
+    )
+    const runs = Number(process.env.SEASON_AUTONOMY_RUNS ?? 1)
+    const base = { roster: 0x4f1bbcdc, season: 0x6d2b79f5, actor: 0x7a11ce42 }
+    const previousSettings = store.getState().settings.gameUX
+    try {
+      for (let index = 0; index < runs; index++) {
+        const exchanges = new Set<string>()
+        const awards = new Set<string>()
+        const saves = new Set<string>()
+        const grounded = new Set<string>()
+        let lastReality: RootState['social']['reality'] | undefined
+        let lastResults: GameState['publishedResults']
+        const report = await runOneSeason(
+          index + 1,
+          'live-autonomy',
+          runs,
+          seedsForRepeat(base, index),
+          'competent',
+          'autonomy',
+          {
+            publicMode,
+            observe(state) {
+              const { game, social } = state
+              if (lastReality !== social.reality) {
+                lastReality = social.reality
+                for (const event of lastReality.events) {
+                  if (event.tags.includes('BACKGROUND_EXCHANGE')) exchanges.add(event.id)
+                }
+              }
+              if (lastResults === game.publishedResults) return
+              lastResults = game.publishedResults
+              const latest = readPublishedResults(game).at(-1)
+              if (!latest || latest.day !== game.week) return
+              if (latest.kind === 'public_save') saves.add(latest.id)
+              if (latest.kind !== 'loh' && latest.kind !== 'safety') return
+              awards.add(latest.id)
+              const winner = game.players.find(({ id }) => id === latest.actorIds[0])
+              const actor = game.players.find(
+                ({ id, isUser, status }) =>
+                  id !== winner?.id && !isUser && status !== 'evicted' && status !== 'jury'
+              )
+              if (!actor || !winner || grounded.has(latest.id)) return
+              const context = buildLiveSeasonContext(state, actor.id)
+              if (!context?.humanActive || game.coLohIds?.length) return
+              expect(context.publishedResults?.find(({ id }) => id === latest.id)).toBeDefined()
+              const answer = getGroundedLiveDialogueText(
+                { requestId: 'live-autonomy-result', kind: 'chat', text: 'Who just won?', context },
+                []
+              )
+              expect(answer).toContain(winner.isUser ? 'You won' : winner.name)
+              grounded.add(latest.id)
+            },
+          }
+        )
+        expect(report.outcome?.winnerId).toBeTruthy()
+        expect(report.outcome?.resolved).toBe(true)
+        expect(store.getState().game.liveSeason?.houseStoryVersion).toBe(2)
+        expect(store.getState().game.liveSeason?.classicHybrid).toBe(true)
+        expect(awards.size).toBeGreaterThan(2)
+        expect(grounded.size).toBeGreaterThan(0)
+        expect(exchanges.size).toBeGreaterThan(0)
+        if (publicMode) expect(saves.size).toBeGreaterThan(0)
+        else expect(saves.size).toBe(0)
+      }
+    } finally {
+      store.dispatch(setGameUX(previousSettings))
+      muted.forEach((spy) => spy.mockRestore())
+    }
+  },
+  60 * 60_000
 )
 
 test('resolves two connected house stories in a full LIVE season without a model', async () => {

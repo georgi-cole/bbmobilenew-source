@@ -1001,6 +1001,7 @@ function FullGameScreen() {
     publicSaveTieBreakUsed,
     publicSaveResultAnnouncement,
     showPublicSaveCeremony,
+    handlePublicSaveReveal,
     handlePublicSaveDone,
     handlePublicSaveResultDismiss,
     handlePublicSaveCeremonyDone,
@@ -1660,6 +1661,7 @@ function FullGameScreen() {
               tieBreakUsed: publicSaveTieBreakUsed,
               pairs: isCupidArrowActive(game) ? game.cupidArrow?.pairs : undefined,
             }}
+            onPublicSaveReveal={handlePublicSaveReveal}
             onPublicSaveDone={handlePublicSaveDone}
             priorityAnnouncement={confessionalTvAnnouncement}
             onPriorityAnnouncementDismiss={dismissConfessionalTvPrompt}

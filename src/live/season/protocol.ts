@@ -1,6 +1,10 @@
 import type { LiveConversationIntent, LiveConversationMoves } from './conversationTypes'
 import type { SafetyDecisionReason } from '../../ai/safetyDecision'
 import type { LohDecisionStage } from '../../social/lohReplacementWindow'
+import type { PublishedResult } from '../../types/publishedResult'
+import type { HousemateMood } from '../../social/housemateCharacter'
+
+export const MAX_LIVE_PUBLISHED_RESULTS = 16
 
 /** Shared transport for the opt-in, loopback full-season playtest. No credentials in saves. */
 export type LiveSeasonProvider = 'gemini' | 'openai'
@@ -87,6 +91,8 @@ export interface LiveSeasonContext {
   lohId: string | null
   nominationStage?: LohDecisionStage
   nominationRules?: LiveNominationRules
+  publishedResults?: PublishedResult[]
+  housemateMood?: HousemateMood
   nomineeIds: string[]
   safetyWinnerId: string | null
   safetySavedId: string | null
@@ -269,6 +275,7 @@ export interface LiveSeasonStatus {
   csrfToken: string
   available: boolean
   directedConversationMoves?: true
+  publishedResultsVersion?: 1
   reason?: string
   provider: LiveSeasonProvider | 'local'
   model: string
@@ -448,6 +455,21 @@ export function getLiveSeasonContextKey(
     context.alliance
       ? [context.alliance.id, context.alliance.name, [...context.alliance.memberIds].sort()]
       : null,
+    ...(context.publishedResults?.length
+      ? [
+          context.publishedResults.map((result) => [
+            result.id,
+            result.day,
+            result.phase,
+            result.kind,
+            result.actorIds,
+            result.targetIds,
+            result.holderIds ?? [],
+            result.lastPlaceId ?? null,
+            result.contestPart ?? null,
+          ]),
+        ]
+      : []),
   ])
 }
 

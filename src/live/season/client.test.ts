@@ -83,6 +83,46 @@ function pendingStore() {
 
 describe('full-season local AI client', () => {
   it.each([false, true])(
+    'negotiates published results with the gateway (%s)',
+    async (supported) => {
+      const snapshot: LiveSeasonStatus = {
+        ...status(),
+        ...(supported ? { publishedResultsVersion: 1 } : {}),
+      }
+      const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+        if (String(url).startsWith('/live-season/session')) return response(snapshot)
+        const request = JSON.parse(String(init?.body)) as LiveSeasonChatRequest
+        expect(request.context.publishedResults?.[0]?.id).toBe(supported ? 'win:2' : undefined)
+        expect(request.context.housemateMood).toBe(supported ? 'excited' : undefined)
+        return response({ status: 'ok', chat: snapshot })
+      })
+      const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+      client.setScope('season-1', 2, 4)
+      await client.refresh()
+      await client.send(
+        {
+          ...context(),
+          housemateMood: 'excited',
+          publishedResults: [
+            {
+              id: 'win:2',
+              day: 2,
+              phase: 'loh_results',
+              kind: 'loh',
+              actorIds: ['lia'],
+              targetIds: [],
+            },
+          ],
+        },
+        'Кой спечели?',
+        'chat',
+        'latest-result'
+      )
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it.each([false, true])(
     'sends directed-move fields only to a gateway that supports them: %s',
     async (supported) => {
       const snapshot: LiveSeasonStatus = {

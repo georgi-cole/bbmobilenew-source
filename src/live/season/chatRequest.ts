@@ -1,5 +1,6 @@
 import {
   LIVE_SEASON_TEST_POLICY,
+  MAX_LIVE_PUBLISHED_RESULTS,
   type LiveSeasonChatRequest,
   type LiveSeasonContext,
 } from './protocol'
@@ -52,6 +53,49 @@ const STATUSES = new Set([
   'evicted',
   'jury',
 ])
+
+const COMPETITION_RESULTS = new Set(['loh', 'safety', 'immunity', 'competition'])
+const CEREMONY_RESULTS = new Set([
+  'public_save',
+  'nominations',
+  'safety_used',
+  'safety_declined',
+  'replacement',
+  'eviction',
+])
+const HOUSEMATE_MOODS = new Set([
+  'guarded',
+  'excited',
+  'under_pressure',
+  'hurt',
+  'grateful',
+  'restless',
+  'composed',
+])
+
+function validPublishedResult(row: Record<string, unknown>) {
+  const competition = COMPETITION_RESULTS.has(String(row.kind))
+  return (
+    fields(
+      row,
+      ['id', 'day', 'phase', 'kind', 'actorIds', 'targetIds'],
+      ['holderIds', 'lastPlaceId', 'contestPart']
+    ) &&
+    isLiveSeasonId(row.id) &&
+    isLiveSeasonDay(row.day) &&
+    PHASES.has(String(row.phase)) &&
+    (competition || CEREMONY_RESULTS.has(String(row.kind))) &&
+    strings(row.actorIds, 8) &&
+    (!competition || (row.actorIds as unknown[]).length > 0) &&
+    strings(row.targetIds, 16) &&
+    (row.holderIds === undefined || (competition && strings(row.holderIds, 8))) &&
+    (row.lastPlaceId === undefined || (competition && isLiveSeasonId(row.lastPlaceId))) &&
+    (row.contestPart === undefined ||
+      (competition &&
+        [1, 2, 3].includes(Number(row.contestPart)) &&
+        typeof row.contestPart === 'number'))
+  )
+}
 
 export const isLiveSeasonId = (value: unknown): value is string =>
   typeof value === 'string' && ID.test(value)
@@ -446,6 +490,8 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
         'coLohIds',
         'nominationStage',
         'nominationRules',
+        'publishedResults',
+        'housemateMood',
         'specialSafety',
         'doubleEviction',
         'socialAvailable',
@@ -476,6 +522,9 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
       )) ||
     (c.coLohIds !== undefined && !strings(c.coLohIds, 4)) ||
     (c.nominationRules !== undefined && !validNominationRules(c.nominationRules)) ||
+    (c.publishedResults !== undefined &&
+      !rows(c.publishedResults, MAX_LIVE_PUBLISHED_RESULTS, validPublishedResult)) ||
+    (c.housemateMood !== undefined && !HOUSEMATE_MOODS.has(String(c.housemateMood))) ||
     (c.nominationStage !== undefined &&
       !['opening', 'conditional_replacement', 'replacement', 'locked'].includes(
         String(c.nominationStage)
@@ -682,6 +731,18 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
           (!context.publicVote || !ids.has(rules.publicSavedId))) ||
         rules.forcedOwnNomineeIds?.some((id) => !ids.has(id) || id === context.actor.id) ||
         (rules.finalFourSafetyDecides && context.activeIds.length !== 4))) ||
+    context.publishedResults?.some(
+      (row, index, list) =>
+        row.day > context.day ||
+        (index > 0 && list[index - 1].day > row.day) ||
+        list.findIndex(({ id }) => id === row.id) !== index ||
+        [
+          ...row.actorIds,
+          ...row.targetIds,
+          ...(row.holderIds ?? []),
+          ...(row.lastPlaceId ? [row.lastPlaceId] : []),
+        ].some((id) => !ids.has(id))
+    ) ||
     context.actor.events.some((event) => event.day > context.day) ||
     context.actor.memories.some((memory) => memory.day > context.day) ||
     context.actor.canonicalConversation?.some((entry) => entry.day > context.day) ||

@@ -5,6 +5,7 @@ import {
   advance,
   awardFavoritePrize,
   commitPublicSave,
+  publishPublicSaveResult,
   completeBattleBack,
   acceptBattleBackRetry,
   clearBattleBackRetryOffer,
@@ -297,7 +298,12 @@ export function useTwistFlow({
     publicOpinionFeed,
   ])
   const publicSaveApprovals = publicSaveResolution?.voteShareByPlayerId ?? publicSaveBaseApprovals
-  const publicSaveWinnerId = publicSaveResolution?.savedId || null
+  const publishedPublicSave = game.publishedResults?.find(
+    ({ day, kind }) => day === game.week && kind === 'public_save'
+  )
+  const publicSaveWinnerId =
+    publishedPublicSave?.targetIds.find((id) => game.nomineeIds.includes(id)) ??
+    (publicSaveResolution?.savedId || null)
   const publicSaveTieBreakUsed = publicSaveResolution?.tieBreakUsed ?? false
 
   const publicSaveResultAnnouncement = useMemo<Announcement | null>(() => {
@@ -334,6 +340,13 @@ export function useTwistFlow({
     isPublicModeEnabled(game.mode) &&
     publicSaveCeremonyKey !== '' &&
     publicSaveCeremonyKey !== publicSaveCeremonyConsumedKey
+
+  const handlePublicSaveReveal = useCallback(() => {
+    if (!publicSaveWinnerId) return
+    dispatch(
+      publishPublicSaveResult({ gameId: game.gameId, day: game.week, savedId: publicSaveWinnerId })
+    )
+  }, [dispatch, game.gameId, game.week, publicSaveWinnerId])
 
   const handlePublicSaveDone = useCallback(() => {
     if (!publicSaveWinnerId) return
@@ -688,6 +701,7 @@ export function useTwistFlow({
     publicSaveTieBreakUsed,
     publicSaveResultAnnouncement,
     showPublicSaveCeremony,
+    handlePublicSaveReveal,
     handlePublicSaveDone,
     handlePublicSaveResultDismiss,
     handlePublicSaveCeremonyDone,
