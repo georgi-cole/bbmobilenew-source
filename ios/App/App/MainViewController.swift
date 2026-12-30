@@ -1,12 +1,36 @@
 import Capacitor
 import StoreKit
 import UIKit
+import WebKit
+
+private final class MinigameBridgeGuard: NSObject, WKScriptMessageHandler {
+    private weak var handler: WebViewDelegationHandler?
+
+    init(handler: WebViewDelegationHandler) {
+        self.handler = handler
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame else { return }
+        handler?.userContentController(controller, didReceive: message)
+    }
+}
 
 class MainViewController: CAPBridgeViewController {
     private var gameplayActive = false
     private var allowsLandscape = false
 
     override func capacitorDidLoad() {
+        if let webView, let handler = webView.navigationDelegate as? WebViewDelegationHandler {
+            let controller = webView.configuration.userContentController
+            controller.removeScriptMessageHandler(forName: "bridge")
+            controller.add(MinigameBridgeGuard(handler: handler), name: "bridge")
+            controller.addUserScript(WKUserScript(
+                source: "window.BigEyeOnlineMinigameBridgeGuard = true;",
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true
+            ))
+        }
         bridge?.registerPluginInstance(GameDisplayPlugin())
         bridge?.registerPluginInstance(CinematicPackPlugin())
         bridge?.registerPluginInstance(AppDistributionPlugin())

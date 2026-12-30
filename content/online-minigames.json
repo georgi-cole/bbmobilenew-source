@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 2,
+  "onlineChance": 0.5,
+  "games": [
+    {
+      "id": "splashback",
+      "title": "Splashback",
+      "description": "Eight simultaneous rounds in the pool. Read your neighbors, aim your splash and shield yourself to finish with the most points.",
+      "instructions": [
+        "Choose a neighbor to splash and a side to shield every round. All decisions lock before the reveal.",
+        "An unblocked splash earns 3 points. Stay dry for 2 more.",
+        "Use your one Gold Shot for 6 points instead of 3 on a successful splash. It arms automatically in round 8 if unused.",
+        "Seats change each round. Read rival choices and protect allies if it fits your strategy.",
+        "Most points wins. Ties: total blocks, then latest round scores, then a seeded draw."
+      ],
+      "category": "logic",
+      "timeLimitMs": 145000,
+      "mode": "standings",
+      "minPlayers": 10,
+      "maxPlayers": 16,
+      "roundCount": 8
+    },
+    {
+      "id": "nothing-to-declare",
+      "title": "Nothing to Declare",
+      "description": "Get your jewels past customs while catching rival smugglers. Decide whom to trust, when to inspect and when to risk your most valuable gems.",
+      "instructions": [
+        "Pack 0–2 of your remaining eight jewels in each round. At the same time, inspect or pass another contestant's suitcase.",
+        "You have only three inspections for the entire game. Each contestant checks every other contestant once.",
+        "Uninspected jewels score their value for the sender. Confiscated jewels score their value for customs instead.",
+        "Use the public ledger to read your opponents. Unshipped jewels are worth nothing at the end.",
+        "Most points wins. Ties: successfully shipped jewel value, then latest round scores, then a seeded draw."
+      ],
+      "category": "logic",
+      "timeLimitMs": 145000,
+      "mode": "standings",
+      "minPlayers": 7,
+      "maxPlayers": 9,
+      "roundCount": "opponents"
+    },
+    {
+      "id": "glass-bloom",
+      "title": "Glass Bloom",
+      "description": "Grow your territory through three radiant stained-glass flowers. Read the other players and choose the color that gives you the best bloom.",
+      "instructions": [
+        "Choose one of four colors simultaneously each round. Claim free neighboring pieces of that color.",
+        "Exclusive pieces earn 2 points. Contested pieces are shared and earn 1 point per claimant.",
+        "If you have no free neighboring pieces, you can reseed the closest free piece of your chosen color.",
+        "Three fresh flowers of three rounds each keep the competition open. Score accumulates across all nine rounds.",
+        "Most points wins. Ties: captured Eye emblems, then latest round scores, then a seeded draw."
+      ],
+      "category": "logic",
+      "timeLimitMs": 150000,
+      "mode": "standings",
+      "minPlayers": 4,
+      "maxPlayers": 6,
+      "roundCount": 9
+    }
+  ]
+}

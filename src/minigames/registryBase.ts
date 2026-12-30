@@ -4,6 +4,7 @@ import { getVerdictBoardRules } from '../components/HangmanChallengeComp/verdict
 // Each entry includes metadata, scoring adapter, and module path for dynamic import.
 
 import { mulberry32 } from '../store/rng'
+import type { OnlineMinigameLaunch } from './onlineRotation'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -38,17 +39,15 @@ export interface GameRegistryEntry {
   authoritative: boolean
   scoringAdapter: ScoringAdapterName
   scoringParams?: Record<string, number>
-  /**
-   * 'react' for games implemented as React components; 'legacy' (default) for games
-   * loaded via LegacyMinigameWrapper from a JS bundle.
-   */
-  implementation?: 'react' | 'legacy'
+  implementation?: 'react' | 'legacy' | 'online'
+  /** Versioned HTML and the bundled game to use if it cannot be started. */
+  online?: OnlineMinigameLaunch
   /**
    * When implementation === 'react', identifies which React component to render.
    * MinigameHost uses this key to select the correct component.
    */
   reactComponentKey?: string
-  /** Path relative to src/minigames/legacy/, used for dynamic import. Only required when implementation !== 'react'. */
+  /** Path relative to src/minigames/legacy/ for legacy games. */
   modulePath?: string
   /** True for all games ported from bbmobile. */
   legacy: boolean

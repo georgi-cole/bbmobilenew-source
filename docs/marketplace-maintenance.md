@@ -44,6 +44,10 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2026-12-31 reviewed the online minigame rotation. It uses the standard
+  competition flow and the existing Marketplace catalog, purchase prices,
+  and VIP entitlements.
+
 - 2026-12-29 reviewed autonomous housemate planning, nomination negotiations,
   and Public Mode standings. They use the existing game roles, VIP offer,
   prices, and LIVE conversation limits.

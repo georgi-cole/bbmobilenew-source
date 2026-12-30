@@ -1,4 +1,5 @@
 import catalog from './contentCatalog.json'
+import { isOnlineMinigameAsset, type OnlineMinigameAsset } from './onlineMinigameCatalog'
 
 type ContentId = keyof typeof catalog
 type JsonContentId = Exclude<ContentId, 'credits-video'>
@@ -92,6 +93,20 @@ export function createPublishedContentClient(
     return pendingManifest
   }
 
+  async function verifiedBytes(
+    response: Response,
+    entry: ContentEntry,
+    requireDigest = false
+  ): Promise<ArrayBuffer | null> {
+    const bytes = await response.arrayBuffer()
+    if (bytes.byteLength !== entry.bytes) return null
+    const subtle = globalThis.crypto?.subtle
+    if (!subtle) return requireDigest ? null : bytes
+    const hash = new Uint8Array(await subtle.digest('SHA-256', bytes))
+    const revision = Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('')
+    return revision === entry.revision ? bytes : null
+  }
+
   async function loadJson<T>(
     id: JsonContentId,
     parse: (value: unknown) => T | null
@@ -115,14 +130,8 @@ export function createPublishedContentClient(
     if (!entry || cached?.revision === entry.revision) return cached
     const url = urlFor(id, entry)
     const result = await read(url, 'force-cache', async (response) => {
-      const bytes = await response.arrayBuffer()
-      if (bytes.byteLength !== entry.bytes) return null
-      const subtle = globalThis.crypto?.subtle
-      if (subtle) {
-        const hash = new Uint8Array(await subtle.digest('SHA-256', bytes))
-        const revision = Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('')
-        if (revision !== entry.revision) return null
-      }
+      const bytes = await verifiedBytes(response, entry)
+      if (!bytes) return null
       const raw: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
       const value = parse(raw)
       if (value === null) return null
@@ -138,6 +147,14 @@ export function createPublishedContentClient(
 
   return {
     loadJson,
+    loadOnlineMinigameHtml(asset: OnlineMinigameAsset): Promise<string | null> {
+      if (!isOnlineMinigameAsset(asset)) return Promise.resolve(null)
+      const url = new URL(`online-minigames/games/${asset.revision}.txt`, baseUrl)
+      return read(url.href, 'no-store', async (response) => {
+        const bytes = await verifiedBytes(response, asset, true)
+        return bytes ? new TextDecoder('utf-8', { fatal: true }).decode(bytes) : null
+      })
+    },
     async getCreditsVideoUrl(): Promise<string | null> {
       const entry = (await getManifest())?.['credits-video']
       return entry ? urlFor('credits-video', entry) : null
@@ -153,3 +170,4 @@ export const USE_PUBLISHED_CONTENT =
 
 export const loadPublishedJson = client.loadJson
 export const getPublishedCreditsVideoUrl = client.getCreditsVideoUrl
+export const loadPublishedOnlineMinigameHtml = client.loadOnlineMinigameHtml

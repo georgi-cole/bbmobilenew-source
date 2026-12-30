@@ -12,7 +12,9 @@ import {
   checkpointChallengeResult,
   clearChallengeIfCurrent,
   completeChallenge,
+  isUnstartedOnlineAttempt,
   noteDemocraciaSkippedLoh,
+  replaceUnavailableOnlineChallenge,
   selectPendingChallenge,
   startChallenge,
 } from '../../../store/challengeSlice'
@@ -27,6 +29,8 @@ import type { ReactMinigameCompletion } from '../../../components/MinigameHost/M
 import type { SpectatorVariant } from '../../../components/ui/SpectatorView'
 import type { Player } from '../../../types'
 import { isPlacementRankingGame } from '../../../minigames/registry'
+import { loadOnlineMinigameCatalog, USE_ONLINE_MINIGAMES } from '../../../minigames/onlineRotation'
+import type { OnlineMinigameCatalog } from '../../../content/onlineMinigameCatalog'
 import { statusBadgeImageSrc } from '../../../utils/statusBadges'
 import { expandCupidIds, isCupidArrowActive } from '../../../features/twists/cupidArrow'
 import { updateRelationship } from '../../../social/socialSlice'
@@ -162,6 +166,10 @@ export function useCompetitionFlow({
     dispatch,
   ])
 
+  useEffect(() => {
+    if (USE_ONLINE_MINIGAMES && !isPracticeDayRuntime) void loadOnlineMinigameCatalog()
+  }, [])
+
   // ── Auto-start challenge on competition phase transitions ─────────────────
   // The challenge system (startChallenge / MinigameHost) is the sole owner of
   // game selection for LOH and POS competitions. It picks a random game from
@@ -172,35 +180,60 @@ export function useCompetitionFlow({
   // next week's LOH competition. They are excluded from the participant list.
   // When the human player is the outgoing LOH, no challenge is started at all
   // (the winner is determined randomly via advance() instead).
+  const democraciaOverridesLoh =
+    game.phase === 'loh_comp' &&
+    game.democracia?.active === true &&
+    game.democracia.activatedDay === game.week
+  const canStartOrdinaryChallenge =
+    (game.phase === 'loh_comp' || game.phase === 'pos_comp') &&
+    !democraciaOverridesLoh &&
+    !pendingChallenge &&
+    !humanIsOutgoingHoh &&
+    !pendingWinnerCeremony
+  const ordinaryParticipants = game.phase === 'loh_comp' ? hohCompParticipants : aliveIds
+  const waitingForOnlineCatalog =
+    canStartOrdinaryChallenge &&
+    USE_ONLINE_MINIGAMES &&
+    !isPracticeDayRuntime &&
+    aliveIds.length > 3 &&
+    humanPlayer !== undefined &&
+    ordinaryParticipants.includes(humanPlayer.id) &&
+    globalThis.navigator?.onLine !== false
+
   useEffect(() => {
-    const democraciaOverridesLoh =
-      game.phase === 'loh_comp' &&
-      game.democracia?.active === true &&
-      game.democracia.activatedDay === game.week
-    const isCompPhase =
-      (game.phase === 'loh_comp' || game.phase === 'pos_comp') && !democraciaOverridesLoh
-    // Do not start a challenge when the human player is the outgoing LOH —
-    // they are ineligible to compete; advance() will pick a winner randomly.
-    // Also skip when a CeremonyOverlay is pending (challenge result already
-    // captured; avoid launching a second challenge while the old one is animating).
-    if (isCompPhase && !pendingChallenge && !humanIsOutgoingHoh && !pendingWinnerCeremony) {
-      // Use the LOH-eligibility-filtered list only for LOH comps; POS is unrestricted.
-      const participants = game.phase === 'loh_comp' ? hohCompParticipants : aliveIds
-      const derivedPrizeType = game.phase === 'pos_comp' ? 'POS' : 'LOH'
-      dispatch(startChallenge(game.seed, participants, { prizeType: derivedPrizeType }))
+    if (!canStartOrdinaryChallenge) return
+    const prizeType = game.phase === 'pos_comp' ? 'POS' : 'LOH'
+    const launch = (onlineCatalog?: OnlineMinigameCatalog | null) =>
+      dispatch(startChallenge(game.seed, ordinaryParticipants, { prizeType, onlineCatalog }))
+    if (!waitingForOnlineCatalog) {
+      launch()
+      return
+    }
+
+    let current = true
+    void loadOnlineMinigameCatalog().then((catalog) => {
+      const latest = store.getState()
+      if (
+        current &&
+        !latest.challenge.pending &&
+        latest.game.phase === game.phase &&
+        competitionScope(latest) === scope
+      ) {
+        launch(catalog)
+      }
+    })
+    return () => {
+      current = false
     }
   }, [
+    canStartOrdinaryChallenge,
     game.phase,
-    pendingChallenge,
-    hohCompParticipants,
-    aliveIds,
     game.seed,
-    game.week,
-    game.democracia?.active,
-    game.democracia?.activatedDay,
     dispatch,
-    humanIsOutgoingHoh,
-    pendingWinnerCeremony,
+    ordinaryParticipants,
+    scope,
+    store,
+    waitingForOnlineCatalog,
   ])
 
   // ── Auto-start challenge for Final 3 minigame phases ─────────────────────
@@ -816,6 +849,14 @@ export function useCompetitionFlow({
     }
     if (!pendingChallenge.restored || !pendingChallenge.attempt) return
     if (pendingChallenge.attempt.status === 'playing') {
+      const { id, attempt } = pendingChallenge
+      if (
+        isUnstartedOnlineAttempt(pendingChallenge) &&
+        dispatch(replaceUnavailableOnlineChallenge({ id, number: attempt.number }))
+      ) {
+        void persistCompetitionCheckpoint()
+        return
+      }
       const result =
         recoverCommittedChallengeResult(pendingChallenge, store.getState().game) ??
         createAbandonedChallengeResult(pendingChallenge, humanPlayer?.id)
@@ -857,6 +898,7 @@ export function useCompetitionFlow({
 
   return {
     pendingChallenge,
+    waitingForOnlineCatalog,
     isF3MinigamePhase,
     pendingWinnerCeremony,
     pendingFinalThreeTransition,

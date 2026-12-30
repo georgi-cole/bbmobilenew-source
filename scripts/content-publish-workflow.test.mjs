@@ -25,6 +25,12 @@ test('JSON-only edits publish independently and the full deploy preserves the co
   assert.deepEqual(publish.concurrency, qa.concurrency)
   const steps = publish.steps.map(({ run }) => run ?? '').join('\n')
   assert.ok(steps.includes('node scripts/prepare-game-content.mjs'))
+  assert.ok(steps.includes('node --test content/online-minigames/*/rules.test.mjs'))
+  assert.ok(
+    content.jobs.validate.steps.some(
+      ({ run }) => run === 'node --test content/online-minigames/*/rules.test.mjs'
+    )
+  )
   assert.match(steps, /git -C deployment add -- config\/ content\//)
   assert.doesNotMatch(steps, /npm run build|db push|gradlew|xcodebuild|--delete/)
   const fullDeploy = web.jobs['deploy-production'].steps.find(({ run }) => run?.startsWith('rsync'))

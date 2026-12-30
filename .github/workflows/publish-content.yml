@@ -42,6 +42,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/prepare-game-content.mjs --check
+      - run: node --test content/online-minigames/*/rules.test.mjs
       - run: node --test scripts/content-publish-workflow.test.mjs
       - run: npx --no-install vitest run tests/unit/gameContent src/screens/Credits/__tests__/Credits.test.tsx
 
@@ -67,6 +68,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/prepare-game-content.mjs --check
+      - run: node --test content/online-minigames/*/rules.test.mjs
       - run: npx --no-install vitest run tests/unit/gameContent src/screens/Credits/__tests__/Credits.test.tsx
       - name: Prepare the public content files
         run: node scripts/prepare-game-content.mjs "$RUNNER_TEMP/big-eye-content"
