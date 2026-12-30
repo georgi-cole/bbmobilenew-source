@@ -13,6 +13,7 @@ GitHub Actions.
 | Credits cards and video                                                 | `public/config/credits.json` and `public/assets/credits/big-eye-cinematic-background.mp4` | The next visit to Credits on a build with the manifest loader    |
 | After the Eye                                                           | `public/config/afterTheEyeOutcomes.json`                                                  | The next new issue generated on a build with the manifest loader |
 | Don't Go Over questions                                                 | `content/cwgo.json`                                                                       | The next competition on a build with the manifest loader         |
+| Online minigame rotation                                                | `content/online-minigames.json` and `content/online-minigames/*/index.html`               | A new eligible competition after the catalog refreshes           |
 
 Remote Manager and the individual manager screens publish into the source repo.
 The workflow maintains the existing `config/` URLs for distributed builds. The
@@ -25,6 +26,30 @@ The game can use a validated cached JSON revision offline, then falls back to it
 bundled data. A Don't Go Over competition keeps the bank it started with. Credits
 play the hosted video on first use and have an offline scene with the card copy.
 The video is delivered as media and uses the existing playback timeout.
+
+## Online minigames
+
+The catalog starts empty with `onlineChance: 0.5`. When there are eligible
+entries, the chance applies to the online pool as a whole. Scheduled games,
+practice and Final 3 use their existing selection. An unavailable online game
+restarts the same competition with the bundled game it would otherwise have used.
+Set `onlineChance` to `0` to disable new online picks.
+
+A catalog entry specifies `id` (lowercase, hyphen-separated), `title`,
+`description`, `instructions`, `category` (`arcade`, `endurance`, `logic`,
+or `trivia`) and `timeLimitMs` (5,000 to 300,000). Put its self-contained
+HTML file at `content/online-minigames/<id>/index.html`. The publisher assigns
+its immutable revision and publishes it as plain text to GitHub Pages. Use
+inline scripts and styles and embedded assets, up to 2 MiB per game. The
+sandbox blocks external asset loads and fetch requests. The game receives
+no account data or native API access.
+
+The HTML listens for `big-eye:minigame:start` from `window.parent` before
+sending `big-eye:minigame:ready` via `postMessage`. The start message provides
+the numeric `seed` and `timeLimitMs`. The HTML then sends
+`{ type: 'big-eye:minigame:complete', score }` with a finite score from 0 to 100.
+The host owns AI scores, results and the winner. For development builds, set
+`VITE_ONLINE_MINIGAMES=true` to exercise the published catalog.
 
 The mobile build stages the runtime assets approved in
 `scripts/lib/mobile-cinematic-assets.mjs` and reports the uncompressed web size

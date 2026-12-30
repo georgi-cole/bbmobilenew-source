@@ -732,6 +732,7 @@ function FullGameScreen() {
 
   const {
     pendingChallenge,
+    waitingForOnlineCatalog,
     pendingWinnerCeremony,
     pendingFinalThreeTransition,
     handleFinalThreeTransitionDone,
@@ -1140,7 +1141,7 @@ function FullGameScreen() {
     dispatch(resolveAiOnlyChallenge(pendingChallenge.id))
   }, [dispatch, game.mode, game.phase, humanIsChallengeParticipant, pendingChallenge])
   /** True whenever a native React LOH/POS minigame overlay should be displayed. */
-  const showLohMinigame = !showMinigameHost && humanIsParticipant
+  const showLohMinigame = !waitingForOnlineCatalog && !showMinigameHost && humanIsParticipant
   const { isOwner: nativeGameplayIsOwner } = usePresentationOwner(
     'timed-gameplay',
     PRESENTATION_PRIORITY.gameplay,

@@ -14,6 +14,11 @@
     "extension": "json",
     "maxBytes": 262144
   },
+  "online-minigames": {
+    "source": "content/online-minigames.json",
+    "extension": "json",
+    "maxBytes": 131072
+  },
   "credits-video": {
     "source": "public/assets/credits/big-eye-cinematic-background.mp4",
     "extension": "mp4",

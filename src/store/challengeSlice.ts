@@ -46,6 +46,9 @@ import {
   supportsPlayerCount,
 } from '../minigames/registry'
 import type { GameRegistryEntry, GameCategory } from '../minigames/registry'
+import { pickOnlineMinigame } from '../minigames/onlineRotation'
+import type { OnlineMinigameCatalog } from '../content/onlineMinigameCatalog'
+import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 import type { RawResult } from '../minigames/scoring'
 import type { CompetitionAttempt, CompetitionResult } from '../minigames/competitionResult'
 import { rankChallengeResults } from './challengeResults'
@@ -151,6 +154,8 @@ export interface PendingChallenge {
   competitionIntents?: Record<string, CompetitionIntent>
   /** Durable state for the current play attempt. */
   attempt?: CompetitionAttempt
+  /** The online frame confirmed it started this specific attempt. */
+  onlineStartedAttempt?: number
   /** Campaign boundary captured when the challenge is scheduled. */
   origin?: { gameId: string; week: number; phase: string }
   /** True only while hydrating an attempt that had already started. */
@@ -162,6 +167,14 @@ export interface PendingChallenge {
 export interface ChallengeAttemptReference {
   id: string
   number: number
+}
+
+export function isUnstartedOnlineAttempt(pending: PendingChallenge): boolean {
+  return (
+    pending.game.online !== undefined &&
+    pending.attempt?.status === 'playing' &&
+    pending.onlineStartedAttempt !== pending.attempt.number
+  )
 }
 
 export function matchReadyChallengeAttempt(
@@ -199,6 +212,17 @@ const challengeSlice = createSlice({
   reducers: {
     setPendingChallenge(state, action: PayloadAction<PendingChallenge | null>) {
       state.pending = action.payload
+    },
+    markOnlineChallengeStarted(state, action: PayloadAction<ChallengeAttemptReference>) {
+      const pending = state.pending
+      if (
+        pending?.id === action.payload.id &&
+        pending.game.online &&
+        pending.attempt?.status === 'playing' &&
+        pending.attempt.number === action.payload.number
+      ) {
+        pending.onlineStartedAttempt = action.payload.number
+      }
     },
 
     setPendingPhase(state, action: PayloadAction<PendingChallenge['phase']>) {
@@ -369,6 +393,7 @@ export const {
   clearDebugOverrides,
   hydrateChallenge,
   beginChallengeAttempt,
+  markOnlineChallengeStarted,
   checkpointChallengeResult,
   acceptChallengeResult,
   prepareChallengeRetry,
@@ -448,6 +473,8 @@ export const startChallenge =
       excludeKeys?: string[]
       forceGameKey?: string
       prizeType?: CwgoPrizeType | string
+      onlineCatalog?: OnlineMinigameCatalog | null
+      attemptNumber?: number
     } = {}
   ) =>
   (dispatch: AppDispatch, getState: () => RootState): GameRegistryEntry => {
@@ -488,6 +515,9 @@ export const startChallenge =
       eligibleParticipants.length > 0 ? eligibleParticipants : resolvedParticipants
     const scheduledPlayerCount = finalParticipants.length || activeCompetitorCount
     const competitionType = opts.prizeType === 'POS' ? 'POS' : 'LOH'
+    const remoteChallenge = state.remoteConfig?.config?.challenge
+    const compSel = state.settings?.gameUX?.compSelection
+    const mode = remoteChallenge?.weeklyMode ?? compSel?.mode ?? 'unique'
     const managerConfig =
       state.remoteConfig?.config?.gameManager ?? state.settings?.gameUX?.gameManager
     const managerRule = resolveGameManagerRule(managerConfig, {
@@ -645,11 +675,6 @@ export const startChallenge =
       gameEntry = pickSurvivorGame(opts.category, opts.excludeKeys)
     } else {
       // Remote live-config weekly mode takes priority over user settings.
-      const remoteChallenge = state.remoteConfig?.config?.challenge
-      // Consult the saved Comp Selection setting as a fallback.
-      const compSel = state.settings?.gameUX?.compSelection
-      const mode = remoteChallenge?.weeklyMode ?? compSel?.mode ?? 'unique'
-
       switch (mode) {
         case 'single-game': {
           // Remote key takes priority over the user's selectedGameId.
@@ -790,7 +815,8 @@ export const startChallenge =
       }
     }
 
-    if (shouldForceTwinShockHintGame(state, opts.prizeType)) {
+    const isTwinShockHint = shouldForceTwinShockHintGame(state, opts.prizeType)
+    if (isTwinShockHint) {
       const twinHintGame = getGame('castleRescue')
       if (twinHintGame) gameEntry = twinHintGame
     }
@@ -808,6 +834,37 @@ export const startChallenge =
         state.game.mode === 'survival'
           ? pickSurvivorGame(opts.category, excluded)
           : pickFromCompetitionMap(opts.category, excluded)
+    }
+
+    const humanId = state.game.players.find((player) => player.isUser)?.id
+    if (
+      opts.onlineCatalog &&
+      !isPracticeDayRuntime &&
+      !forceKey &&
+      !managerRule &&
+      !isTwinShockHint &&
+      (state.game.phase === 'loh_comp' || state.game.phase === 'pos_comp') &&
+      activeCompetitorCount > 3 &&
+      humanId &&
+      finalParticipants.includes(humanId) &&
+      mode !== 'single-game' &&
+      mode !== 'user-selection' &&
+      mode !== 'retired'
+    ) {
+      const categoryByMode: Partial<Record<typeof mode, GameCategory>> = {
+        'arcade-only': 'arcade',
+        'trivia-only': 'trivia',
+        'endurance-only': 'endurance',
+        'logic-only': 'logic',
+      }
+      gameEntry = pickOnlineMinigame({
+        catalog: opts.onlineCatalog,
+        seed: selectionSeed,
+        bundled: gameEntry,
+        category: categoryByMode[mode] ?? opts.category,
+        excludedKeys: opts.excludeKeys,
+        playedKeys: allHistoryGameKeys,
+      })
     }
     // Derive a per-challenge seed from the base seed + game key hash.
     const challengeSeed = deriveSeed(gameSeed, gameEntry.key)
@@ -845,7 +902,6 @@ export const startChallenge =
           : undefined
 
     // Pre-compute AI scores for all non-human participants.
-    const humanId = gameState?.players?.find((p) => p.isUser)?.id
     const aiScores: Record<string, number> = {}
     const minigameModel = getMinigameAiModelForGame(gameEntry)
     const socialScores = simulateSocialChallengeScores(
@@ -968,12 +1024,40 @@ export const startChallenge =
       prizeType: opts.prizeType,
       forcedWinnerId,
       competitionIntents,
-      attempt: { number: 0, status: 'ready' },
+      attempt: { number: opts.attemptNumber ?? 0, status: 'ready' },
       origin: { gameId: gameState.gameId, week: gameState.week, phase: gameState.phase },
     }
 
     dispatch(setPendingChallenge(pending))
     return gameEntry
+  }
+
+export const replaceUnavailableOnlineChallenge =
+  ({ id, number }: ChallengeAttemptReference) =>
+  (dispatch: AppDispatch, getState: () => RootState): boolean => {
+    const { challenge, game } = getState()
+    const pending = challenge.pending
+    if (
+      pending?.id !== id ||
+      !pending.game.online ||
+      !pending.attempt ||
+      pending.attempt.number !== number ||
+      pending.attempt.status !== 'playing' ||
+      pending.origin?.gameId !== game.gameId ||
+      pending.origin.week !== game.week ||
+      pending.origin.phase !== game.phase
+    ) {
+      return false
+    }
+
+    dispatch(
+      startChallenge(game.seed, pending.participants, {
+        forceGameKey: getGame(pending.game.online.fallbackGameKey)?.key,
+        prizeType: pending.prizeType,
+        attemptNumber: number,
+      })
+    )
+    return true
   }
 
 /**

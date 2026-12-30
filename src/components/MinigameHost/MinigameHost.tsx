@@ -36,9 +36,12 @@ import {
   answerChallengePremiumOffer,
   beginChallengeAttempt,
   checkpointChallengeResult,
+  isUnstartedOnlineAttempt,
+  markOnlineChallengeStarted,
   matchReadyChallengeAttempt,
   prepareChallengeRetry,
   preparePurchasedQuickTapChallenge,
+  replaceUnavailableOnlineChallenge,
   type ChallengeAttemptReference,
 } from '../../store/challengeSlice'
 import {
@@ -55,6 +58,7 @@ import MinigameRules from '../MinigameRules/MinigameRules'
 import MinigameTurnDemo, { TURN_DEMO_KEYS } from '../MinigameTurnDemo/MinigameTurnDemo'
 import MinigameUtilityDock from '../MinigameUtilityDock/MinigameUtilityDock'
 import LegacyMinigameWrapper from '../../minigames/LegacyMinigameWrapper'
+import OnlineMinigameFrame from '../../minigames/OnlineMinigameFrame'
 import type { LegacyRawResult } from '../../minigames/LegacyMinigameWrapper'
 import { SoundManager } from '../../services/sound/SoundManager'
 import {
@@ -296,7 +300,9 @@ export default function MinigameHost({
   const initialResult =
     savedChallenge?.attempt && 'result' in savedChallenge.attempt
       ? savedChallenge.attempt.result
-      : savedChallenge?.restored === true && savedChallenge.attempt?.status === 'playing'
+      : savedChallenge?.restored === true &&
+          savedChallenge.attempt?.status === 'playing' &&
+          !isUnstartedOnlineAttempt(savedChallenge)
         ? (recoverCommittedChallengeResult(savedChallenge, store.getState().game) ??
           createAbandonedChallengeResult(savedChallenge, competitionHumanId))
         : null
@@ -1050,6 +1056,31 @@ export default function MinigameHost({
     const handleAttemptQuit = (result: LegacyRawResult) => {
       if (!isActiveAttempt()) return
       handleQuit(result)
+    }
+
+    if (game.online) {
+      return (
+        <OnlineMinigameFrame
+          game={game.online}
+          title={game.title}
+          seed={seed}
+          timeLimitMs={game.timeLimitMs}
+          onStart={() => {
+            if (!isActiveAttempt()) return
+            store.dispatch(markOnlineChallengeStarted({ id: sessionId, number: attempt }))
+            void persistCompetitionCheckpoint()
+          }}
+          onFinish={(value) => handleAttemptComplete({ value })}
+          onUnavailable={() => {
+            if (!isActiveAttempt()) return
+            if (
+              store.dispatch(replaceUnavailableOnlineChallenge({ id: sessionId, number: attempt }))
+            ) {
+              void persistCompetitionCheckpoint()
+            }
+          }}
+        />
+      )
     }
 
     if (game.implementation === 'react' && game.reactComponentKey === 'ClosestWithoutGoingOver') {
