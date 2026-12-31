@@ -8,12 +8,7 @@ import { getIncomingHousemateReply } from '../../social/incomingInteractionPrese
 import { respondToIncomingInteraction } from '../../social/incomingInteractions'
 import { getIncomingSocialModuleAvailability } from '../../social/socialModuleAvailability'
 import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntimeConfig'
-import {
-  closeIncomingInbox,
-  markIncomingInteractionRead,
-  openSocialPanel,
-  updateRelationship,
-} from '../../social/socialSlice'
+import { markIncomingInteractionRead, updateRelationship } from '../../social/socialSlice'
 import type { IncomingInteraction } from '../../social/types'
 import { claimPresentationEvent } from '../../store/gameSlice'
 import type { AppDispatch, RootState } from '../../store/store'
@@ -31,6 +26,11 @@ import {
 } from './protocol'
 import { captureLiveIncomingOrigin } from './incomingTopic'
 import { isLiveSeasonRuntime } from './runtime'
+
+export interface LiveIncomingThread {
+  targetId: string
+  requestId: string
+}
 
 const incomingClaim = (game: GameState) => ({
   gameId: game.gameId,
@@ -109,17 +109,7 @@ export function finishLiveInitiative(
     )
       return
     dispatch(claimPresentationEvent(incomingClaim(game)))
-    if (choice === 'open') {
-      dispatch(closeIncomingInbox())
-      dispatch(
-        openSocialPanel({
-          targetId: actor.id,
-          actionId: 'live_chat',
-          incomingRequestId: message.requestId,
-        })
-      )
-      return
-    }
+    if (choice === 'open') return { targetId: actor.id, requestId: message.requestId }
     dispatch(
       updateRelationship({ source: actor.id, target: human.id, delta: -2, actionSource: 'manual' })
     )
@@ -244,15 +234,7 @@ export function finishLiveIncoming(id: string, choice: 'open' | 'ignore', bg: bo
     )
     if (choice === 'open') {
       dispatch(markIncomingInteractionRead(id))
-      dispatch(closeIncomingInbox())
-      dispatch(
-        openSocialPanel({
-          targetId: actor.id,
-          actionId: 'live_chat',
-          incomingRequestId: liveIncomingEntryId(id),
-        })
-      )
-      return
+      return { targetId: actor.id, requestId: liveIncomingEntryId(id) }
     }
 
     dispatch(respondToIncomingInteraction({ interactionId: id, responseType: 'ignore' }))

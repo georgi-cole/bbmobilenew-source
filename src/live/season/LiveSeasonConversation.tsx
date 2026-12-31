@@ -3,6 +3,7 @@ import { useStore } from 'react-redux'
 import PlayerAvatar from '../../components/PlayerAvatar/PlayerAvatar'
 import { useI18n } from '../../i18n'
 import { useAppSelector } from '../../store/hooks'
+import { selectLiveChatConsent, setLiveChatConsent } from '../../store/profilesSlice'
 import type { AppDispatch, RootState } from '../../store/store'
 import type { Player } from '../../types'
 import { allianceKind, isCurrentAlliance } from '../../social/reality/allianceIdentity'
@@ -71,18 +72,20 @@ export default function LiveSeasonConversation({
   target: privateTarget,
   preferredAllianceId,
   privateConversationRequest,
+  privateOnly = false,
   ref,
 }: {
   target?: Player | null
   preferredAllianceId?: string | null
   privateConversationRequest?: SocialPanelFocus
+  privateOnly?: boolean
   ref?: Ref<HTMLElement>
 }) {
   const appStore = useStore<RootState>()
   const game = useAppSelector((state) => state.game)
   const social = useAppSelector((state) => state.social)
   const complete = useAppSelector((state) => state.finale?.isComplete === true)
-  const { language } = useI18n()
+  const { language, t } = useI18n()
   const bg = language.startsWith('bg')
   const id = useId()
   const client = useLiveSeasonClient()
@@ -90,6 +93,9 @@ export default function LiveSeasonConversation({
   const profileId = useAppSelector((state) =>
     state.profiles?.isGuest ? null : (state.profiles?.activeProfileId ?? null)
   )
+  const consent = useAppSelector(selectLiveChatConsent)
+  const liveOff = Boolean(liveSeasonPilotOrigin && consent === 'off')
+  const [consentPrompt, setConsentPrompt] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [threadSelections, setThreadSelections] = useState<Record<string, string>>({})
   const [speakerSelections, setSpeakerSelections] = useState<Record<string, string>>({})
@@ -119,17 +125,20 @@ export default function LiveSeasonConversation({
     y: number
   } | null>(null)
   const human = game.players.find((player) => player.isUser)
-  const activeGroups = Object.values(social?.reality?.alliances ?? {}).filter(
-    (alliance) =>
-      human &&
-      isCurrentAlliance(alliance) &&
-      allianceKind(alliance) === 'GROUP' &&
-      alliance.memberIds.includes(human.id) &&
-      alliance.memberIds.some((memberId) =>
-        Boolean(getLiveAllianceScope({ game, social }, alliance.id, memberId))
+  const activeGroups = privateOnly
+    ? []
+    : Object.values(social?.reality?.alliances ?? {}).filter(
+        (alliance) =>
+          human &&
+          isCurrentAlliance(alliance) &&
+          allianceKind(alliance) === 'GROUP' &&
+          alliance.memberIds.includes(human.id) &&
+          alliance.memberIds.some((memberId) =>
+            Boolean(getLiveAllianceScope({ game, social }, alliance.id, memberId))
+          )
       )
-  )
-  const privateKey = `${game.gameId}:${privateTarget?.id ?? ''}`
+  const conversationScope = liveSeasonPilotOrigin ? `${profileId}:${game.gameId}` : game.gameId
+  const privateKey = `${conversationScope}:${privateTarget?.id ?? ''}`
   const threadSelectionKey = `${privateKey}:${preferredAllianceId ?? ''}`
   const [handledPrivateRequest, setHandledPrivateRequest] = useState<SocialPanelFocus>()
   if (privateConversationRequest !== handledPrivateRequest) {
@@ -227,7 +236,11 @@ export default function LiveSeasonConversation({
         human?.id,
         settledRequestIds
       )
-  const key = selectedAlliance ? `${game.gameId}:alliance:${selectedAlliance.id}` : privateKey
+  const key = selectedAlliance ? `${conversationScope}:alliance:${selectedAlliance.id}` : privateKey
+  const consentKey = `${key}:${target?.id}:${game.week}:${game.phase}`
+  const askingConsent = Boolean(
+    liveSeasonPilotOrigin && consent === undefined && consentPrompt === consentKey
+  )
   const inThreadTurn = presentingTurn?.key === key ? presentingTurn : null
   const pending = client.pending
   const recoveringTurn =
@@ -251,6 +264,7 @@ export default function LiveSeasonConversation({
   const waiting = Boolean(presentingTurn) || client.busy || client.loading
   const canSend = Boolean(
     targetActive &&
+    !liveOff &&
     phaseOpen &&
     !fallbackReason &&
     !needsSocialEnergy &&
@@ -375,16 +389,37 @@ export default function LiveSeasonConversation({
     privateConversationRequest,
   ])
 
-  async function send() {
+  async function send(allowSharing = false) {
+    const state = appStore.getState()
     if (
       !canSend ||
       resourceShortfall ||
       !draft.trim() ||
       !target ||
-      !canConverse(appStore.getState(), target.id, selectedAlliance?.id)
+      !canConverse(state, target.id, selectedAlliance?.id)
     )
       return
-    const state = appStore.getState()
+    if (liveSeasonPilotOrigin) {
+      if (
+        !profileId ||
+        state.profiles.isGuest ||
+        state.profiles.activeProfileId !== profileId ||
+        state.game.gameId !== game.gameId ||
+        state.game.week !== game.week ||
+        state.game.phase !== game.phase
+      )
+        return
+      const currentConsent = selectLiveChatConsent(state)
+      if (currentConsent === 'off') return
+      if (currentConsent !== 'allowed') {
+        if (!allowSharing || !askingConsent) {
+          setConsentPrompt(consentKey)
+          return
+        }
+        appStore.dispatch(setLiveChatConsent({ profileId, choice: 'allowed' }))
+        setConsentPrompt(null)
+      }
+    }
     const context = buildLiveSeasonContext(state, target.id, draft, selectedAlliance?.id)
     if (
       !context ||
@@ -503,6 +538,22 @@ export default function LiveSeasonConversation({
       </p>
     ) : null
 
+  if (liveOff)
+    return (
+      <section ref={ref} className="live-season-chat" aria-label="Live Chat">
+        <p className="live-season-chat__notice">{t('liveChat.off')}</p>
+        <button
+          type="button"
+          className="live-season-chat__send"
+          onClick={() => {
+            if (profileId) appStore.dispatch(setLiveChatConsent({ profileId }))
+          }}
+        >
+          {t('liveChat.enable')}
+        </button>
+      </section>
+    )
+
   if (
     liveSeasonPilotOrigin &&
     privateTarget &&
@@ -515,8 +566,13 @@ export default function LiveSeasonConversation({
         profileId={profileId}
         targetName={privateTarget.name}
         requiresSignIn={client.error === 'tester_access_required'}
-        onOpenAccount={() =>
-          appStore.dispatch(openSocialPanel({ targetId: privateTarget.id, actionId: 'live_chat' }))
+        onOpenAccount={
+          privateOnly
+            ? undefined
+            : () =>
+                appStore.dispatch(
+                  openSocialPanel({ targetId: privateTarget.id, actionId: 'live_chat' })
+                )
         }
         onRetry={() => void liveSeasonClient.refresh()}
       />
@@ -1024,6 +1080,30 @@ export default function LiveSeasonConversation({
               void send()
             }}
           >
+            {askingConsent && (
+              <div
+                className="live-season-chat__consent"
+                role="group"
+                aria-labelledby={`${id}-consent`}
+              >
+                <p id={`${id}-consent`}>{t('liveChat.disclosure')}</p>
+                <button
+                  type="button"
+                  className="live-season-chat__send"
+                  disabled={!canSend || Boolean(resourceShortfall) || !draft.trim()}
+                  onClick={() => void send(true)}
+                >
+                  {t('liveChat.allowAndSend')}
+                </button>
+                <button
+                  type="button"
+                  className="live-season-chat__send"
+                  onClick={() => setConsentPrompt(null)}
+                >
+                  {t('liveChat.notNow')}
+                </button>
+              </div>
+            )}
             {selectedAlliance && activeMembers.length > 0 && (
               <div
                 className="live-season-chat__responders"

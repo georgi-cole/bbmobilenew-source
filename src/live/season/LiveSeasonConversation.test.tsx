@@ -9,12 +9,16 @@ import { setLiveReplyLike } from './conversationState'
 import { conversationTimeline } from './conversationTimeline'
 import LiveSeasonConversation from './LiveSeasonConversation'
 import LiveSeasonSettings from './LiveSeasonSettings'
+import { translate } from '../../i18n/messages'
+import type { AppLanguage } from '../../i18n/languages'
+import profilesReducer from '../../store/profilesSlice'
 
 const mocked = vi.hoisted(() => ({
   state: {} as RootState,
   client: {} as LiveSeasonClientState,
   language: 'bg-BG',
   local: true,
+  pilotOrigin: null as string | null,
   send: vi.fn(),
   configure: vi.fn(),
   retry: vi.fn(),
@@ -29,12 +33,21 @@ const mocked = vi.hoisted(() => ({
 
 vi.mock('../../store/hooks', () => ({
   useAppSelector: (selector: (state: RootState) => unknown) => selector(mocked.state),
+  useAppDispatch: () => mocked.dispatch,
 }))
 vi.mock('react-redux', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-redux')>()),
   useStore: () => ({ getState: () => mocked.state, dispatch: mocked.dispatch }),
 }))
-vi.mock('../../i18n', () => ({ useI18n: () => ({ language: mocked.language }) }))
+vi.mock('../../i18n', () => ({
+  useI18n: () => ({
+    language: mocked.language,
+    t: (key: Parameters<typeof translate>[1]) => translate(mocked.language as AppLanguage, key),
+  }),
+}))
+vi.mock('../../safety/usePlayerSafety', () => ({
+  usePlayerSafety: () => ({ ageBand: 'adult' }),
+}))
 vi.mock('../../services/backend/supabaseTransport', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/backend/supabaseTransport')>()
   return {
@@ -61,6 +74,9 @@ vi.mock('../../vip/vipPurchaseService', async (importOriginal) => ({
 }))
 vi.mock('./pilotTransport', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./pilotTransport')>()),
+  get liveSeasonPilotOrigin() {
+    return mocked.pilotOrigin
+  },
   syncLiveSeasonVip: mocked.syncVip,
 }))
 vi.mock('./commands', async (importOriginal) => ({
@@ -128,6 +144,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocked.language = 'bg-BG'
   mocked.local = true
+  mocked.pilotOrigin = null
+  mocked.dispatch.mockReset()
   mocked.reportFrom.mockReturnValue({ insert: mocked.reportInsert })
   mocked.reportInsert.mockResolvedValue({ error: null })
   mocked.send.mockResolvedValue(undefined)
@@ -215,6 +233,67 @@ beforeEach(() => {
 })
 
 afterEach(cleanup)
+
+describe('hosted LIVE consent', () => {
+  beforeEach(() => {
+    mocked.language = 'en-US'
+    mocked.pilotOrigin = 'https://live.example.test'
+    mocked.state.profiles = {
+      activeProfileId: 'player',
+      isGuest: false,
+      profiles: [{ id: 'player', name: 'You', avatar: '', createdAt: '2026-12-01' }],
+    }
+    mocked.dispatch.mockImplementation((action) => {
+      mocked.state.profiles = profilesReducer(mocked.state.profiles, action)
+    })
+  })
+
+  it.each([false, true])(
+    'asks on the first send and preserves a dismissed draft (privateOnly %s)',
+    async (privateOnly) => {
+      const { rerender } = render(<LiveSeasonConversation target={lia} privateOnly={privateOnly} />)
+      const input = screen.getByRole('textbox', { name: 'Your message' })
+      expect(screen.queryByText(/Google Gemini or OpenAI/)).not.toBeInTheDocument()
+      fireEvent.change(input, { target: { value: 'Will you work with me?' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+      expect(screen.getByText(/Google Gemini or OpenAI/)).toBeVisible()
+      expect(mocked.send).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+      expect(input).toHaveValue('Will you work with me?')
+      expect(mocked.dispatch).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Allow and send' }))
+      expect(mocked.state.profiles.profiles[0].liveChatConsent).toBe('allowed')
+      expect(mocked.send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ seasonId: 'live-run' }),
+        'Will you work with me?',
+        'chat',
+        expect.any(String)
+      )
+      await waitFor(() => expect(input).toHaveValue(''))
+      rerender(<LiveSeasonConversation target={lia} privateOnly={privateOnly} />)
+      await waitFor(() => expect(input).toBeEnabled())
+      fireEvent.change(input, { target: { value: 'Who can we ask?' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+      expect(mocked.send).toHaveBeenCalledTimes(2)
+      expect(screen.queryByText(/Google Gemini or OpenAI/)).not.toBeInTheDocument()
+    }
+  )
+
+  it('keeps chat visible while off and asks before sharing after re-enabling', () => {
+    mocked.state.profiles.profiles[0].liveChatConsent = 'off'
+    mocked.client.session = null
+    const { rerender } = render(<LiveSeasonConversation target={lia} />)
+    expect(screen.getByText('Live Chat is off.')).toBeVisible()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Live Chat' }))
+    rerender(<LiveSeasonConversation target={lia} />)
+    expect(mocked.state.profiles.profiles[0].liveChatConsent).toBeUndefined()
+    expect(screen.queryByText(/Google Gemini or OpenAI/)).not.toBeInTheDocument()
+    expect(mocked.send).not.toHaveBeenCalled()
+  })
+})
 
 describe('LIVE conversation within the normal Social panel', () => {
   it('unfolds a private thread opened from Incoming even while viewing an alliance', () => {
