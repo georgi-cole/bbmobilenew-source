@@ -57,6 +57,17 @@ describe('sanitizeAnalyticsEvent device and character details', () => {
       'season_abandoned',
       'season_started',
       'season_completed',
+      'game_phase_view',
+      'season_day_reached',
+      'minigame_started',
+      'minigame_completed',
+      'minigame_exited',
+      'social_module_opened',
+      'social_module_time',
+      'social_module_closed',
+      'social_action',
+      'game_action',
+      'self_eviction',
     ]) {
       const safe = sanitizeAnalyticsEvent({
         name,
@@ -73,9 +84,10 @@ describe('sanitizeAnalyticsEvent device and character details', () => {
       })
       expect(safe?.properties).toMatchObject({
         season_index: 4,
-        game_mode: 'classic',
         game_id: '11111111-1111-4111-8111-111111111111',
       })
+      if (name !== 'game_phase_view')
+        expect(safe?.properties).toHaveProperty('game_mode', 'classic')
       expect(safe?.properties).not.toHaveProperty('email')
       expect(safe?.properties).not.toHaveProperty('display_name')
     }

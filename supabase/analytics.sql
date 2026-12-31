@@ -1,9 +1,54 @@
 -- Run one query at a time in the Supabase SQL Editor.
 
+-- Real store traffic by approximate country. Unknown countries are deliberately
+-- separate: they are not evidence of international acquisition.
+select
+  coalesce(country_code, 'unknown') as country,
+  effective_traffic_class as traffic,
+  count(distinct owner_id) as installations,
+  count(distinct (owner_id, session_id)) as observed_sessions,
+  count(*) filter (where name = 'season_started') as seasons_started,
+  count(*) filter (where name = 'minigame_completed') as minigames_completed,
+  count(*) filter (where name in ('game_action', 'social_action', 'tribunal_action')) as gameplay_actions,
+  count(*) filter (where name = 'season_completed') as seasons_completed,
+  sum(case when name = 'session_active' and properties ->> 'active_seconds' ~ '^[0-9]+$'
+    then (properties ->> 'active_seconds')::numeric else 0 end) as active_seconds
+from analytics_private.player_events_classified
+where occurred_at >= now() - interval '30 days'
+group by 1, 2
+order by traffic, installations desc, country;
+
+-- International store gameplay only: exclude BG, unknown country, and test traffic.
+-- Counts show installations (anonymous analytics IDs), not unique people.
+select country_code, name as event,
+  coalesce(properties ->> 'game_mode', 'unknown') as game_mode,
+  properties ->> 'action_id' as action,
+  properties ->> 'game_key' as minigame,
+  count(*) as events, count(distinct owner_id) as installations,
+  count(distinct (owner_id, properties ->> 'game_id'))
+    filter (where properties ->> 'game_id' is not null) as identified_seasons
+from analytics_private.player_events_classified
+where occurred_at >= now() - interval '30 days'
+  and effective_traffic_class = 'production'
+  and country_code is not null and country_code <> 'BG'
+  and name in ('game_mode_selected', 'season_started', 'season_day_reached', 'game_phase_view',
+    'minigame_started', 'minigame_completed', 'minigame_exited', 'social_action', 'game_action',
+    'tribunal_action', 'player_eliminated', 'season_abandoned', 'season_completed')
+group by 1, 2, 3, 4, 5
+order by country_code, event, events desc;
+
+-- Coverage: distinguish a missing gateway country from no country opt-in.
+select effective_traffic_class, country_measurement_opt_in,
+  count(*) as events, count(*) filter (where country_code is not null) as country_known,
+  count(distinct owner_id) as installations
+from analytics_private.player_events_classified
+where occurred_at >= now() - interval '30 days'
+group by 1, 2 order by 1, 2;
+
 -- Activity by release channel. Keep unclassified activity separate when
 -- reporting production. Counts are installations and sessions, not people.
 select
-  coalesce(traffic_class, 'unclassified') as traffic,
+  effective_traffic_class as traffic,
   coalesce(distribution_channel, 'unknown') as channel,
   coalesce(build_channel, 'unknown') as build_channel,
   count(distinct owner_id) as active_installations,
@@ -12,18 +57,18 @@ select
   count(*) filter (where name in ('game_action', 'social_action', 'tribunal_action')) as actions,
   count(*) filter (where name = 'minigame_started') as minigame_starts,
   count(*) filter (where name = 'minigame_completed') as minigame_completions
-from public.player_events
+from analytics_private.player_events_classified
 where received_at >= now() - interval '3 days'
 group by 1, 2, 3
 order by 1, 2, 3;
 
 -- Google Play acquisition among installations that enable usage measurement.
 select
-  coalesce(traffic_class, 'unclassified') as traffic,
+  effective_traffic_class as traffic,
   coalesce(properties ->> 'install_source', 'unknown') as source,
   properties ->> 'install_campaign' as campaign,
   count(distinct owner_id) as installations
-from public.player_events
+from analytics_private.player_events_classified
 where name = 'install_attribution'
   and received_at >= now() - interval '30 days'
 group by 1, 2, 3

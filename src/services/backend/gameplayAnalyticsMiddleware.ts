@@ -56,14 +56,24 @@ function isOut(player: { status: string } | undefined) {
 }
 
 const USER_ACTION_IDS: Record<string, string> = {
+  'game/commitNominees': 'nomination_submitted',
+  'game/finalizeNominations': 'nomination_submitted',
   'game/submitCoLohNomination': 'nomination_submitted',
   'game/submitHumanVote': 'eviction_vote_cast',
+  'game/submitHumanDoubleVote': 'double_eviction_vote_cast',
+  'game/submitTieBreak': 'eviction_tie_break_cast',
+  'game/submitDoubleEvictionTieBreak': 'eviction_tie_break_cast',
+  'game/submitPosTieBreak': 'safety_tie_break_cast',
   'game/submitPovDecision': 'power_decision_made',
+  'game/submitPovSaveTarget': 'safety_target_selected',
+  'game/setReplacementNominee': 'replacement_selected',
   'game/submitDiamondReplacement': 'replacement_selected',
   'game/submitCoupReplacement': 'replacement_selected',
   'game/submitDemocraciaVote': 'public_vote_cast',
   'game/submitVoxFinalThreeAppeal': 'final_appeal_selected',
   'game/submitVipSecondUseDecision': 'power_decision_made',
+  'game/submitVipSecondSaveTarget': 'safety_target_selected',
+  'game/submitHubSaysVote': 'hub_vote_cast',
 }
 
 /** Record coarse gameplay actions; no chat text, player names, or free-form content is sent. */
@@ -353,15 +363,13 @@ export const gameplayAnalyticsMiddleware: Middleware = (api) => {
     if (
       action.type === 'game/completeMinigame' &&
       previousNative &&
+      !currentNative &&
+      after.game.lastCompetitionResolution !== before.game.lastCompetitionResolution &&
       human &&
       previousNative.participants.includes(human.id)
     ) {
       const resolution = after.game.lastCompetitionResolution
-      if (
-        !currentNative &&
-        resolution !== before.game.lastCompetitionResolution &&
-        Number.isFinite(resolution?.humanScore)
-      )
+      if (Number.isFinite(resolution?.humanScore))
         recordGameplayMilestone('first_challenge_completed', profileId)
       const placements = resolution?.placements ?? []
       const placementIndex = placements.indexOf(human.id)
@@ -373,7 +381,7 @@ export const gameplayAnalyticsMiddleware: Middleware = (api) => {
         last_place: resolution?.lastPlaceId === human.id,
         partial: false,
       })
-    } else if (action.type === 'game/skipMinigame' && previousNative) {
+    } else if (action.type === 'game/skipMinigame' && previousNative && !currentNative) {
       endMinigame(nativeKey(previousNative), 'exited', { exit_reason: 'skipped' })
     } else if (previousNative && !currentNative) {
       endMinigame(nativeKey(previousNative), 'exited', { exit_reason: 'interrupted' })
@@ -446,7 +454,11 @@ export const gameplayAnalyticsMiddleware: Middleware = (api) => {
     }
 
     const gameActionId = USER_ACTION_IDS[action.type]
-    if (gameActionId)
+    if (
+      gameActionId &&
+      after.game !== before.game &&
+      before.game.players.some((player) => player.isUser)
+    )
       trackProductEvent('game_action', { ...context, action_id: gameActionId }, profileId)
 
     if (before.game.week > 0 && after.game.week > before.game.week && after.game.players.length > 0)

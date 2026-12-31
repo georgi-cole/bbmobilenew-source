@@ -1,5 +1,41 @@
 # Supabase profile contacts, backups, and player groups
 
+## Country and production gameplay reporting
+
+The country analytics migration is backward-compatible: the existing event endpoint
+still accepts old builds. New builds offer **Settings → Advertising privacy → Optional
+usage measurement → Include approximate country**, off until explicitly selected.
+The gateway's `cf-ipcountry` header supplies the two-letter country code at receipt
+when this option is enabled. No location permission, IP/coordinate storage, or external
+geolocation service is needed. A VPN, travel, delayed upload, unavailable header, or
+no consent can affect coverage; unknown countries are never guessed or backfilled.
+Withdrawal clears the country permission on queued events. Gameplay measurement itself
+continues if enabled separately.
+
+**Mark this installation as testing** in the same settings before testing a public
+store build. TestFlight and development/QA builds are already classified as tests.
+Google Play's installer identifies Play distribution, not the testing track, so the
+manual marker is important when testing a Play release. The marker is attached when
+an event is queued; it cannot reclassify earlier events on its own. An operator can
+explicitly mark a known analytics installation using the private table
+`analytics_private.test_installations` (insert its anonymous `owner_id` only after
+confirming the ID); the admin-only classified reporting view excludes its history
+and future activity. Do not blanket-classify all Bulgarian installations as tests.
+
+Run the country, country-coverage, and international gameplay queries at the top of
+`supabase/analytics.sql`. The `analytics_private.player_events_classified` view gives
+`effective_traffic_class` of `production`, `test`, or `unclassified`; production requires
+an official store channel and positive store-build classification. It is an observational
+classification, not cryptographic store attestation. Country and test traffic are separate
+dimensions. The international query deliberately excludes both BG and unknown country.
+Mode/day/season ID, minigame attempts, social and game-action categories, and outcomes
+are associated with existing pseudonymous installation/profile/session IDs, with no chat
+content. Counts are installations rather than verified unique people. Legacy web traffic
+and declined analytics must not be interpreted as genuine production gameplay.
+
+The production SQL migration was applied first; do not reapply under another version.
+The revised controls require a new web/mobile client release, and new country consent.
+
 Creating or editing a profile offers an **optional email address** and one initially unchecked choice, **“Send me The Big Eye news and playtest invitations.”** Leaving both empty/off is fully supported. Entering a contact address does not opt the player in. This feature works independently of the optional sign-in described below.
 
 ## Optional player sign-in

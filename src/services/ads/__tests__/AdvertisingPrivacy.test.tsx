@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AdvertisingPrivacy from '../AdvertisingPrivacy'
-import { canUseAdultServices } from '../../../safety/playerSafety'
+import { canUseAdultServices, getAnalyticsMeasurementOptions } from '../../../safety/playerSafety'
 import { installSafetyFixture } from '../../../safety/__tests__/safetyFixture'
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
@@ -34,6 +34,26 @@ describe('advertising privacy controls', () => {
     privacy.check.mockResolvedValue(null)
   })
   afterEach(cleanup)
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('requires explicit adult country consent and enables an independent installation test marker', () => {
+    vi.stubEnv('VITE_SUPABASE_ENABLED', 'true')
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://example.invalid')
+    vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_test')
+    installSafetyFixture(28)
+    renderPrivacy()
+    expect(screen.queryByRole('checkbox', { name: /Include approximate country/ })).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: /Optional usage measurement/ }))
+    const country = screen.getByRole('checkbox', { name: /Include approximate country/ })
+    const internalTest = screen.getByRole('checkbox', { name: /Mark this installation as testing/ })
+    expect(country).not.toBeChecked()
+    expect(internalTest).not.toBeChecked()
+    fireEvent.click(country)
+    fireEvent.click(internalTest)
+    expect(getAnalyticsMeasurementOptions()).toEqual({ country: true, internalTest: true })
+    fireEvent.click(screen.getByRole('checkbox', { name: /Optional usage measurement/ }))
+    expect(getAnalyticsMeasurementOptions()).toEqual({ country: false, internalTest: true })
+  })
 
   it('includes ads for an adult without a separate local opt-in and keeps Google choices accessible', () => {
     renderPrivacy()

@@ -12,6 +12,8 @@ export default function LiveOpsController() {
   const config = useAppSelector(selectRemoteConfig)
   const phase = useAppSelector((state) => state.game.phase)
   const week = useAppSelector((state) => state.game.week)
+  const season = useAppSelector((state) => state.game.season)
+  const gameId = useAppSelector((state) => state.game.gameId)
   const status = useAppSelector((state) => state.game.status)
   const refinedChrome = useMemo(() => {
     // Refined is the shipped experience. Keep explicit URL overrides available
@@ -38,8 +40,8 @@ export default function LiveOpsController() {
 
   useEffect(() => {
     if (status !== 'active') return
-    trackProductEvent('game_phase_view', { phase, week })
-  }, [phase, status, week])
+    trackProductEvent('game_phase_view', { phase, week, season_index: season, game_id: gameId })
+  }, [phase, status, week, season, gameId])
 
   return null
 }
