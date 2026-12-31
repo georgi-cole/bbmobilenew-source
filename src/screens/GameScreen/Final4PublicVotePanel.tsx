@@ -51,6 +51,7 @@ export default function Final4PublicVotePanel({ nominees, onSelect }: Final4Publ
           <button
             key={nominee.id}
             className="final4-public-vote__choice"
+            data-press-feedback="accent"
             type="button"
             aria-label={`Vote to eliminate ${nominee.name}`}
             onPointerUp={(event) => handlePointerUp(event, nominee.id)}

@@ -319,6 +319,8 @@ export default function GameControlDock({
           <button
             type="button"
             className="dock-hit-area hit-play dock-hit-area--play"
+            data-press-feedback-target=".fab-play"
+            data-press-feedback="accent"
             aria-label={primaryLabel}
             disabled={primaryDisabled}
             onClick={onPrimaryActionClick}
@@ -404,6 +406,7 @@ export default function GameControlDock({
 
         <button
           className="dock-hit-area hit-home dock-hit-area--home"
+          data-press-feedback-target=".fab-icon.home"
           type="button"
           aria-label="Home"
           disabled={dockDisabled}
@@ -411,6 +414,7 @@ export default function GameControlDock({
         />
         <button
           className={`dock-hit-area hit-social dock-hit-area--social${chatFlash ? ' dock-hit-area--flash dock-node--flash' : ''}${spotlightSocial && socialCue.flash ? ' dock-hit-area--social-spotlight' : ''}${socialUnavailableClass}`}
+          data-press-feedback-target=".fab-icon.social"
           ref={socialIconRef}
           type="button"
           aria-label={`Social${
@@ -443,6 +447,7 @@ export default function GameControlDock({
         </button>
         <button
           className={`dock-hit-area hit-requests dock-hit-area--requests${incomingDecisionRequired ? ' dock-hit-area--decision-required' : ''}${spotlightIncoming && socialCue.flash ? ' dock-hit-area--social-spotlight' : ''}${requestsUnavailableClass}`}
+          data-press-feedback-target=".fab-icon.requests"
           ref={incomingIconRef}
           type="button"
           aria-label={`Incoming requests${incomingRequestsBadgeCount ? ` (${incomingRequestsBadgeCount})` : ''}`}
@@ -471,6 +476,8 @@ export default function GameControlDock({
         </button>
         <button
           className={`dock-hit-area hit-play dock-hit-area--play${primaryPulse ? ' dock-hit-area--pulse dock-node--pulse' : ''}`}
+          data-press-feedback-target=".fab-play"
+          data-press-feedback="accent"
           type="button"
           aria-label={primaryLabel}
           disabled={effectivePrimaryDisabled}
@@ -478,6 +485,7 @@ export default function GameControlDock({
         />
         <button
           className={`dock-hit-area hit-stats dock-hit-area--stats${publicUnavailableClass}`}
+          data-press-feedback-target=".fab-icon.stats"
           type="button"
           aria-label={`Public meter${publicMeterBadgeCount ? ` (${publicMeterBadgeCount})` : ''}`}
           aria-disabled={publicMeterDisabled || dockDisabled}
@@ -502,6 +510,7 @@ export default function GameControlDock({
         </button>
         <button
           className={`dock-hit-area hit-confessional dock-hit-area--confessional${confessionalFlash ? ` dock-hit-area--confessional-flash dock-hit-area--confessional-flash-${confessionalFlashTick % 2}` : ''}${confessionalPersistentFlash ? ' dock-hit-area--confessional-persistent' : ''}${confessionalSpecialStream ? ' dock-hit-area--confessional-special' : ''}`}
+          data-press-feedback-target=".fab-icon.confessional"
           type="button"
           aria-label={
             confessionalSpecialStream
@@ -537,6 +546,7 @@ export default function GameControlDock({
           ref={moreButtonRef}
           data-guest-save-step={guestSaveInviteActive ? 'more' : undefined}
           className={`dock-hit-area hit-more dock-hit-area--more${moreOpen ? ' dock-hit-area--active' : ''}${guestSaveInviteActive ? ' dock-hit-area--guest-save-invite' : ''}`}
+          data-press-feedback-target=".fab-more-glyph"
           type="button"
           aria-label="More"
           aria-expanded={moreOpen && !dockDisabled}

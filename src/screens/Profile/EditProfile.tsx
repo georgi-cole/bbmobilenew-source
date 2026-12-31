@@ -529,6 +529,8 @@ export default function EditProfile() {
         <button
           type="button"
           className="edit-profile__btn edit-profile__btn--save"
+          data-press-feedback="accent"
+          aria-busy={saving || undefined}
           onClick={() => void handleSave()}
           disabled={processingPhoto || saving || (creatingProfile && !creationFormValid)}
         >
