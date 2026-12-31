@@ -1,5 +1,6 @@
 import { getSocialPersonality } from '../socialPersonalityBank'
 import { seededUnit } from '../seededUnit'
+import { hasSpentTimeTogether, liveSocialStage } from '../liveSocialProgression'
 import { compareSocialClock } from './clock'
 import { addRealityFact, learnRealityFact } from './knowledge'
 import { hasRelationshipBoundary } from './relationshipAutonomy'
@@ -222,7 +223,9 @@ export function findBackgroundSocialOpportunity({
     }
   }
 
-  // Bids for friendship are useful even when there is no vote to secure.
+  // Early exchanges introduce different people. Confidence grows from later,
+  // more personal conversations with someone they actually spent time with.
+  const introductions = liveSocialStage(day) === 'introductions'
   const contact = available
     .filter(
       ({ id, isUser }) =>
@@ -244,6 +247,7 @@ export function findBackgroundSocialOpportunity({
         (ownEdges[id]?.warmth ?? 0) * 0.6 +
         (ownEdges[id]?.trust ?? 0) * 0.45 -
         (ownEdges[id]?.resentment ?? 0) +
+        (introductions && !hasSpentTimeTogether(reality, actorId, id) ? 12 : 0) +
         (nomineeIds.includes(id) ? 18 : 0) +
         (reality.contestants[id]?.loneliness ?? 0) / 5 +
         (personality.warmth + personality.socialEnergy) * 14 +
@@ -253,7 +257,7 @@ export function findBackgroundSocialOpportunity({
     .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))[0]
   return contact
     ? {
-        actionId: 'share_personal_story',
+        actionId: introductions ? 'compliment' : 'share_personal_story',
         targetIds: [contact.id],
         reason: 'find common ground in a private conversation',
         backgroundExchange: { kind: 'personal_check_in', seasonId },

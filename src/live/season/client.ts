@@ -13,6 +13,7 @@ import {
   type LiveSeasonStatus,
 } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
+import { usesLiveChatConsent } from './chatConsentRuntime'
 import { prepareLiveSeasonChatRequest } from './chatRequest'
 import { matchesLiveSeasonRequest } from './receiptScope'
 import { fetchLiveSeasonPilot, liveSeasonPilotOrigin } from './pilotTransport'
@@ -771,7 +772,8 @@ export class LiveSeasonClient {
 
 export const liveSeasonClient = new LiveSeasonClient({
   storage: browserPendingStorage(),
-  ...(liveSeasonPilotOrigin ? { fetchImpl: fetchLiveSeasonPilot, requiresConsent: true } : {}),
+  requiresConsent: usesLiveChatConsent(),
+  ...(liveSeasonPilotOrigin ? { fetchImpl: fetchLiveSeasonPilot } : {}),
 })
 
 if (liveSeasonPilotOrigin) {

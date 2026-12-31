@@ -26,6 +26,7 @@ export interface IncomingDialogueBeatInput {
   secondarySubjectName?: string
   seed: number
   recentLines?: readonly string[]
+  introduction?: boolean
   /** A real same-day pact refusal, visible to both people in this dialogue. */
   recentPactRefusal?: string
 }
@@ -283,20 +284,20 @@ const REPLACEMENT_NOMINEE_BEATS: BeatSet = {
 
 const PLAYER_NOMINATED_SUPPORT_BEATS: BeatSet = {
   positive: [
-    '"I am glad you checked in. Having someone beside me makes the block feel a little less heavy."',
-    '"Thank you. I do not need you to fix it; I just needed to know someone noticed."',
+    '"I can sit with you a while. Do you want to talk through the block, or take a break from it?"',
+    '"You’ve had everyone asking about your game today. How are you doing away from all that?"',
   ],
   neutral: [
-    '"I am still sorting out what would help. Can we talk through the options before the vote moves?"',
-    '"A straight conversation would help. I need to know what you have heard about the numbers."',
+    '"You can share as much as you want. I came to check on you, and you can tell me what would help."',
+    '"I can listen, or we can compare what we actually know. Which would help you more?"',
   ],
   negative: [
-    '"I understand if you cannot be in my corner. I will look for support somewhere else."',
-    '"All right. I will handle the campaign on my own and stop asking you to carry it."',
+    '"I hear you. I’ll give you space to handle it your way."',
+    '"Okay. If you feel like talking later, come find me."',
   ],
   dismiss: [
-    '"I will let you go. I have to keep moving while there is still time."',
-    '"Okay. I will give you space and find someone else to talk to."',
+    '"I’ll let you catch your breath. We can talk later."',
+    '"All right. I’ll leave you some room."',
   ],
 }
 
@@ -480,6 +481,24 @@ const CONNECTION_BEATS: BeatSet = {
     '"All right. I will stop asking tonight and let your next move speak for itself."',
     '"We can drop it. I will make my own read until you feel like talking."',
     '"I will leave you to it. I am not going to force a conversation you do not want."',
+  ],
+}
+
+const FRIENDSHIP_BEATS: BeatSet = {
+  ...CONNECTION_BEATS,
+  positive: [
+    '"I’ve liked having someone I can talk to when there isn’t a decision to make. What’s been on your mind today?"',
+    '"I was hoping we’d get a quiet minute. How are you holding up with everyone talking game all the time?"',
+    '"Come sit with me for a bit. What would you be doing this afternoon if you were back home?"',
+  ],
+}
+
+const INTRODUCTION_BEATS: BeatSet = {
+  ...FRIENDSHIP_BEATS,
+  positive: [
+    '"I’m still getting used to having an audience when I make coffee. What’s surprised you most about living here?"',
+    '"I like having a quiet corner to come back to. Have you found a favorite spot around here yet?"',
+    '"My favorite part so far is when everyone forgets about the cameras for a minute. What do you do when you need to switch off?"',
   ],
 }
 
@@ -675,9 +694,9 @@ const BEATS_BY_SCENE: Record<string, BeatSet> = {
       '"You do not want the conversation. That is fine. The disagreement is still there."',
     ],
   },
-  generic_check_in: CONNECTION_BEATS,
+  generic_check_in: FRIENDSHIP_BEATS,
   week_start_ally_check_in: CONNECTION_BEATS,
-  relationship_friendship_check_in: CONNECTION_BEATS,
+  relationship_friendship_check_in: FRIENDSHIP_BEATS,
   relationship_romance_check_in: CONNECTION_BEATS,
   relationship_confidant_check_in: CONNECTION_BEATS,
 }
@@ -716,7 +735,18 @@ export function getIncomingDialogueBeat(input: IncomingDialogueBeatInput): strin
   const familyBeats = input.variantFamilyId
     ? AFTERSHOCK_FAMILY_BEATS[input.variantFamilyId]
     : undefined
-  const beats = familyBeats ?? (input.scenarioKey ? BEATS_BY_SCENE[input.scenarioKey] : undefined)
+  const sceneBeats = input.scenarioKey ? BEATS_BY_SCENE[input.scenarioKey] : undefined
+  if (
+    sceneBeats === FRIENDSHIP_BEATS &&
+    input.responseLabel?.toLowerCase() === 'ask how they are'
+  ) {
+    return input.introduction
+      ? '"Still finding my feet. Being around people all day takes some getting used to. I’m glad we have a minute to talk."'
+      : '"A little worn out. Everything in here gets read as a game move. I’m glad you checked in on me."'
+  }
+  const beats =
+    familyBeats ??
+    (input.introduction && sceneBeats === FRIENDSHIP_BEATS ? INTRODUCTION_BEATS : sceneBeats)
   if (!beats) return null
   const options = beats[stanceForResponse(input.responseType)]
   if (!options.length) return null

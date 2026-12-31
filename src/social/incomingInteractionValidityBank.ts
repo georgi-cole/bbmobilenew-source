@@ -25,6 +25,11 @@ export interface IncomingInteractionValidityRule {
  * live config later without changing the evaluator or message components.
  */
 export const INCOMING_INTERACTION_VALIDITY_BANK: Record<string, IncomingInteractionValidityRule> = {
+  live_safety_effort_offer: {
+    humanMustBeNominee: true,
+    senderMustBeNominee: false,
+    allowedPhases: ['nomination_results', 'pos_comp_announcement'],
+  },
   facade_nomination_request: {
     senderMustBeHoh: true,
     humanMustBeOffBlock: true,

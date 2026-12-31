@@ -101,6 +101,12 @@ import {
   revealPregnancyTest as revealPregnancyTestAction,
   startPregnancyAttempt as startPregnancyAttemptAction,
 } from '../store/gameSlice'
+import {
+  canInitiateProgressiveSocialMove,
+  hasSpentTimeTogether,
+  liveSocialStage,
+  usesLiveSocialProgression,
+} from './liveSocialProgression'
 
 interface StoreAPI {
   dispatch: (action: unknown) => unknown
@@ -1205,21 +1211,34 @@ function relationshipCandidateForPlayer(
 ): CandidateMove | null {
   const at = { day: state.game.week ?? 1, phase: state.game.phase ?? 'social_1' }
   const core = readNpcPlan(state.game, player.id)?.coreIds ?? []
+  const { reality } = state.social
+  const progressive = usesLiveSocialProgression(state.game)
+  const meeting = progressive && liveSocialStage(at.day) === 'introductions'
+  const alreadyApproached = new Set(
+    progressive
+      ? reality.events
+          .slice(-80)
+          .filter((event) => event.day === at.day && event.actorId === player.id && event.actionId)
+          .flatMap((event) => event.targetIds)
+      : []
+  )
   const target = state.game.players
     .filter(
       (candidate) =>
         candidate.id !== player.id &&
         !candidate.isUser &&
         candidate.status !== 'evicted' &&
-        candidate.status !== 'jury'
+        candidate.status !== 'jury' &&
+        !alreadyApproached.has(candidate.id)
     )
     .map((candidate) => ({
       candidate,
-      beat: planRelationshipStoryBeat(state.social.reality, {
+      beat: planRelationshipStoryBeat(reality, {
         ownerId: player.id,
         targetId: candidate.id,
         at,
         characterAware: state.game.liveSeason?.houseStoryVersion === 2,
+        romanceEnabled: state.settings?.gameUX?.romanceStorylines !== false,
       }),
     }))
     .filter((entry): entry is { candidate: DriverPlayer; beat: NonNullable<typeof entry.beat> } =>
@@ -1227,6 +1246,10 @@ function relationshipCandidateForPlayer(
     )
     .sort(
       (left, right) =>
+        (meeting
+          ? Number(hasSpentTimeTogether(reality, player.id, left.candidate.id)) -
+            Number(hasSpentTimeTogether(reality, player.id, right.candidate.id))
+          : 0) ||
         Number(right.beat.intent === 'RECRUIT' && core.includes(right.candidate.id)) -
           Number(left.beat.intent === 'RECRUIT' && core.includes(left.candidate.id)) ||
         (state.social.reality.relationshipAutonomy.intents[
@@ -1238,21 +1261,29 @@ function relationshipCandidateForPlayer(
         left.candidate.id.localeCompare(right.candidate.id)
     )[0]
   if (!target) return null
-  const actionId =
-    target.beat.intent === 'RECRUIT' || target.beat.intent === 'MAINTAIN_COMMITMENT'
+  const intent = meeting ? 'CONNECT' : target.beat.intent
+  const preferredAction =
+    intent === 'RECRUIT' || (!progressive && intent === 'MAINTAIN_COMMITMENT')
       ? 'proposeAlliance'
-      : target.beat.intent === 'EXPLORE_ROMANCE' || target.beat.intent === 'MAINTAIN_ROMANCE'
+      : intent === 'EXPLORE_ROMANCE' || intent === 'MAINTAIN_ROMANCE'
         ? 'flirt'
-        : target.beat.intent === 'CONFRONT' || target.beat.intent === 'SEEK_REASSURANCE'
+        : intent === 'CONFRONT' || intent === 'SEEK_REASSURANCE'
           ? 'confront'
-          : target.beat.intent === 'REPAIR'
+          : intent === 'REPAIR'
             ? 'repair_bond'
-            : 'share_personal_story'
+            : meeting
+              ? 'compliment'
+              : 'share_personal_story'
+  const familiar = hasSpentTimeTogether(reality, player.id, target.candidate.id)
+  const actionId =
+    progressive && !canInitiateProgressiveSocialMove(at.day, preferredAction, familiar)
+      ? 'compliment'
+      : preferredAction
   return {
     actionId,
     targetIds: [target.candidate.id],
     reason: `persistent ${target.beat.storyFamily} storyline`,
-    relationshipIntent: target.beat.intent,
+    relationshipIntent: actionId === preferredAction ? intent : 'CONNECT',
   }
 }
 
@@ -1358,6 +1389,8 @@ function candidateForPlayer(
   attempt: number
 ): CandidateMove | null {
   const dramaMode = getEffectiveSocialMode(state) === 'drama'
+  const progressive = usesLiveSocialProgression(state.game)
+  const permitsRomance = state.settings?.gameUX?.romanceStorylines !== false
   const planning = withStrategicPlanningContext(
     {
       players: state.game.players,
@@ -1531,6 +1564,8 @@ function candidateForPlayer(
       socialMemory: state.social.socialMemory,
       availableActionIds: Object.keys(socialConfig.actionWeights).filter((candidateId) => {
         const candidateAction = getActionById(candidateId)
+        if (progressive && !canInitiateProgressiveSocialMove(state.game.week, candidateId, true))
+          return false
         if (
           !isAISocialActionVisible(candidateId, dramaMode ? 'drama' : 'normal', voxPopuliActive)
         ) {
@@ -1556,6 +1591,7 @@ function candidateForPlayer(
     !pregnancyTestCandidate &&
     !dramaMove &&
     !campaign &&
+    (!progressive || liveSocialStage(state.game.week) !== 'introductions') &&
     allianceBias >= 20 &&
     policyActionId !== 'proposeAlliance' &&
     (_tickCount + attempt + player.id.length) % 5 === 0
@@ -1606,6 +1642,20 @@ function candidateForPlayer(
     targetIds = selected.length > 0 ? [selected[0]] : []
     subjectId = selected[1]
   }
+
+  if (
+    (!permitsRomance && actionId === 'flirt') ||
+    (progressive &&
+      !canInitiateProgressiveSocialMove(
+        state.game.week,
+        actionId,
+        targetIds.length > 0 &&
+          targetIds.every((targetId) =>
+            hasSpentTimeTogether(state.social.reality, player.id, targetId)
+          )
+      ))
+  )
+    return null
 
   const eligibility = validateSocialExecution(state, {
     action,

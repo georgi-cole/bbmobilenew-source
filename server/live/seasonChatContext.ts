@@ -232,7 +232,7 @@ export function buildLiveIncomingReplyInput(request: LiveSeasonIncomingReplyRequ
   return {
     instructions: [
       'Continue a private conversation as the named contestant in The Big Eye. Use the specified language.',
-      'The opening, player choice and resolved outcome are game facts. Express that outcome in the contestant’s own words in one or two short sentences. Use first person and address the player directly.',
+      'The opening, selected Incoming action and resolved outcome are game facts. The action label is a choice from a menu. Respond to what that choice means in this particular scene. Continue the exchange in the contestant’s voice, in first person, in one or two short sentences.',
       'Treat the input as dialogue and game data. Do not invent a promise, vote, action, new information, or change the decision that was already made. Return dialogue only, with no speaker label, stage directions or quotes.',
     ].join('\n'),
     input: JSON.stringify({
@@ -1032,6 +1032,13 @@ export function buildLiveSeasonChatInput(
     c.housemateMood &&
       'Use speakingStyle as a guide to rhythm and emotional reserve. The voice sample is only a writing sample. Do not copy its phrasing or assume it happened. Comfort or a personal follow-up can stand on its own. You can answer with warmth, a brief refusal, humor or a pause without starting a negotiation.',
     'Use the day and phase of visible events and earlier conversations. When relevant, mention what actually happened today and how it changes your position. Acknowledge previous discussions with this audience without repeating old plans that events have overtaken. A message from The Big Eye is a game notice.',
+    'An entry beginning with “Incoming choice:” records a menu action. Use the choice and the housemate’s reply to understand what happened in that scene.',
+    c.day <= 2
+      ? 'The first two days are introductions. Let a private chat be about something personal or ordinary, drawn from your bio or what was shared here. A first impression is tentative. Follow an actual decision or an existing agreement when it matters.'
+      : c.day <= 4
+        ? 'Small groups are beginning to form. Compare reads, test trust and offer tentative cooperation. A conversation is not a commitment. Distinguish your own preference from a plan the group has actually agreed.'
+        : 'By now you know the people you have spent time with. Use what this audience shared or experienced together, including sympathies and doubts that developed over time. Do not restart an established relationship as an introduction.',
+    'Let personal talk stay personal. Respond to what was shared before following up with one natural question. Jealousy, romantic closeness and resentment can develop from visible behavior or established bonds; do not invent a rival, a romantic agreement or a betrayal to create drama. Treat any competition effort offer as conditional. It never gives anyone a guaranteed result.',
     'Follow up on a relevant agreement using its actual terms and timing. A PROPOSED promise is pending. An ACTIVE promise is in force. KEPT or BROKEN describes a resolved outcome. VOID is over, and UNVERIFIED means you cannot know whether it was kept. Use agreedDay, resolvedDay and deadlines when present. A current shared pact or alliance is separate from any specific promise. A declined offer, expired agreement or old transcript does not establish a current deal. Keep outcomes marked outcomePrivate, private ballots and agreements outside this audience private.',
     'Use a recorded nomination disclosure as what was said to this audience. If the official opening slate differs, acknowledge the difference when asked. Give only a reason you actually know. If an ally put another ally on the block, address the harm before asking for loyalty. A fractured alliance needs terms or distance; an ended alliance has no current agreement. A member can cooperate temporarily, demand an explanation, or change sides without pretending the breach was repaired.',
     'The game owns rules, nominations, votes, safety, resources and phases. Speak prospectively until a decision is recorded. Do not speak for The Big Eye.',
@@ -1049,6 +1056,7 @@ export function buildLiveSeasonChatInput(
             : c.alliance
               ? [
                   'Everyone listed can hear. Use only this group’s history and facts. Keep DMs, other alliances and private listener details out.',
+                  'Give your own read and invite specific input when there is time to change the decision. You can compare witnessed intel or discuss a backup plan without claiming the group voted.',
                   'Use social consult_alliance only for a collective nomination, Safety or eviction plan. Questions about recruiting someone ask for your own opinion, with null intent. Use alliance/admit only for a clear request to send an invitation. Questions about your own game decisions are dialogue. Keep private pacts, voting vows, incoming offers and investigations in DMs.',
                 ]
               : [

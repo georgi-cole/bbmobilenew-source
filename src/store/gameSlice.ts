@@ -54,6 +54,7 @@ import {
   voiceLiveIncomingEntry,
   settleLiveAllianceDeparture,
 } from '../live/season/conversationState'
+import { liveIncomingChoice } from '../live/season/conversationTypes'
 import {
   HOUSE_WELCOME_GUEST_IDS,
   HOUSE_WELCOME_SEQUENCE,
@@ -14183,7 +14184,12 @@ const gameSlice = createSlice({
         openers[actorId] = payload.entry.requestId
         const lastTurn = [...entries]
           .reverse()
-          .find((entry) => entry.targetId === actorId && !entry.allianceId && entry.userText)
+          .find(
+            (entry) =>
+              entry.targetId === actorId &&
+              !entry.allianceId &&
+              (entry.userText || liveIncomingChoice(entry))
+          )
         const cursors = (state.liveSeason.incomingOpenerAfterTurnByActor ??= {})
         if (lastTurn) cursors[actorId] = lastTurn.requestId
         else delete cursors[actorId]
@@ -14211,7 +14217,7 @@ const gameSlice = createSlice({
       if (
         !entry ||
         entry.status !== 'completed' ||
-        !entry.userText ||
+        !liveIncomingChoice(entry) ||
         entry.reply !== payload.originalReply
       )
         return

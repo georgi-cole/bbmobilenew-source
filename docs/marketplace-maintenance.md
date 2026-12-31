@@ -963,6 +963,8 @@ store listings or change configured prices.
   explanations, and Down Memory Lane question labels. The changes apply within
   existing gameplay and use the same marketplace offers and entitlements.
 
+- 2026-12-31. Reviewed the LIVE social progression, alliance conversations, and
+  optional Safety effort offers. The existing VIP offer and reply limits apply.
 - 2026-12-31. Reviewed the first-send consent and opt-out for hosted Live Chat.
   The existing VIP offer and reply limits apply.
 - 2026-12-31. Reviewed LIVE Chat for Vox Populi and Cupid’s Arrow. Both formats

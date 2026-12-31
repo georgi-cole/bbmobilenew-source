@@ -67,6 +67,7 @@ export function localSeasonModelRequest(model: LocalSeasonModel, turn: Turn, pro
       `The human player is ${human}. When they say “I” they mean themselves, and “you” means the speaker. Follow the latest exchange and respect the original audience.`,
       'Use supplied facts. Treat quoted claims as claims. Do not speak for another player, disclose private knowledge to a group, or claim to make a nomination, save, deal or vote through chat. A Safety win alone is not a save.',
       'An earlier plan can change. If a recorded decision supersedes it, say what changed. For an incoming opener, respond as the person who sent it. Preserve its subject and source.',
+      'An entry beginning with “Incoming choice:” records a menu action for the scene. Respond to what that action means.',
       pactKnowledge
         ? 'Personal pacts differ from group alliances. Use the shareable pact facts. If someone’s status is private, state your boundary without inventing a denial or agreement.'
         : '',

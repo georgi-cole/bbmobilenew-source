@@ -338,6 +338,54 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(within(opener.closest('article')!).getByText('Lia')).toBeVisible()
   })
 
+  it.each([false, true])(
+    'labels saved Incoming choices separately from typed chat (legacy %s)',
+    (legacy) => {
+      mocked.language = 'en-US'
+      const requestId = 'live-incoming:friendship:response'
+      mocked.state.game.liveSeason!.conversationEntries = [
+        {
+          id: requestId,
+          requestId,
+          targetId: lia.id,
+          day: mocked.state.game.week,
+          phase: mocked.state.game.phase,
+          createdAt: 1,
+          ...(legacy
+            ? { source: 'ai', userText: 'Let them in' }
+            : { source: 'incoming', incomingChoice: 'Let them in' }),
+          reply: 'Want to sit with me for a bit?',
+          replySpeaker: 'housemate',
+          status: 'completed',
+        },
+        {
+          id: 'real-chat',
+          requestId: 'real-chat',
+          targetId: lia.id,
+          day: mocked.state.game.week,
+          phase: mocked.state.game.phase,
+          createdAt: 2,
+          source: 'ai',
+          userText: 'I’d like that.',
+          reply: 'Come over when you’re ready.',
+          status: 'completed',
+        },
+      ]
+      render(<LiveSeasonConversation target={lia} />)
+
+      const chat = within(screen.getByRole('log'))
+      const chosen = chat.getByText('Let them in').closest('article')!
+      expect(chosen).toHaveClass('live-season-chat__message--action')
+      expect(within(chosen).getByText('Incoming choice')).toBeVisible()
+      expect(chat.getByText('Want to sit with me for a bit?').closest('article')).toHaveTextContent(
+        'Lia'
+      )
+      expect(chat.getByText('I’d like that.').closest('article')).toHaveClass(
+        'live-season-chat__message--user'
+      )
+    }
+  )
+
   it('lets players double-tap or use the heart button on housemate replies', () => {
     mocked.language = 'en-US'
     const { rerender } = render(<LiveSeasonConversation target={lia} />)

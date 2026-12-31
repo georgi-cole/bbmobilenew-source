@@ -5,11 +5,11 @@ import { selectCurrentProfile, setLiveChatConsent } from '../../store/profilesSl
 import { liveSeasonClient, liveSeasonReason, useLiveSeasonClient } from './client'
 import type { LiveSeasonProvider } from './protocol'
 import { isLocalLiveSeasonRuntime } from './runtime'
-import { liveSeasonPilotOrigin } from './pilotTransport'
+import { usesLiveChatConsent } from './chatConsentRuntime'
 import './LiveSeason.css'
 
 export default function LiveSeasonSettings() {
-  if (liveSeasonPilotOrigin) return <HostedLiveChatPreference />
+  if (usesLiveChatConsent()) return <HostedLiveChatPreference />
   return <LocalLiveSeasonSettings />
 }
 

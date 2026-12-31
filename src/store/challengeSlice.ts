@@ -58,6 +58,8 @@ import {
   decideCompetitionIntent,
   type CompetitionIntent,
 } from '../social/intelligenceSystem'
+import { acceptedSafetyEffortOffers } from '../social/liveSafetyEffort'
+import { withReducedCompetitionEffort } from '../ai/competition/seasonAiDifficulty'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -863,28 +865,48 @@ export const startChallenge =
           : gameState.cupidArrow?.status === 'active'
             ? 'cupid'
             : 'classic'
+    const agreedEffort =
+      opts.prizeType === 'POS' && !forcedWinnerId && latestState.social?.reality
+        ? acceptedSafetyEffortOffers(
+            gameState,
+            latestState.social.reality,
+            latestState.social.incomingInteractions,
+            finalParticipants
+          )
+        : new Set<string>()
+    const runtimeWithEffort = withReducedCompetitionEffort(aiRuntime, agreedEffort)
     const competitionIntents: Record<string, CompetitionIntent> = {}
     finalParticipants.forEach((pid, index) => {
       if (pid !== humanId) {
         const player = gameState?.players?.find((p) => p.id === pid)
-        const intent = decideCompetitionIntent(perChallengeSeed, pid, player?.aiGameIdentity, {
-          mode: identityMode,
-          day: gameState.week,
-          phase: gameState.phase,
-          prizeType: opts.prizeType,
-          playerStatus: player?.status,
-          forcedWinner: !vipQuickTap && forcedWinnerId === pid,
-        })
+        const intent = agreedEffort.has(pid)
+          ? 'throw'
+          : decideCompetitionIntent(perChallengeSeed, pid, player?.aiGameIdentity, {
+              mode: identityMode,
+              day: gameState.week,
+              phase: gameState.phase,
+              prizeType: opts.prizeType,
+              playerStatus: player?.status,
+              forcedWinner: !vipQuickTap && forcedWinnerId === pid,
+            })
         competitionIntents[pid] = intent
         if (socialScores?.[pid] !== undefined) {
-          aiScores[pid] = socialScores[pid]
+          aiScores[pid] = agreedEffort.has(pid)
+            ? applyCompetitionIntentToScore(
+                socialScores[pid],
+                minigameModel,
+                intent,
+                perChallengeSeed,
+                pid
+              )
+            : socialScores[pid]
         } else if (vipQuickTap) {
           aiScores[pid] = simulateQuickTapVipAiRace({
             seed: perChallengeSeed,
             playerId: pid,
             profile:
               runtimeCompetitionProfile(
-                aiRuntime,
+                runtimeWithEffort,
                 pid,
                 player?.competitionProfile,
                 finalParticipants.includes(humanId ?? '') ? gameEntry.key : undefined
@@ -960,7 +982,7 @@ export const startChallenge =
       phase: 'rules',
       musicVariant: 'normal',
       aiScores,
-      aiRuntime,
+      aiRuntime: runtimeWithEffort,
       ...(gameEntry.key === 'quickTap' || gameEntry.key === 'quickTapSeasons'
         ? { quickTapAiTuning: CURRENT_QUICK_TAP_AI_TUNING }
         : {}),

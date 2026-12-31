@@ -3,7 +3,11 @@ import type { AppDispatch, RootState } from '../../store/store'
 import { commitRealityDomainUpdate } from '../../social/socialSlice'
 import { appendRealityEvent } from '../../social/reality/events'
 import { remember } from '../../social/reality/memory'
-import { isLiveConversationSystemReply, type LiveConversationEntry } from './conversationTypes'
+import {
+  isLiveConversationSystemReply,
+  liveIncomingChoice,
+  type LiveConversationEntry,
+} from './conversationTypes'
 
 /** Group members remember what was said, without treating every claim as true. */
 export function shareLiveAllianceConversation(
@@ -29,6 +33,8 @@ export function shareLiveAllianceConversation(
   const alliance = domain.alliances[entry.allianceId]
   if (!alliance) return
   const audience = [...new Set(entry.audienceIds)]
+  const choice = liveIncomingChoice(entry)
+  const choiceNote = choice ? `${humanId} chose in Incoming: ${choice}` : undefined
   const event = appendRealityEvent(domain, {
     day: entry.day,
     phase: entry.phase,
@@ -41,11 +47,19 @@ export function shareLiveAllianceConversation(
     visibility: 'GROUP_VISIBLE',
     outcome: 'SUCCESS',
     reason: [
-      ...(entry.userText ? [`${humanId} said: ${entry.userText.slice(0, 800)}`] : []),
+      ...(choiceNote
+        ? [choiceNote.slice(0, 800)]
+        : entry.userText
+          ? [`${humanId} said: ${entry.userText.slice(0, 800)}`]
+          : []),
       `${replyAuthor}${systemReply ? '' : ' replied'}: ${entry.reply.slice(0, 1200)}`,
     ].join('\n'),
     allianceConsultationSummary: [
-      ...(entry.userText ? [`${humanId}: ${entry.userText.slice(0, 200)}`] : []),
+      ...(choiceNote
+        ? [choiceNote.slice(0, 200)]
+        : entry.userText
+          ? [`${humanId}: ${entry.userText.slice(0, 200)}`]
+          : []),
       `${replyAuthor}: ${entry.reply.slice(0, 400)}`,
     ].join('\n'),
     tags: ['LIVE_ALLIANCE_CONVERSATION', 'STATEMENTS_NOT_VERIFIED'],

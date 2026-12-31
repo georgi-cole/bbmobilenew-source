@@ -111,6 +111,7 @@ export interface LiveConversationEntry {
   createdAt: number
   source: 'ai' | 'guided' | 'task' | 'incoming'
   userText?: string
+  incomingChoice?: string
   reply: string
   replySpeaker?: 'system' | 'housemate'
   incomingOrigin?: LiveSeasonIncomingOrigin
@@ -125,6 +126,18 @@ export interface LiveConversationEntry {
   decisionKey?: string
   /** Opening slate the housemate actually told this audience about. */
   disclosedNomineeIds?: string[]
+}
+
+export const LIVE_INCOMING_ENTRY_PREFIX = 'live-incoming:'
+export const LIVE_INCOMING_CHOICE_PREFIX = 'Incoming choice: '
+
+export function liveIncomingChoice(entry: LiveConversationEntry): string | undefined {
+  if (entry.incomingChoice) return entry.incomingChoice
+  // Saved quick replies stored the menu label as userText, even after voicing.
+  if (entry.source === 'incoming' || entry.requestId.startsWith(LIVE_INCOMING_ENTRY_PREFIX)) {
+    return entry.userText
+  }
+  return undefined
 }
 
 /** Use the source of the response, including when older saves lack a speaker. */
