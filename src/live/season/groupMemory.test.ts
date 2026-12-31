@@ -143,6 +143,43 @@ describe('shared LIVE alliance conversations', () => {
     ).toHaveLength(1)
   })
 
+  it('records an Incoming menu choice only in the alliance audience that saw it', () => {
+    const { state, dispatch } = groupFixture()
+    const requestId = 'live-incoming:strategy:response'
+    dispatch(
+      recordLiveConversationEntry({
+        seasonId: state().game.gameId,
+        entry: {
+          id: requestId,
+          requestId,
+          targetId: 'finn',
+          allianceId: 'group-one',
+          audienceIds: ['finn', 'human', 'lia'],
+          day: 2,
+          phase: 'social_1',
+          source: 'incoming',
+          createdAt: 1,
+          incomingChoice: 'Ask how firm the slate is',
+          reply: 'I’m still weighing my options.',
+          replySpeaker: 'housemate',
+          status: 'completed',
+        },
+      })
+    )
+
+    const domain = state().social.reality
+    const event = domain.events.find((item) => item.type === 'LIVE_ALLIANCE_CONVERSATION')!
+    expect(event.reason).toContain('human chose in Incoming: Ask how firm the slate is')
+    expect(visibleRealityEvents(domain, { actorId: 'lia' })).toContainEqual(event)
+    expect(visibleRealityEvents(domain, { actorId: 'dex' })).not.toContainEqual(event)
+    const entries = state().game.liveSeason?.conversationEntries ?? []
+    expect(conversationTimeline([], entries, 'finn')).toEqual([])
+    expect(conversationTimeline([], entries, undefined, 'group-one', 'human')).toMatchObject([
+      { role: 'action', text: 'Ask how firm the slate is' },
+      { role: 'assistant', text: 'I’m still weighing my options.' },
+    ])
+  })
+
   it('displays group rule warnings without creating a housemate memory of the warning', () => {
     const { state, dispatch, command } = groupFixture()
     const entry = dispatch(

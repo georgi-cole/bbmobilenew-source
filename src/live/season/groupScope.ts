@@ -1,11 +1,38 @@
 import type { GameState } from '../../types'
-import type { SocialState } from '../../social/types'
+import type { IncomingInteraction, SocialState } from '../../social/types'
 import { allianceKind, isCurrentAlliance } from '../../social/reality/allianceIdentity'
 
 export interface LiveAllianceScope {
   id: string
   name: string
   memberIds: string[]
+}
+
+export function matchesLiveAllianceAudience(
+  currentIds: readonly string[],
+  authoredIds: unknown
+): boolean {
+  return (
+    Array.isArray(authoredIds) &&
+    authoredIds.length === currentIds.length &&
+    currentIds.every((id) => authoredIds.includes(id))
+  )
+}
+
+export function getLiveIncomingAllianceScope(
+  state: Parameters<typeof getLiveAllianceScope>[0],
+  interaction: IncomingInteraction
+): LiveAllianceScope | null {
+  if (
+    interaction.payload?.liveAllianceThread !== true ||
+    typeof interaction.payload.allianceId !== 'string'
+  )
+    return null
+  const scope = getLiveAllianceScope(state, interaction.payload.allianceId, interaction.fromId)
+  return scope &&
+    matchesLiveAllianceAudience(scope.memberIds, interaction.payload.liveAllianceAudienceIds)
+    ? scope
+    : null
 }
 
 /** A group thread never reveals a roster that its participants do not know. */

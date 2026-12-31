@@ -28,11 +28,14 @@ export function parseLiveSeasonOptions(args) {
     } else if (option === '--local-ai') {
       options.localAI = true
       index -= 1
+    } else if (option === '--consent-preview') {
+      options.consentPreview = true
+      index -= 1
     } else if (option === '--port' && /^\d+$/.test(value ?? '')) options.port = Number(value)
     else if (option === '--data-dir' && value) options.dataDirectory = resolve(value)
     else
       throw new Error(
-        'Usage: node scripts/run-live-mode-season.mjs [--port 8768] [--data-dir PATH] [--open] [--recover] [--local-ai]'
+        'Usage: node scripts/run-live-mode-season.mjs [--port 8768] [--data-dir PATH] [--open] [--recover] [--local-ai] [--consent-preview]'
       )
   }
   if (!Number.isInteger(options.port) || options.port < 1024 || options.port > 65535)
@@ -84,6 +87,7 @@ async function toWebRequest(request, origin) {
 export async function runLiveSeason(options) {
   const inheritedNodeEnv = process.env.NODE_ENV
   const origin = `http://127.0.0.1:${options.port}`
+  const base = options.consentPreview ? '/bbmobilenew/' : '/'
   await mkdir(options.dataDirectory, { recursive: true })
   let vite
   let chat
@@ -122,13 +126,22 @@ export async function runLiveSeason(options) {
       databasePath: join(options.dataDirectory, 'chat.sqlite'),
       credentialProtection,
       localRecovery,
-      managedGeminiKey: options.localAI ? undefined : process.env.BIG_EYE_LIVE_GEMINI_KEY,
-      localModel: options.localAI
-        ? {
-            name: process.env.BIG_EYE_LOCAL_MODEL ?? 'Qwen3-4B-Instruct-2507',
-            port: Number(process.env.BIG_EYE_LOCAL_MODEL_PORT ?? 18182),
-          }
-        : undefined,
+      managedGeminiKey:
+        options.localAI || options.consentPreview ? undefined : process.env.BIG_EYE_LIVE_GEMINI_KEY,
+      ...(options.consentPreview && {
+        fetchImpl: async () =>
+          Response.json({
+            choices: [{ message: { content: 'I got your message. This is a local test reply.' } }],
+          }),
+      }),
+      localModel: options.consentPreview
+        ? { name: 'Local test replies', port: 18182 }
+        : options.localAI
+          ? {
+              name: process.env.BIG_EYE_LOCAL_MODEL ?? 'Qwen3-4B-Instruct-2507',
+              port: Number(process.env.BIG_EYE_LOCAL_MODEL_PORT ?? 18182),
+            }
+          : undefined,
     })
     // build() leaves NODE_ENV=production in this shared process. The browser
     // server needs development for both React's transform and refresh runtime;
@@ -140,9 +153,12 @@ export async function runLiveSeason(options) {
       envFile: false,
       envPrefix: [],
       mode: 'live-season',
-      base: '/',
+      base,
       define: {
         'import.meta.env.VITE_LIVE_SEASON_LOCAL': JSON.stringify('true'),
+        'import.meta.env.VITE_LIVE_CONSENT_PREVIEW': JSON.stringify(
+          Boolean(options.consentPreview)
+        ),
         'import.meta.env.VITE_VIP_DEV_ENTITLEMENT': JSON.stringify('true'),
         'import.meta.env.VITE_BUILD_TARGET': JSON.stringify('release'),
       },
@@ -199,7 +215,7 @@ export async function runLiveSeason(options) {
     process.once('SIGINT', shutdown)
     process.once('SIGTERM', shutdown)
     console.log(
-      `\nTHE BIG EYE · Local LIVE season\nOpen ${origin}/#/?menu=play\nChoose LIVE to play the autonomous Hub stories. Story scenes work without an AI connection.\nOptional free-text chat history and estimated budget: ${options.dataDirectory}\nPress Ctrl+C to stop.\n`
+      `\nTHE BIG EYE · Local LIVE season\nOpen ${origin}${base}#/?menu=play\nChoose LIVE to play the autonomous Hub stories. Story scenes work without an AI connection.\nOptional free-text chat history and estimated budget: ${options.dataDirectory}\nPress Ctrl+C to stop.\n`
     )
     return { shutdown, origin }
   } catch (error) {

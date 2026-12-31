@@ -285,6 +285,20 @@ export function planRelationshipStoryBeat(
   ) {
     return null
   }
+  if (
+    input.characterAware &&
+    !active &&
+    Object.values(domain.relationshipAutonomy.intents).some(
+      (intent) =>
+        intent.ownerId === input.ownerId &&
+        intent.targetId === input.targetId &&
+        intent.kind === kind &&
+        intent.status === 'ACTIVE' &&
+        !clockReached(input.at, intent.nextEligibleAt)
+    )
+  )
+    return null
+
   const candidate = active ?? {
     kind,
     stage: 'SPARK' as const,
@@ -762,7 +776,8 @@ function upsertFalloutThread(
   }
 ): void {
   const id = threadIdFor(input.type, input.idParts)
-  const existing = domain.threads[id]
+  const previous = domain.threads[id]
+  const existing = previous?.status === 'OPEN' ? previous : undefined
   domain.threads[id] = {
     id,
     type: input.type,
@@ -1002,6 +1017,7 @@ export function resolveRelationshipStoryResponse(
     responseType: string
     eventId: string
     at: RealityClock
+    liveFollowUp?: { opening: string; threadId?: string; threadEventId?: string }
   }
 ): boolean {
   if (
@@ -1013,6 +1029,51 @@ export function resolveRelationshipStoryResponse(
   const kind = input.intent as RealityRelationshipIntentKind
   const accepted = input.responseType === 'accept' || input.responseType === 'positive'
   const deferred = input.responseType === 'neutral'
+  if (input.liveFollowUp && (accepted || deferred)) {
+    const candidate = input.liveFollowUp.threadId
+      ? domain.threads[input.liveFollowUp.threadId]
+      : undefined
+    const thread =
+      candidate?.triggerEventId === input.liveFollowUp.threadEventId ? candidate : undefined
+    const jealousy = thread?.type === 'JEALOUSY' && thread.jealousObserverId === input.ownerId
+    const romantic = kind === 'EXPLORE_ROMANCE' || kind === 'MAINTAIN_ROMANCE'
+    const event = appendRealityEvent(domain, {
+      ...input.at,
+      type: 'LIVE_PERSONAL_CONVERSATION',
+      interactionId: input.eventId,
+      actorId: input.ownerId,
+      targetIds: [input.targetId],
+      participantIds: [input.ownerId, input.targetId],
+      witnessIds: [],
+      visibility: 'PAIR_ONLY',
+      outcome: accepted ? 'SUCCESS' : 'PARTIAL',
+      reason: input.liveFollowUp.opening,
+      tags: ['PERSONAL_CONVERSATION'],
+      relatedFactIds: [],
+      relatedPromiseIds: [],
+      relatedThreadIds: thread ? [thread.id] : [],
+      publicEligible: false,
+      juryEligible: false,
+    })
+    if (accepted) {
+      applyRealityRelationshipChange(domain, {
+        ...input.at,
+        sourceId: input.ownerId,
+        targetId: input.targetId,
+        eventId: event.id,
+        deltas: jealousy
+          ? { trust: 3, suspicion: -5 }
+          : romantic
+            ? { intimacy: 4, attraction: 3 }
+            : { intimacy: kind === 'CONFIDE' ? 5 : 2, trust: 2 },
+        ...(kind !== 'CONNECT' ? { anchor: 'positive' } : {}),
+      })
+      if (thread && jealousy) {
+        thread.status = 'RESOLVED'
+        thread.stage = 'TALKED_THROUGH'
+      }
+    }
+  }
   advanceRelationshipAutonomy(domain, {
     ownerId: input.ownerId,
     targetId: input.targetId,

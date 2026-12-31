@@ -49,6 +49,10 @@ import { getSocialPersonality } from './socialPersonalityBank'
 import { getEffectiveSocialMode } from './socialMode'
 import { getRemoteScenarioLines, isIncomingInteractionActionable } from './socialRuntimeConfig'
 import { formatIncomingIntel, selectIntelFactForActor } from './intelligenceSystem'
+import { getLiveAllianceScope } from '../live/season/groupScope'
+import { planLivePersonalConversation, readSharedAllianceIntel } from './liveIncomingDialogue'
+import { liveSocialStage, usesLiveSocialProgression } from './liveSocialProgression'
+import { canEaseOffInSafety, LIVE_SAFETY_EFFORT_OFFER } from './liveSafetyEffort'
 import type {
   RealityAlliance,
   RealityDomainState,
@@ -68,7 +72,11 @@ import {
 } from '../store/gameSlice'
 import { getCupidPartnerId } from '../features/twists/cupidArrow'
 import { getActiveFacadeAgreement } from './reality/facadeAgreements'
-import { planRelationshipStoryBeat, reserveRelationshipBeat } from './reality/relationshipAutonomy'
+import {
+  hasRelationshipBoundary,
+  planRelationshipStoryBeat,
+  reserveRelationshipBeat,
+} from './reality/relationshipAutonomy'
 import {
   registerProvocateurConflict,
   getDueProvocateurRole,
@@ -229,6 +237,8 @@ type InteractionScenarioKey =
   | 'relationship_confidant_check_in'
   | 'relationship_frustration_follow_up'
   | 'relationship_repair_follow_up'
+  | 'live_alliance_check_in'
+  | typeof LIVE_SAFETY_EFFORT_OFFER
   | 'season_provocateur'
 
 interface InteractionPlan {
@@ -239,6 +249,11 @@ interface InteractionPlan {
   allianceId?: string
   allianceStrategyKind?: 'NOMINATION' | 'SAFETY' | 'VOTE'
   subjectId?: string
+  authoredOpening?: string
+  liveTopic?: 'personal' | 'intel' | 'alliance'
+  intel?: NonNullable<ReturnType<typeof selectIntelFactForActor>>
+  relationshipThreadId?: string
+  relationshipThreadEventId?: string
   secondarySubjectId?: string
   allianceGroupMemberIds?: string[]
   allianceGroupHuddle?: boolean
@@ -281,6 +296,7 @@ const CRITICAL_EVENT_SCENARIOS = new Set<InteractionScenarioKey>([
   'alliance_vote_pitch',
   'alliance_power_nomination_huddle',
   'alliance_power_safety_huddle',
+  LIVE_SAFETY_EFFORT_OFFER,
 ])
 const QUIET_PROVOCATEUR_REPLACEMENT_PLANS = new Set<InteractionScenarioKey>([
   'week_start_ally_check_in',
@@ -859,6 +875,11 @@ function resolveAllianceInteractionPlan(
   if (!alliance) return null
 
   const game = context.gameState
+  const liveProgression = usesLiveSocialProgression(game)
+  const groupScope = liveProgression
+    ? getLiveAllianceScope({ game, social: { reality: context.reality } }, alliance.id, actorId)
+    : undefined
+  if (liveProgression && !groupScope) return null
   const actor = game.players.find((candidate) => candidate.id === actorId)
   const player = game.players.find((candidate) => candidate.id === playerId)
   if (!actor || !player) return null
@@ -885,6 +906,18 @@ function resolveAllianceInteractionPlan(
   const activeStrategists = activeMembers.filter((id) => id !== playerId)
   const spokespersonId = allianceSpokespersonId(alliance, playerId, context)
   const phase = context.phase
+  if (groupScope && alliance.status === 'FRACTURED') {
+    return actorId === spokespersonId && ['social_1', 'social_2'].includes(phase)
+      ? {
+          type: 'check_in',
+          scenarioKey: 'live_alliance_check_in',
+          allianceId: alliance.id,
+          liveTopic: 'alliance',
+          authoredOpening:
+            'Things have been strained in here. Before we go looking for votes, I want to hear where we stand with each other.',
+        }
+      : null
+  }
 
   if (
     !context.voxPopuliActive &&
@@ -963,8 +996,11 @@ function resolveAllianceInteractionPlan(
         return preferred ? [[memberId, preferred.id] as const] : []
       })
     )
-    const subjectId =
-      allianceMemberTargetPreferences[actorId] ?? bestStrategicTarget(game, actorId, nominees)
+    const selfSave = game.posWinnerId === actorId && nominees.some(({ id }) => id === actorId)
+    const subjectId = selfSave
+      ? actorId
+      : (allianceMemberTargetPreferences[actorId] ?? bestStrategicTarget(game, actorId, nominees))
+    if (selfSave) allianceMemberTargetPreferences[actorId] = actorId
     const replacements = getEligibleReplacementNominees(game, game.lohId).filter(
       (candidate) => !isAllianceProtectedGameUnit(game, alliance, candidate.id)
     )
@@ -1057,6 +1093,37 @@ function resolveAllianceInteractionPlan(
     }
   }
 
+  if (
+    groupScope &&
+    liveSocialStage(context.week) !== 'introductions' &&
+    ['social_1', 'social_2'].includes(phase)
+  ) {
+    const intel = readSharedAllianceIntel(
+      context.reality,
+      groupScope.memberIds,
+      context.week,
+      context.players
+    )
+    const atRisk = activeMembers.find((id) => game.nomineeIds.includes(id))
+    const atRiskName = atRisk ? getPlayerName(context, atRisk, 'one of us') : null
+    const opening = intel
+      ? `Can we compare notes in here? ${intel} I’d like to know how much weight you’re giving that.`
+      : atRiskName
+        ? `${atRisk === playerId ? 'You’re' : atRiskName + ' is'} on the block. What can we each do before the next decision?`
+        : context.voxPopuliActive
+          ? 'Who’s getting better at bringing people together? I’d like us to compare reads before the next secret ballot.'
+          : phase === 'social_1'
+            ? 'I want to know where we’re exposed before we start promising people anything. Who do you think is talking to both sides?'
+            : 'Before we split up again, who checked in with you today? I want to know who might still be on the fence.'
+    return {
+      type: intel ? 'gossip' : 'check_in',
+      scenarioKey: 'live_alliance_check_in',
+      allianceId: alliance.id,
+      liveTopic: 'alliance',
+      authoredOpening: opening,
+    }
+  }
+
   return null
 }
 
@@ -1122,10 +1189,42 @@ function hasUnavoidableNominationReceipt(
   )
 }
 
+function progressiveIntelPlan(
+  actorId: string,
+  playerId: string,
+  context: AutonomyContext,
+  signals: RelationshipSignals,
+  pending: readonly IncomingInteraction[]
+): InteractionPlan | null {
+  if (
+    !context.reality ||
+    context.week < 3 ||
+    !['social_1', 'social_2'].includes(context.phase) ||
+    (!signals.isAlliance && !signals.isMildAlly) ||
+    hasRelationshipBoundary(context.reality, playerId, actorId, 'MINIMIZE_CONTACT')
+  )
+    return null
+  const intel = selectIntelFactForActor(
+    context.reality,
+    actorId,
+    playerId,
+    context.week,
+    context.players
+  )
+  if (
+    !intel ||
+    intel.belief.confidence < 0.48 ||
+    pending.some((entry) => entry.payload?.intelFactId === intel.fact.id)
+  )
+    return null
+  return { type: 'gossip', scenarioKey: 'generic_gossip', liveTopic: 'intel', intel }
+}
+
 function resolveIncomingInteractionPlan(
   actorId: string,
   playerId: string,
-  context: AutonomyContext
+  context: AutonomyContext,
+  pending: readonly IncomingInteraction[] = []
 ): InteractionPlan | null {
   const constraints = buildActorConstraints(actorId, playerId, context)
   if (!constraints || constraints.actorIsPendingEvictee) return null
@@ -1145,14 +1244,26 @@ function resolveIncomingInteractionPlan(
   }
 
   const signals = buildRelationshipSignals(actorId, playerId, context)
+  const progressive = usesLiveSocialProgression(context.gameState)
+  const stage = liveSocialStage(context.week)
   const establishedAllyAsLoh =
     constraints.playerIsHoh &&
     !constraints.actorIsNominee &&
     ['loh_results', 'social_1', 'nominations'].includes(context.phase) &&
     (signals.isAlliance || signals.tags.has('alliance'))
-  let plan: InteractionPlan | null =
-    resolveAllianceInteractionPlan(actorId, playerId, context) ??
-    (establishedAllyAsLoh ? { type: 'check_in', scenarioKey: 'allied_loh_plan_check_in' } : null)
+  let plan = resolveAllianceInteractionPlan(actorId, playerId, context)
+  if (
+    plan?.liveTopic === 'alliance' &&
+    pending.some(
+      (entry) =>
+        entry.createdWeek === context.week &&
+        entry.payload?.allianceId === plan?.allianceId &&
+        entry.payload?.liveAllianceThread === true
+    )
+  )
+    plan = null
+  if (!plan && establishedAllyAsLoh)
+    plan = { type: 'check_in', scenarioKey: 'allied_loh_plan_check_in' }
 
   if (!plan) {
     if (
@@ -1181,6 +1292,18 @@ function resolveIncomingInteractionPlan(
       // Resolve this before every ordinary nomination reaction so the sender
       // can never accuse the human (LOH or otherwise) of choosing them.
       plan = { type: 'check_in', scenarioKey: 'automatic_nominee_reaction' }
+    } else if (
+      context.phase === 'nomination_results' &&
+      context.gameState &&
+      reality &&
+      !constraints.actorIsCurrentHoh &&
+      canEaseOffInSafety(context.gameState, reality, actorId, playerId)
+    ) {
+      plan = {
+        type: 'deal_offer',
+        scenarioKey: LIVE_SAFETY_EFFORT_OFFER,
+        subjectId: playerId,
+      }
     } else if (context.phase === 'nomination_results' && constraints.playerIsNominee) {
       if (signals.isMildAlly || signals.isAlliance) {
         plan = { type: 'check_in', scenarioKey: 'player_nominated_support' }
@@ -1319,14 +1442,21 @@ function resolveIncomingInteractionPlan(
     } else if (
       (context.phase === 'week_start' || context.phase === 'social_1') &&
       !signals.isAlliance &&
-      signals.isStrongAlly
+      signals.isStrongAlly &&
+      !progressive
     ) {
       plan = { type: 'alliance_proposal', scenarioKey: 'week_start_alliance_lock' }
     }
   }
 
+  if (!plan && progressive) {
+    plan =
+      progressiveIntelPlan(actorId, playerId, context, signals, pending) ??
+      planLivePersonalConversation(actorId, playerId, context, pending, signals.isAlliance)
+  }
   if (
     !plan &&
+    !progressive &&
     context.reality &&
     ['week_start', 'social_1', 'social_2', 'loh_results'].includes(context.phase)
   ) {
@@ -1364,11 +1494,12 @@ function resolveIncomingInteractionPlan(
   ) {
     plan = null
   }
-  if (!plan) {
+  if (!plan && !progressive) {
     plan = fallbackInteractionPlan(context.phase, constraints, signals)
   }
   if (
     !plan &&
+    !progressive &&
     context.voxPopuliActive &&
     ['week_start', 'loh_results', 'social_1', 'social_2'].includes(context.phase)
   ) {
@@ -1380,6 +1511,7 @@ function resolveIncomingInteractionPlan(
 
   const dueProvocateurRole =
     context.dramaMode &&
+    (!progressive || stage !== 'introductions') &&
     ['week_start', 'loh_results', 'social_1', 'social_2'].includes(context.phase)
       ? getDueProvocateurRole(
           context.provocateurSeason,
@@ -1408,6 +1540,7 @@ function resolveIncomingInteractionPlan(
     return plan
   }
 
+  if (progressive) return null
   const fallback = fallbackInteractionPlan(context.phase, constraints, signals)
   if (fallback && canSendInteractionType(fallback.type, constraints, signals)) {
     return fallback
@@ -1539,7 +1672,7 @@ export function evaluateIncomingInteractionEnqueueDecision(
   // Work out a critical plan before applying the ordinary conversation caps.
   // The LOH → human Safety-holder consultation is the one high-stakes
   // conversation that must not be crowded out by nominee pitches.
-  const plan = resolveIncomingInteractionPlan(actorId, playerId, context)
+  const plan = resolveIncomingInteractionPlan(actorId, playerId, context, pendingInteractions)
   if (!plan) {
     return { allowed: false, reason: 'blocked_by_context_rules' }
   }
@@ -1618,6 +1751,13 @@ export function evaluateIncomingInteractionEnqueueDecision(
   )
   const score =
     baseScore +
+    (plan.liveTopic === 'personal'
+      ? (liveSocialStage(context.week) === 'introductions' ? 0.26 : 0.19) +
+        getSocialPersonality(actorId, true).socialEnergy * 0.08 +
+        (plan.relationshipThreadId ? 0.29 : 0)
+      : plan.liveTopic === 'intel' || plan.liveTopic === 'alliance'
+        ? 0.26
+        : 0) +
     (context.voxPopuliActive
       ? Math.max(
           0,
@@ -1665,6 +1805,11 @@ export function shouldEnqueueInteraction(
 }
 
 const SCENARIO_TEMPLATES: Record<InteractionScenarioKey, string[]> = {
+  live_alliance_check_in: ['Can we compare notes before everyone splits up again?'],
+  live_safety_effort_offer: [
+    'If you’re still on the block and we both play for Safety, I can ease off and give you a better shot. Would you want me to?',
+    'If we’re both in the Safety competition and you still need it, I’m willing to hold back. What do you think?',
+  ],
   background_nominate_human: [
     'I am considering putting you on the block. We have not agreed to a facade, and I want to hear your objection before I decide.',
   ],
@@ -1974,6 +2119,13 @@ function generateInteractionText(
   pendingInteractions: IncomingInteraction[] = [],
   rng: () => number = Math.random
 ): { text: string; variantFamilyId: string; variantId: string } {
+  if (plan.authoredOpening) {
+    return {
+      text: plan.authoredOpening,
+      variantFamilyId: plan.scenarioKey,
+      variantId: `${plan.scenarioKey}:${plan.authoredOpening}`,
+    }
+  }
   if (plan.provocateurRole) {
     const message = getProvocateurMessage(
       plan.provocateurRole,
@@ -2336,6 +2488,14 @@ function scheduleIncomingInteractionsForPhaseInternal(
       continue
     }
 
+    if (
+      plan.liveTopic === 'personal' &&
+      pendingInteractions.filter(
+        (entry) => entry.createdWeek === week && entry.payload?.liveTopic === 'personal'
+      ).length >= (liveSocialStage(week) === 'introductions' ? 1 : 2)
+    )
+      continue
+
     const useVoxDrama = dramaMode || context.voxPopuliActive === true
     const usesNamedOpening =
       plan.scenarioKey === 'generic_gossip' || plan.scenarioKey === 'betrayal_warning'
@@ -2354,7 +2514,8 @@ function scheduleIncomingInteractionsForPhaseInternal(
       privateIntelToday + pendingIntelToday.length < 2 &&
       context.reality &&
       (plan.scenarioKey === 'generic_gossip' || plan.scenarioKey === 'week_start_enemy_gossip')
-        ? selectIntelFactForActor(context.reality, actor.id, playerId, week, context.players)
+        ? (plan.intel ??
+          selectIntelFactForActor(context.reality, actor.id, playerId, week, context.players))
         : null
     const intelLead =
       candidateIntelLead &&
@@ -2413,6 +2574,17 @@ function scheduleIncomingInteractionsForPhaseInternal(
     )
       .replaceAll('{subject}', subjectName ?? 'that player')
       .replaceAll('{secondary}', secondarySubjectName ?? 'another option')
+    const liveAudience =
+      plan.allianceId &&
+      context.reality &&
+      context.gameState &&
+      usesLiveSocialProgression(context.gameState)
+        ? getLiveAllianceScope(
+            { game: context.gameState, social: { reality: context.reality } },
+            plan.allianceId,
+            actor.id
+          )
+        : null
     const interaction = createIncomingInteraction({
       id: generateInteractionId(),
       fromId: actor.id,
@@ -2421,8 +2593,22 @@ function scheduleIncomingInteractionsForPhaseInternal(
       week,
       phase,
       mode: useVoxDrama ? 'drama' : 'normal',
+      ...(plan.scenarioKey === LIVE_SAFETY_EFFORT_OFFER
+        ? { responsePolicy: 'optional', expiresAtWeek: week }
+        : {}),
       payload: {
         scenarioKey,
+        ...(plan.liveTopic ? { liveTopic: plan.liveTopic } : {}),
+        ...(plan.relationshipThreadId ? { relationshipThreadId: plan.relationshipThreadId } : {}),
+        ...(plan.relationshipThreadEventId
+          ? { relationshipThreadEventId: plan.relationshipThreadEventId }
+          : {}),
+        ...(liveAudience
+          ? {
+              liveAllianceThread: true,
+              liveAllianceAudienceIds: liveAudience.memberIds,
+            }
+          : {}),
         ...(isCriticalEventScenario(plan)
           ? {
               dedupeGroup: [
@@ -2532,7 +2718,10 @@ function scheduleIncomingInteractionsForPhaseInternal(
           ? `score=${decision.score.toFixed(3)};scenario=${scenarioKey}`
           : `scenario=${scenarioKey}`,
     })
-    const mustDeliverConsultationNow = plan.scenarioKey === 'loh_consults_safety_holder'
+    const mustDeliverConsultationNow =
+      plan.scenarioKey === 'loh_consults_safety_holder' ||
+      (usesLiveSocialProgression(context.gameState) &&
+        (plan.allianceGroupHuddle || plan.scenarioKey === LIVE_SAFETY_EFFORT_OFFER))
     const candidateDedupeReason = getInteractionDedupeReason({
       interaction,
       priority,

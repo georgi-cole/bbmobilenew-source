@@ -194,6 +194,9 @@ function buildIncomingReactionText(
     seed: seed >>> 0,
     recentLines,
     recentPactRefusal,
+    introduction:
+      interaction.payload?.relationshipIntent === 'CONNECT' ||
+      (interaction.createdDay ?? interaction.createdWeek) <= 2,
   })
   if (!beat) return undefined
   const isActionReaction =
@@ -584,6 +587,17 @@ function resolveRealityIncomingInteraction(
           responseType,
           eventId: `incoming:${interaction.id}`,
           at: { day, phase },
+          ...(interaction.payload?.liveTopic === 'personal' && {
+            liveFollowUp: {
+              opening: interaction.text,
+              ...(typeof interaction.payload.relationshipThreadId === 'string'
+                ? { threadId: interaction.payload.relationshipThreadId }
+                : {}),
+              ...(typeof interaction.payload.relationshipThreadEventId === 'string'
+                ? { threadEventId: interaction.payload.relationshipThreadEventId }
+                : {}),
+            },
+          }),
         }) || domainChanged
     }
 
@@ -664,6 +678,9 @@ function getResponseDelta(
   safetyChoice?: IncomingSafetyChoice
 ): number {
   const scenarioKey = interaction.payload?.scenarioKey
+  if (scenarioKey === 'live_safety_effort_offer') {
+    return responseType === 'accept' ? 2 : 0
+  }
   if (isAllianceStrategyScenario(scenarioKey)) {
     if (responseType === 'accept' || responseType === 'positive') return 3
     if (responseType === 'neutral' || responseType === 'decline' || responseType === 'negative') {
@@ -790,6 +807,11 @@ function buildResponseOutcomeText(
   }
 
   const scenarioKey = interaction.payload?.scenarioKey
+  if (scenarioKey === 'live_safety_effort_offer') {
+    return responseType === 'accept'
+      ? `${fromName} will ease off if you are both in the Safety competition and you still need protecting.`
+      : `${fromName} will make their own call about how hard to play.`
+  }
   if (isAllianceStrategyScenario(scenarioKey)) {
     if (interaction.payload?.allianceGroupHuddle === true) {
       const decisionOutcome =
@@ -1230,7 +1252,9 @@ function applyIncomingChoiceConsequences({
     (responseType === 'positive' || responseType === 'accept') &&
     getCommitmentKindForInteraction(interaction)
       ? 'promise'
-      : consultationScenario || allianceStrategyScenario
+      : consultationScenario ||
+          allianceStrategyScenario ||
+          interaction.payload?.scenarioKey === 'live_safety_effort_offer'
         ? 'gameplay'
         : intelFact &&
             source === 'player' &&

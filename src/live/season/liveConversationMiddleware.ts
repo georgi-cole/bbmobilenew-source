@@ -14,6 +14,7 @@ import { shareLiveAllianceConversation } from './groupMemory'
 import { advanceLiveHouseStories } from './houseStories'
 import { houseStoryBeatText } from './houseStoryCopy'
 import { expireBackgroundExchanges } from '../../social/reality/backgroundExchange'
+import { recordDeliveredAllianceOpeners } from './incoming'
 
 /** Conversation work follows the normal game clock and the actual ballot. */
 export const liveConversationMiddleware: Middleware = (store) => {
@@ -56,6 +57,17 @@ export const liveConversationMiddleware: Middleware = (store) => {
     }
     const result = next(action)
     const after = getState()
+    if (
+      after.game.liveSeason?.houseStoryVersion === 2 &&
+      applyScheduledIncomingInteractionDelivery.match(action)
+    ) {
+      for (const { interaction } of action.payload.deliveries) {
+        if (interaction.payload?.liveAllianceThread !== true) continue
+        for (const entry of recordDeliveredAllianceOpeners(getState(), interaction)) {
+          store.dispatch(entry)
+        }
+      }
+    }
     if (
       after.game.liveSeason?.houseStoryVersion === 2 &&
       applyScheduledIncomingInteractionDelivery.match(action) &&

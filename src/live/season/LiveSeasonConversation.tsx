@@ -28,6 +28,7 @@ import { LivePowerMeter, LOW_LIVE_POWER } from './LivePowerMeter'
 import { isLiveSeasonChatPhase, LIVE_SEASON_TEST_POLICY } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
 import { liveSeasonPilotOrigin, syncLiveSeasonVip } from './pilotTransport'
+import { isLiveConsentPreview, usesLiveChatConsent } from './chatConsentRuntime'
 import LiveVipGate from '../../vip/LiveVipGate'
 import LiveChatRecharge from './LiveChatRecharge'
 import { usePlayerSafety } from '../../safety/usePlayerSafety'
@@ -87,6 +88,11 @@ export default function LiveSeasonConversation({
   const complete = useAppSelector((state) => state.finale?.isComplete === true)
   const { language, t } = useI18n()
   const bg = language.startsWith('bg')
+  const incomingChoiceLabel = bg
+    ? 'Избор от входящите'
+    : language.startsWith('fr')
+      ? 'Choix dans les messages reçus'
+      : 'Incoming choice'
   const id = useId()
   const client = useLiveSeasonClient()
   const safety = usePlayerSafety()
@@ -94,7 +100,7 @@ export default function LiveSeasonConversation({
     state.profiles?.isGuest ? null : (state.profiles?.activeProfileId ?? null)
   )
   const consent = useAppSelector(selectLiveChatConsent)
-  const liveOff = Boolean(liveSeasonPilotOrigin && consent === 'off')
+  const liveOff = usesLiveChatConsent() && consent === 'off'
   const [consentPrompt, setConsentPrompt] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [threadSelections, setThreadSelections] = useState<Record<string, string>>({})
@@ -137,7 +143,7 @@ export default function LiveSeasonConversation({
             Boolean(getLiveAllianceScope({ game, social }, alliance.id, memberId))
           )
       )
-  const conversationScope = liveSeasonPilotOrigin ? `${profileId}:${game.gameId}` : game.gameId
+  const conversationScope = usesLiveChatConsent() ? `${profileId}:${game.gameId}` : game.gameId
   const privateKey = `${conversationScope}:${privateTarget?.id ?? ''}`
   const threadSelectionKey = `${privateKey}:${preferredAllianceId ?? ''}`
   const [handledPrivateRequest, setHandledPrivateRequest] = useState<SocialPanelFocus>()
@@ -211,7 +217,12 @@ export default function LiveSeasonConversation({
   const lastSpeakerId = groupMessages
     .filter((message) => message.role === 'assistant' && !message.initiative)
     .at(-1)?.targetId
+  const latestGroupTurn = groupMessages.at(-1)
+  const initiatingSpeaker = latestGroupTurn?.initiative
+    ? activeMembers.find(({ id }) => id === latestGroupTurn.targetId)
+    : undefined
   const nextSpeaker =
+    initiatingSpeaker ??
     activeMembers[
       (activeMembers.findIndex((member) => member.id === lastSpeakerId) + 1) %
         Math.max(1, activeMembers.length)
@@ -239,7 +250,7 @@ export default function LiveSeasonConversation({
   const key = selectedAlliance ? `${conversationScope}:alliance:${selectedAlliance.id}` : privateKey
   const consentKey = `${key}:${target?.id}:${game.week}:${game.phase}`
   const askingConsent = Boolean(
-    liveSeasonPilotOrigin && consent === undefined && consentPrompt === consentKey
+    usesLiveChatConsent() && consent === undefined && consentPrompt === consentKey
   )
   const inThreadTurn = presentingTurn?.key === key ? presentingTurn : null
   const pending = client.pending
@@ -264,6 +275,7 @@ export default function LiveSeasonConversation({
   const waiting = Boolean(presentingTurn) || client.busy || client.loading
   const canSend = Boolean(
     targetActive &&
+    (!isLiveConsentPreview || profileId) &&
     !liveOff &&
     phaseOpen &&
     !fallbackReason &&
@@ -399,7 +411,7 @@ export default function LiveSeasonConversation({
       !canConverse(state, target.id, selectedAlliance?.id)
     )
       return
-    if (liveSeasonPilotOrigin) {
+    if (usesLiveChatConsent()) {
       if (
         !profileId ||
         state.profiles.isGuest ||
@@ -848,13 +860,15 @@ export default function LiveSeasonConversation({
                 >
                   <header>
                     <span>
-                      {message.role === 'user'
-                        ? bg
-                          ? 'Ти'
-                          : 'You'
-                        : message.role === 'system'
-                          ? hostName
-                          : actorName}
+                      {message.role === 'action'
+                        ? incomingChoiceLabel
+                        : message.role === 'user'
+                          ? bg
+                            ? 'Ти'
+                            : 'You'
+                          : message.role === 'system'
+                            ? hostName
+                            : actorName}
                     </span>
                     <small>
                       {bg ? 'Ден' : 'Day'} {message.day}
@@ -1072,6 +1086,11 @@ export default function LiveSeasonConversation({
             {liveSeasonReason(client.notice, bg)}
           </p>
         )}
+        {isLiveConsentPreview && !profileId && (
+          <p className="live-season-chat__notice">
+            {bg ? 'Избери профил, за да тестваш съгласието.' : 'Select a profile to test consent.'}
+          </p>
+        )}
         {(!fallbackReason || ((canRecheck || allowanceReached) && draft)) && (
           <form
             className="live-season-chat__form"
@@ -1086,7 +1105,13 @@ export default function LiveSeasonConversation({
                 role="group"
                 aria-labelledby={`${id}-consent`}
               >
-                <p id={`${id}-consent`}>{t('liveChat.disclosure')}</p>
+                <p id={`${id}-consent`}>
+                  {isLiveConsentPreview
+                    ? bg
+                      ? 'Този преглед използва локални тестови отговори.'
+                      : 'This preview uses local test replies. Your messages stay on this device.'
+                    : t('liveChat.disclosure')}
+                </p>
                 <button
                   type="button"
                   className="live-season-chat__send"

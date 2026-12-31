@@ -14,6 +14,9 @@ import { addRealityFact, learnRealityFact } from '../reality/knowledge'
 import type { RealityFact } from '../reality/types'
 import { makeIntelMemory } from '../intelligenceSystem'
 import type { IncomingInteraction, ScheduledIncomingInteraction } from '../types'
+import { createInitialGameState } from '../../store/gameSlice'
+import { recordGroundedJealousy } from '../reality/relationshipAutonomy'
+import { signalRealityRomance } from '../reality/relationshipForms'
 
 function buildContext(overrides: Partial<AutonomyContext> = {}): AutonomyContext {
   return {
@@ -123,6 +126,146 @@ function buildStore(context: AutonomyContext): AutonomyStore & {
     },
   }
 }
+
+function progressiveContext(day: number, phase: 'week_start' | 'social_1' | 'social_2') {
+  const reality = createInitialRealityDomainState()
+  const gameState = createInitialGameState({ seed: 127 })
+  const template = gameState.players[0]
+  const players = [
+    { ...template, id: 'user', name: 'You', status: 'active' as const, isUser: true },
+    { ...template, id: 'kian', name: 'Kian', status: 'active' as const, isUser: false },
+    { ...template, id: 'lux', name: 'Lux', status: 'active' as const, isUser: false },
+    { ...template, id: 'dex', name: 'Dex', status: 'active' as const, isUser: false },
+  ]
+  reality.relationships.kian = {
+    user: {
+      ...createDirectedRelationship('kian', 'user', 48),
+      strategicValue: 34,
+      ...(day >= 3 && {
+        lastMeaningfulInteraction: { day: 2, phase: 'social_2', eventId: 'earlier-conversation' },
+      }),
+    },
+  }
+  return buildContext({
+    week: day,
+    phase,
+    lohId: null,
+    relationships: { kian: { user: { affinity: 48, tags: [] } } },
+    players,
+    reality,
+    random: () => 0.5,
+    gameState: {
+      ...gameState,
+      phase,
+      week: day,
+      players,
+      liveSeason: {
+        enabled: true,
+        version: 1,
+        houseStoryVersion: 2,
+        weekendsEnabled: false,
+        appliedReplyIds: [],
+      },
+    },
+  })
+}
+
+describe('LIVE social progression', () => {
+  it.each([1, 2, 3, 4])('paces a promising bond on Day %s', (day) => {
+    const context = progressiveContext(day, 'social_1')
+    const decision = evaluateIncomingInteractionEnqueueDecision('kian', 'user', context, [])
+    expect(decision.allowed).toBe(true)
+    if (day <= 2) {
+      expect(decision.plan).toMatchObject({
+        type: 'check_in',
+        liveTopic: 'personal',
+        scenarioKey: 'relationship_friendship_check_in',
+      })
+      expect(decision.plan?.authoredOpening).not.toMatch(/alliance|pact|vote/i)
+    } else {
+      expect(decision.plan).toMatchObject({
+        type: 'alliance_proposal',
+        relationshipIntent: 'RECRUIT',
+      })
+    }
+  })
+
+  it('lets a trusted ally share specific intel even when they are not hostile', () => {
+    const context = progressiveContext(5, 'social_2')
+    const reality = context.reality!
+    const fact: RealityFact = {
+      id: 'private-targeting',
+      sourceEventId: 'target-discussion',
+      propositionType: 'TARGETING',
+      subjectIds: ['dex'],
+      objectId: 'user',
+      value: true,
+      day: 5,
+      phase: 'social_1',
+      visibility: 'PAIR_ONLY',
+      participantIds: ['dex', 'kian'],
+      witnessIds: [],
+      viewerVisible: false,
+      publicVisible: false,
+      juryVisible: false,
+    }
+    addRealityFact(reality, fact)
+    learnRealityFact(reality, {
+      ownerId: 'kian',
+      factId: fact.id,
+      confidence: 0.79,
+      memory: makeIntelMemory({
+        ownerId: 'kian',
+        fact,
+        sourceType: 'DIRECT',
+        sourceChain: ['dex'],
+        confidence: 0.79,
+        day: 5,
+        phase: 'social_1',
+      }),
+    })
+    const store = buildStore(context)
+    scheduleIncomingInteractionsForPhase('social_2', store, context)
+    const delivered = store.social.scheduledIncomingInteractions.find(
+      ({ interaction }) => interaction.fromId === 'kian'
+    )?.interaction
+    expect(delivered?.text).toContain('Dex')
+    expect(delivered?.payload?.intelFactId).toBe(fact.id)
+    expect(delivered?.payload?.truth).toBe('uncertain')
+  })
+
+  it('starts a jealousy conversation from a witnessed moment and honors romance settings', () => {
+    const context = progressiveContext(6, 'social_2')
+    const reality = context.reality!
+    signalRealityRomance(reality, {
+      actorId: 'kian',
+      targetId: 'user',
+      acceptedByTarget: true,
+      at: { day: 5, phase: 'social_2' },
+      settings: { enabled: true },
+    })
+    const moment = {
+      actorId: 'user',
+      targetId: 'lux',
+      eventId: 'romantic-moment',
+      at: { day: 6, phase: 'social_1' },
+      publicEligible: false,
+    }
+    recordGroundedJealousy(reality, { ...moment, witnessIds: [] })
+    const opening = () =>
+      evaluateIncomingInteractionEnqueueDecision('kian', 'user', context, []).plan
+    expect(opening()?.authoredOpening).not.toContain('Lux')
+    recordGroundedJealousy(reality, { ...moment, witnessIds: ['kian'] })
+    expect(opening()).toMatchObject({
+      relationshipIntent: 'SEEK_REASSURANCE',
+      relationshipThreadEventId: 'romantic-moment',
+      subjectId: 'lux',
+    })
+    expect(opening()?.authoredOpening).toContain('Lux')
+    context.romanceEnabled = false
+    expect(opening()?.relationshipThreadEventId).toBeUndefined()
+  })
+})
 
 describe('incomingInteractionAutonomy thematic routing', () => {
   it.each([false, true])(

@@ -11,6 +11,7 @@ import {
   applyRealityRelationshipChange,
 } from './reality/relationships'
 import { ensureRealityActors } from './reality/state'
+import { usesLiveSocialProgression } from './liveSocialProgression'
 import type { RealityDomainState } from './reality/types'
 import type { RelationshipsMap, SocialMemoryEntry, SocialMemoryMap } from './types'
 
@@ -33,6 +34,7 @@ export type WeekSeedAmbientRelationshipUpdate = {
   socialDelta: number
   day: number
   phase?: string
+  familiarityGain?: number
 }
 
 export type WeekSeedMoodUpdate = {
@@ -58,6 +60,7 @@ export interface WeekSeedState {
     seed: number
     week: number
     dramaSocialMode?: boolean
+    liveSeason?: { enabled: true; classicHybrid?: true; houseStoryVersion?: 1 | 2 }
   }
   social: {
     relationships: Record<string, Record<string, { affinity: number; tags: string[] }>>
@@ -205,6 +208,7 @@ export function buildWeekSeedBatch(state: WeekSeedState): WeekSeedBatch | null {
   const gameSeed = state.game?.seed ?? 0
   const relationships = state.social?.relationships ?? {}
   const socialMemory = state.social?.socialMemory ?? {}
+  const progressive = usesLiveSocialProgression(state.game)
 
   const active = players.filter((player) => player.status !== 'evicted' && player.status !== 'jury')
   if (active.length < 2) return null
@@ -213,7 +217,11 @@ export function buildWeekSeedBatch(state: WeekSeedState): WeekSeedBatch | null {
 
   if (week === 1) {
     const activeIds = active.map((player) => player.id)
-    if (state.settings?.gameUX?.dramaMode === true || state.game.dramaSocialMode === true) {
+    if (
+      progressive ||
+      state.settings?.gameUX?.dramaMode === true ||
+      state.game.dramaSocialMode === true
+    ) {
       seedStaticRelationshipChemistry(batch.operations, activeIds)
     } else {
       seedStaticRelationshipTags(batch.operations, activeIds)
@@ -228,12 +236,13 @@ export function buildWeekSeedBatch(state: WeekSeedState): WeekSeedBatch | null {
       const actor = active[actorIndex]
       const target = active[targetIndex]
       const existing = relationships[actor.id]?.[target.id]
+      const continuity = getRelationshipContinuityDelta(socialMemory[actor.id]?.[target.id])
       const delta = existing
         ? Math.max(
             -3,
             Math.min(
               3,
-              getRelationshipContinuityDelta(socialMemory[actor.id]?.[target.id]) +
+              continuity +
                 getAmbientRelationshipDelta(rng(), {
                   humanInvolved: actor.isUser === true || target.isUser === true,
                   week,
@@ -263,8 +272,9 @@ export function buildWeekSeedBatch(state: WeekSeedState): WeekSeedBatch | null {
         payload: {
           sourceId: actor.id,
           targetId: target.id,
-          socialDelta: existing ? delta : 0,
+          socialDelta: existing ? (progressive ? continuity : delta) : 0,
           day: week,
+          ...(progressive && { familiarityGain: week <= 2 ? 1 : 2 }),
         },
       })
     }
@@ -408,7 +418,8 @@ export function applyWeekSeedAmbientRelationship(
   const magnitude = Math.min(3, Math.abs(socialDelta))
   const cooling = socialDelta > 0
   const edge = state.reality.relationships[sourceId]?.[targetId]
-  const familiarityDelta = (edge?.lastAmbientFamiliarityDay ?? -1) >= day ? 0 : 1
+  const familiarityDelta =
+    (edge?.lastAmbientFamiliarityDay ?? -1) >= day ? 0 : (payload.familiarityGain ?? 1)
   const hasUnresolvedGrievance =
     (state.reality.relationships[sourceId]?.[targetId]?.unresolvedGrievanceIds.length ?? 0) > 0
   applyRealityRelationshipChange(state.reality, {

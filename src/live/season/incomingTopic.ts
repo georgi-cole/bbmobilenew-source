@@ -6,7 +6,7 @@ import { visibleRealityEvents } from '../../social/reality/events'
 import type { IncomingInteraction } from '../../social/types'
 import type { LiveSeasonContextState } from './context'
 import { liveIncomingEntryId } from './conversationState'
-import { isLiveConversationSystemReply } from './conversationTypes'
+import { isLiveConversationSystemReply, liveIncomingChoice } from './conversationTypes'
 import type { LiveSeasonIncomingOrigin, LiveSeasonIncomingTopic } from './protocol'
 import { mentionsLiveAllianceName } from './allianceInvitation'
 
@@ -133,7 +133,7 @@ export function projectLiveIncomingTopic(
       turn.targetId === actorId &&
       !turn.allianceId &&
       turn.source === 'incoming' &&
-      !turn.userText &&
+      !liveIncomingChoice(turn) &&
       turn.status === 'completed' &&
       turn.day <= game.week &&
       turn.day >= game.week - 1 &&

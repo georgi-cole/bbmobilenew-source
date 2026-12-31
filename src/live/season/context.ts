@@ -51,9 +51,11 @@ import {
 } from './allianceInvitation'
 import { allianceKind, isCurrentAlliance } from '../../social/reality/allianceIdentity'
 import {
+  LIVE_INCOMING_CHOICE_PREFIX,
   LIVE_CONVERSATION_SYSTEM_SPEAKER,
   isLiveConversationSystemReply,
   liveConversationReply,
+  liveIncomingChoice,
 } from './conversationTypes'
 export { getLiveSeasonContextKey } from './protocol'
 
@@ -496,11 +498,13 @@ export function buildLiveSeasonContext(
             ? 'safety'
             : undefined
       const key = kind === 'nomination' ? nominationKey : safetyKey
+      const choice = liveIncomingChoice(entry)
+      const playerContext = choice ? `${LIVE_INCOMING_CHOICE_PREFIX}${choice}` : entry.userText
       return {
         requestId: entry.requestId,
         day: entry.day,
         phase: entry.phase,
-        ...(entry.userText ? { userText: clean(entry.userText, 800) } : {}),
+        ...(playerContext ? { userText: clean(playerContext, 800) } : {}),
         reply: clean(liveConversationReply(entry), 1200),
         status: entry.status,
         speakerId: isLiveConversationSystemReply(entry)

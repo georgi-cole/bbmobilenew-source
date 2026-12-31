@@ -1,7 +1,8 @@
 import { createAction } from '@reduxjs/toolkit'
+import { LIVE_INCOMING_ENTRY_PREFIX } from './conversationTypes'
 import type { LiveConversationEntry, LiveConversationTask } from './conversationTypes'
 
-export const liveIncomingEntryId = (id: string) => `live-incoming:${id}`
+export const liveIncomingEntryId = (id: string) => `${LIVE_INCOMING_ENTRY_PREFIX}${id}`
 
 export const markLiveConversationCommandPending = createAction<{
   seasonId: string

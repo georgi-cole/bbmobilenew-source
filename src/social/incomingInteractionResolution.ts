@@ -116,6 +116,13 @@ export function getContextualIncomingChoices(
   const scenarioKey =
     actionId === 'nominate' ? 'background_nominate_human' : interaction.payload?.scenarioKey
   if (typeof scenarioKey !== 'string') return null
+  if (scenarioKey === 'live_safety_effort_offer') {
+    return [
+      { label: 'Take the offer', responseType: 'accept', style: 'positive' },
+      { label: 'Play it straight', responseType: 'decline', style: 'negative' },
+      { label: 'Leave it there', responseType: 'dismiss', style: 'neutral' },
+    ]
+  }
   const subjectName =
     typeof interaction.payload?.subjectName === 'string'
       ? interaction.payload.subjectName

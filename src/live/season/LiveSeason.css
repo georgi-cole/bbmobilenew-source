@@ -187,6 +187,13 @@
   background: rgba(138, 109, 57, 0.12);
 }
 
+.live-season-chat__message--action {
+  margin-inline: auto;
+  border-color: rgba(215, 187, 131, 0.22);
+  border-radius: 0.55rem;
+  background: rgba(138, 109, 57, 0.09);
+}
+
 .live-season-chat__message header {
   display: flex;
   flex-wrap: wrap;
@@ -210,6 +217,11 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.live-season-chat__message--action p {
+  color: #decced;
+  font-size: 0.78rem;
 }
 
 .live-season-chat__message .live-season-chat__audience {

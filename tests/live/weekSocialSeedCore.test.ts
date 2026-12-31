@@ -12,6 +12,46 @@ import {
 } from '../../src/social/reality/state'
 
 describe('Node day-start relationship rules', () => {
+  it('makes modern LIVE housemates acquainted by Day 5 without seeding an alliance', () => {
+    const social: WeekSeedSocialState = {
+      relationships: {},
+      reality: createInitialRealityDomainState(),
+    }
+    const game: WeekSeedState['game'] = {
+      week: 1,
+      seed: 39,
+      players: [
+        { id: 'kian', status: 'active' },
+        { id: 'lux', status: 'active' },
+      ],
+      liveSeason: { enabled: true, houseStoryVersion: 2 },
+    }
+    const familiarityByDay: number[] = []
+    for (let week = 1; week <= 5; week++) {
+      const batch = prepareWeekSeedBatch(
+        { game: { ...game, week }, social },
+        {
+          dramaMode: false,
+          familyGroups: {},
+        }
+      )!
+      expect(batch.operations).not.toContainEqual(
+        expect.objectContaining({
+          payload: expect.objectContaining({ tags: expect.arrayContaining(['alliance']) }),
+        })
+      )
+      applyWeekSeedBatchToSocialState(social, batch)
+      const edge = social.reality.relationships.kian.lux
+      familiarityByDay.push(edge.familiarity)
+      expect(edge.lastMeaningfulInteraction).toBeUndefined()
+    }
+    expect(
+      familiarityByDay.slice(1).map((value, index) => value - familiarityByDay[index]!)
+    ).toEqual([1, 2, 2, 2])
+    expect(social.reality.relationships.kian.lux.familiarity).toBeGreaterThanOrEqual(8)
+    expect(Object.values(social.reality.alliances)).toHaveLength(0)
+  })
+
   it('pins twin echoes and applies no new ambient writes to inactive actors', () => {
     const relationships = {
       lia: { rae: { affinity: 10, tags: [] } },
