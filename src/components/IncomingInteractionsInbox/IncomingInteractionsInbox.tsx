@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import {
   closeIncomingInbox,
-  openSocialPanel,
   markIncomingInteractionRead,
   selectDramaNetwork,
   selectIncomingInboxOpen,
@@ -88,8 +87,10 @@ import {
   recordLiveIncomingOpener,
   replyToLiveIncoming,
   selectLiveInitiative,
+  type LiveIncomingThread,
 } from '../../live/season/incoming'
 import { liveSeasonFallbackReason, useLiveSeasonClient } from '../../live/season/client'
+import LiveSeasonConversation from '../../live/season/LiveSeasonConversation'
 import './IncomingInteractionsInbox.css'
 
 function formatResponseLabel(interaction: IncomingInteraction): string {
@@ -664,6 +665,10 @@ export default function IncomingInteractionsInbox() {
   const isGuest = useAppSelector((state) => state.profiles?.isGuest ?? false)
   const globalDramaMode = getEffectiveSocialMode({ game, settings, vip }) === 'drama'
   const [recentlyResolvedIds, setRecentlyResolvedIds] = useState<Set<string>>(() => new Set())
+  const [selectedThread, setSelectedThread] = useState<
+    (LiveIncomingThread & { seasonId: string }) | null
+  >(null)
+  const conversationRef = useRef<HTMLDivElement>(null)
   const [allianceDecisionFeedback, setAllianceDecisionFeedback] = useState<string | null>(null)
   const [allianceDepartureChoices, setAllianceDepartureChoices] = useState<Record<string, string>>(
     {}
@@ -689,6 +694,20 @@ export default function IncomingInteractionsInbox() {
   const humanPlayer = players.find((player) => player.isUser)
   const socialModuleAvailability = useMemo(() => getIncomingSocialModuleAvailability(game), [game])
   const playerById = useMemo(() => new Map(players.map((player) => [player.id, player])), [players])
+  const selectedActor = selectedThread && playerById.get(selectedThread.targetId)
+  const conversation =
+    open &&
+    liveSeason &&
+    selectedThread?.seasonId === game.gameId &&
+    selectedActor &&
+    !['evicted', 'jury'].includes(selectedActor.status)
+      ? { thread: selectedThread, actor: selectedActor }
+      : null
+  if (selectedThread && !conversation) setSelectedThread(null)
+  const conversationId = conversation?.thread.requestId
+  useEffect(() => {
+    if (conversationId) conversationRef.current?.focus({ preventScroll: true })
+  }, [conversationId])
   const actionableAllianceRequests = useMemo(() => {
     if (!humanPlayer) return []
     return Object.values(allianceRequests).filter(
@@ -810,11 +829,12 @@ export default function IncomingInteractionsInbox() {
   const hasHumanPromise = pendingCommitments.length > 0
   const showIncomingContextGuide =
     open &&
+    !conversation &&
     hasMeaningfulIncoming &&
     !hasSeenIncomingGuide &&
     game.houseWelcome?.guideStep !== 'incoming'
   const showPromiseContextGuide =
-    open && hasHumanPromise && !showIncomingContextGuide && !hasSeenPromiseGuide
+    open && !conversation && hasHumanPromise && !showIncomingContextGuide && !hasSeenPromiseGuide
 
   const dismissContextualGuide = (guide: 'incoming' | 'promise') => {
     markContextualGuideSeen(guide, activeProfileId, isGuest)
@@ -845,6 +865,9 @@ export default function IncomingInteractionsInbox() {
   }
   const bg = language.startsWith('bg')
   const fr = language.startsWith('fr')
+  const showThread = (thread: LiveIncomingThread | undefined) => {
+    if (thread) setSelectedThread({ ...thread, seasonId: game.gameId })
+  }
   const renderOpenConversation = (onClick: () => void) => (
     <button type="button" className="inbox-action inbox-action--open-live" onClick={onClick}>
       {bg ? 'Отвори разговора' : fr ? 'Ouvrir la conversation' : 'Open conversation'}
@@ -906,7 +929,9 @@ export default function IncomingInteractionsInbox() {
         keepUnreadUntilResponse={liveSeason && policy !== 'readOnly'}
         openConversation={
           canDiscuss
-            ? renderOpenConversation(() => dispatch(finishLiveIncoming(interaction.id, 'open', bg)))
+            ? renderOpenConversation(() =>
+                showThread(dispatch(finishLiveIncoming(interaction.id, 'open', bg)))
+              )
             : undefined
         }
         ignoreConversation={
@@ -926,6 +951,13 @@ export default function IncomingInteractionsInbox() {
       role="dialog"
       aria-modal="true"
       aria-label="Incoming interactions"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && conversation && !event.defaultPrevented) {
+          event.preventDefault()
+          event.stopPropagation()
+          setSelectedThread(null)
+        }
+      }}
     >
       <div className={`inbox-panel${globalDramaMode ? ' inbox-panel--drama' : ''}`}>
         <header className="inbox-header">
@@ -937,15 +969,27 @@ export default function IncomingInteractionsInbox() {
             </div>
             <GameBackButton
               className="inbox-header__close"
-              label="Close inbox"
+              label={
+                conversation
+                  ? bg
+                    ? 'Обратно към входящите'
+                    : fr
+                      ? 'Retour aux messages'
+                      : 'Back to inbox'
+                  : 'Close inbox'
+              }
               onClick={() => {
+                if (conversation) {
+                  setSelectedThread(null)
+                  return
+                }
                 setRecentlyResolvedIds(new Set())
                 dispatch(closeIncomingInbox())
               }}
             />
           </div>
 
-          <div className="inbox-header__meta">
+          <div className="inbox-header__meta" hidden={Boolean(conversation)}>
             {(globalDramaMode || humanCommitments.length > 0) && (
               <details className="inbox-header__reputation">
                 <summary>
@@ -981,7 +1025,16 @@ export default function IncomingInteractionsInbox() {
           </div>
         </header>
 
-        <div className="inbox-list">
+        {conversation && (
+          <div className="inbox-list" ref={conversationRef} tabIndex={-1}>
+            <LiveSeasonConversation
+              key={conversation.thread.requestId}
+              target={conversation.actor}
+              privateOnly
+            />
+          </div>
+        )}
+        <div className="inbox-list" hidden={Boolean(conversation)}>
           {allianceDecisionFeedback && (
             <p className="inbox-alliance-feedback" role="status" aria-live="polite">
               {allianceDecisionFeedback}
@@ -1174,14 +1227,10 @@ export default function IncomingInteractionsInbox() {
                                     decisionText
                                   )
                                 )
-                              dispatch(closeIncomingInbox())
-                              dispatch(
-                                openSocialPanel({
-                                  targetId: request.proposerId,
-                                  actionId: 'live_chat',
-                                  incomingRequestId: liveIncomingEntryId(request.id),
-                                })
-                              )
+                              showThread({
+                                targetId: request.proposerId,
+                                requestId: liveIncomingEntryId(request.id),
+                              })
                             })}
                         </article>
                       )
@@ -1234,7 +1283,7 @@ export default function IncomingInteractionsInbox() {
                         <p className="inbox-item__text">{initiative.text}</p>
                         <div className="inbox-item__actions inbox-item__actions--live">
                           {renderOpenConversation(() =>
-                            dispatch(finishLiveInitiative(initiative, 'open', bg))
+                            showThread(dispatch(finishLiveInitiative(initiative, 'open', bg)))
                           )}
                           {renderIgnoreConversation(() =>
                             dispatch(finishLiveInitiative(initiative, 'ignore', bg))

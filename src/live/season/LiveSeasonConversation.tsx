@@ -71,11 +71,13 @@ export default function LiveSeasonConversation({
   target: privateTarget,
   preferredAllianceId,
   privateConversationRequest,
+  privateOnly = false,
   ref,
 }: {
   target?: Player | null
   preferredAllianceId?: string | null
   privateConversationRequest?: SocialPanelFocus
+  privateOnly?: boolean
   ref?: Ref<HTMLElement>
 }) {
   const appStore = useStore<RootState>()
@@ -119,16 +121,18 @@ export default function LiveSeasonConversation({
     y: number
   } | null>(null)
   const human = game.players.find((player) => player.isUser)
-  const activeGroups = Object.values(social?.reality?.alliances ?? {}).filter(
-    (alliance) =>
-      human &&
-      isCurrentAlliance(alliance) &&
-      allianceKind(alliance) === 'GROUP' &&
-      alliance.memberIds.includes(human.id) &&
-      alliance.memberIds.some((memberId) =>
-        Boolean(getLiveAllianceScope({ game, social }, alliance.id, memberId))
+  const activeGroups = privateOnly
+    ? []
+    : Object.values(social?.reality?.alliances ?? {}).filter(
+        (alliance) =>
+          human &&
+          isCurrentAlliance(alliance) &&
+          allianceKind(alliance) === 'GROUP' &&
+          alliance.memberIds.includes(human.id) &&
+          alliance.memberIds.some((memberId) =>
+            Boolean(getLiveAllianceScope({ game, social }, alliance.id, memberId))
+          )
       )
-  )
   const privateKey = `${game.gameId}:${privateTarget?.id ?? ''}`
   const threadSelectionKey = `${privateKey}:${preferredAllianceId ?? ''}`
   const [handledPrivateRequest, setHandledPrivateRequest] = useState<SocialPanelFocus>()
@@ -515,8 +519,13 @@ export default function LiveSeasonConversation({
         profileId={profileId}
         targetName={privateTarget.name}
         requiresSignIn={client.error === 'tester_access_required'}
-        onOpenAccount={() =>
-          appStore.dispatch(openSocialPanel({ targetId: privateTarget.id, actionId: 'live_chat' }))
+        onOpenAccount={
+          privateOnly
+            ? undefined
+            : () =>
+                appStore.dispatch(
+                  openSocialPanel({ targetId: privateTarget.id, actionId: 'live_chat' })
+                )
         }
         onRetry={() => void liveSeasonClient.refresh()}
       />
