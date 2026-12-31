@@ -130,9 +130,13 @@ export interface EyeoleanTransaction {
   seasonId?: string
 }
 
+export type LiveChatConsent = 'allowed' | 'off'
+
 export interface StoredProfile {
   /** Stable unique identifier; new profiles use UUIDs when supported. */
   id: string
+  /** Explicit choice for hosted LIVE Chat on this profile. */
+  liveChatConsent?: LiveChatConsent
   /** Local association with an optional sign-in. Never included in backup snapshots. */
   playerAccountId?: string
   /** Timestamp used to resolve edits to account-synced profile details. */
@@ -460,6 +464,9 @@ export function coerceStoredProfile(raw: unknown): StoredProfile | null {
 
   return {
     id: r.id,
+    ...(r.liveChatConsent === 'allowed' || r.liveChatConsent === 'off'
+      ? { liveChatConsent: r.liveChatConsent }
+      : {}),
     ...(typeof r.playerAccountId === 'string' && r.playerAccountId
       ? { playerAccountId: r.playerAccountId }
       : {}),
@@ -718,6 +725,16 @@ const profilesSlice = createSlice({
       }
     },
 
+    setLiveChatConsent(
+      state,
+      action: PayloadAction<{ profileId: string; choice?: LiveChatConsent }>
+    ) {
+      if (state.isGuest || state.activeProfileId !== action.payload.profileId) return
+      const profile = state.profiles.find(({ id }) => id === action.payload.profileId)
+      if (!profile) return
+      if (action.payload.choice) profile.liveChatConsent = action.payload.choice
+      else if (profile.liveChatConsent === 'off') delete profile.liveChatConsent
+    },
     mergePlayerAccountProfiles(
       state,
       action: PayloadAction<{ accountId: string; profiles: unknown[] }>
@@ -727,6 +744,7 @@ const profilesSlice = createSlice({
       for (const raw of profiles) {
         const profile = coerceStoredProfile(raw)
         if (!profile) continue
+        delete profile.liveChatConsent
         const existing = state.profiles.find((entry) => entry.id === profile.id)
         if (existing?.playerAccountId && existing.playerAccountId !== accountId) continue
         if (existing) {
@@ -1231,6 +1249,7 @@ export const {
   selectActiveProfile,
   linkActiveProfileToPlayerAccount,
   linkLocalProfilesToPlayerAccount,
+  setLiveChatConsent,
   mergePlayerAccountProfiles,
   unlinkProfileFromPlayerAccount,
   updateProfile,
@@ -1264,6 +1283,12 @@ export const selectCurrentProfile = (state: RootState): StoredProfile | null => 
   const { profiles, activeProfileId, isGuest } = state.profiles
   if (isGuest || !activeProfileId) return null
   return profiles.find((p) => p.id === activeProfileId) ?? null
+}
+
+export const selectLiveChatConsent = (state: RootState): LiveChatConsent | undefined => {
+  const profiles = state.profiles
+  if (!profiles || profiles.isGuest) return undefined
+  return profiles.profiles?.find(({ id }) => id === profiles.activeProfileId)?.liveChatConsent
 }
 
 export const selectEyeoleanBalance = (state: RootState) =>

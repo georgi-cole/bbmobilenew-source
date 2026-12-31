@@ -9,7 +9,10 @@ import profilesReducer, {
   createProfile,
   deleteProfile,
   loadProfilesState,
+  mergePlayerAccountProfiles,
   saveProfilesState,
+  selectActiveProfile,
+  setLiveChatConsent,
   type ProfilesState,
 } from '../profilesSlice'
 import { withRunAutosaveSuspended } from '../runAutosaveGate'
@@ -32,6 +35,40 @@ const newProfile = {
   avatar: '👤',
   appearanceSelection: { kind: 'catalog' as const, lookId: 'pc-002', revision: 1 as const },
 }
+
+it('keeps LIVE consent on the selected local profile across seasons and reloads', () => {
+  const store = makeStore({
+    activeProfileId: oldProfile.id,
+    isGuest: false,
+    profiles: [oldProfile, { ...newProfile, createdAt: '2026-12-01' }],
+  })
+  expect(loadProfilesState().profiles[0].liveChatConsent).toBeUndefined()
+  store.dispatch(setLiveChatConsent({ profileId: oldProfile.id, choice: 'allowed' }))
+  withSeasonLaunchIntent('classic', () => store.dispatch(resetGame([])))
+  expect(loadProfilesState().profiles[0].liveChatConsent).toBe('allowed')
+  store.dispatch(selectActiveProfile(newProfile.id))
+  store.dispatch(setLiveChatConsent({ profileId: oldProfile.id, choice: 'off' }))
+  expect(loadProfilesState().profiles[0].liveChatConsent).toBe('allowed')
+  expect(loadProfilesState().profiles[1].liveChatConsent).toBeUndefined()
+
+  store.dispatch(selectActiveProfile(oldProfile.id))
+  store.dispatch(setLiveChatConsent({ profileId: oldProfile.id, choice: 'off' }))
+  withSeasonLaunchIntent('classic', () => store.dispatch(resetGame([])))
+  expect(loadProfilesState().profiles[0].liveChatConsent).toBe('off')
+  store.dispatch(
+    mergePlayerAccountProfiles({
+      accountId: 'account',
+      profiles: [
+        { ...oldProfile, liveChatConsent: 'allowed' },
+        { ...newProfile, id: 'from-backup', createdAt: '2026-12-01', liveChatConsent: 'allowed' },
+      ],
+    })
+  )
+  expect(loadProfilesState().profiles[0].liveChatConsent).toBe('off')
+  expect(
+    loadProfilesState().profiles.find(({ id }) => id === 'from-backup')?.liveChatConsent
+  ).toBeUndefined()
+})
 
 function makeStore(profiles: ProfilesState, priorGame?: GameState) {
   saveProfilesState(profiles)

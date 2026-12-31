@@ -6,6 +6,7 @@ import { getStatus as getSocialDriverStatus } from '../../social/socialAIDriver'
 import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
 import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntimeConfig'
 import { useAppSelector } from '../../store/hooks'
+import { selectLiveChatConsent } from '../../store/profilesSlice'
 import type { AppDispatch, RootState } from '../../store/store'
 import { configureClassicLiveChat } from '../../store/gameSlice'
 import { getEffectiveSocialMode } from '../../social/socialMode'
@@ -47,7 +48,10 @@ export default function LiveSeasonController({
   const profileId = useAppSelector((state) =>
     state.profiles?.isGuest ? null : state.profiles?.activeProfileId
   )
-  const enabled = configured && (!liveSeasonPilotOrigin || Boolean(profileId && adultAgeConfirmed))
+  const consent = useAppSelector(selectLiveChatConsent)
+  const enabled =
+    configured &&
+    (!liveSeasonPilotOrigin || Boolean(profileId && adultAgeConfirmed && consent !== 'off'))
   const sessionActive = active || confessionalActive
   const day = useAppSelector((state) => state.game.week)
   const phase = useAppSelector((state) => state.game.phase)
@@ -143,10 +147,21 @@ export default function LiveSeasonController({
 
   useEffect(() => {
     if (liveSeasonPilotOrigin)
-      liveSeasonClient.setScope(enabled ? seasonId : null, day, activeHousemates)
+      liveSeasonClient.setScope(enabled ? seasonId : null, day, activeHousemates, {
+        profileId: profileId ?? null,
+        allowsSharing: () => {
+          const current = appStore.getState()
+          return (
+            Boolean(profileId) &&
+            current.profiles.activeProfileId === profileId &&
+            selectLiveChatConsent(current) === 'allowed' &&
+            canUseAdultServices()
+          )
+        },
+      })
     else liveSeasonClient.setScope(enabled ? seasonId : null, day)
     if (enabled && sessionActive) void liveSeasonClient.refresh()
-  }, [enabled, sessionActive, seasonId, day, phase, activeHousemates])
+  }, [enabled, sessionActive, seasonId, day, phase, activeHousemates, profileId, appStore])
 
   useEffect(() => {
     if (!enabled || !sessionActive || !needsVipVerification) return
@@ -214,6 +229,7 @@ export default function LiveSeasonController({
   useEffect(() => {
     if (
       !enabled ||
+      (liveSeasonPilotOrigin && consent !== 'allowed') ||
       !active ||
       !canParticipate ||
       houseStories ||
@@ -246,6 +262,7 @@ export default function LiveSeasonController({
         const currentClient = liveSeasonClient.getSnapshot()
         if (
           !state.game.liveSeason?.enabled ||
+          (liveSeasonPilotOrigin && selectLiveChatConsent(state) !== 'allowed') ||
           (state.game.liveSeason.houseStoryVersion !== undefined &&
             getEffectiveSocialMode(state) === 'drama') ||
           state.game.gameId !== seasonId ||
@@ -326,6 +343,7 @@ export default function LiveSeasonController({
     })
   }, [
     enabled,
+    consent,
     active,
     canParticipate,
     houseStories,

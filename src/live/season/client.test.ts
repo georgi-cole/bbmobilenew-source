@@ -81,6 +81,80 @@ function pendingStore() {
   }
 }
 
+describe('hosted sharing consent', () => {
+  it('blocks AI traffic before consent, after revocation and for a different profile', async () => {
+    let activeProfile = 'alex'
+    let consentingProfile: string | null = null
+    const requests: string[] = []
+    const fetchImpl = vi.fn(async (path: string) => {
+      if (path.startsWith('/live-season/session?')) return response(status())
+      requests.push(path)
+      return response({ status: 'ok', chat: status() })
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true, requiresConsent: true })
+    const scope = (profileId: string) => ({
+      profileId,
+      allowsSharing: () => activeProfile === profileId && consentingProfile === profileId,
+    })
+    client.setScope('season-1', 2, 4, scope('alex'))
+    await client.refresh()
+    await expect(client.send(context(), 'Hello')).rejects.toThrow('live_chat_consent_required')
+    await expect(client.send(context(), '', 'initiative')).rejects.toThrow(
+      'live_chat_consent_required'
+    )
+    await expect(client.checkReply()).rejects.toThrow('live_chat_consent_required')
+    expect(
+      await client.sendConfessional({
+        context: { seasonId: 'season-1', day: 2 },
+      } as LiveSeasonConfessionalRequest)
+    ).toBeNull()
+    expect(requests).toEqual([])
+    expect(client.getSnapshot().pending).toBeNull()
+
+    consentingProfile = 'alex'
+    await client.send(context(), 'Hello')
+    expect(requests).toEqual(['/live-season/chat'])
+    activeProfile = 'blair'
+    await expect(client.send(context(), 'Hi again')).rejects.toThrow('live_chat_consent_required')
+    client.setScope('season-1', 2, 4, scope('blair'))
+    await client.refresh()
+    await expect(client.send(context(), 'Hello')).rejects.toThrow('live_chat_consent_required')
+    activeProfile = 'alex'
+    consentingProfile = null
+    client.setScope('season-1', 2, 4, scope('alex'))
+    await expect(client.send(context(), 'Still off')).rejects.toThrow('live_chat_consent_required')
+    expect(requests).toEqual(['/live-season/chat'])
+  })
+
+  it('checks consent again after an asynchronous transport step', async () => {
+    let allowsSharing = true
+    let resume!: () => void
+    const auth = new Promise<void>((resolve) => {
+      resume = resolve
+    })
+    const sentToProvider = vi.fn()
+    const client = new LiveSeasonClient({
+      enabled: () => true,
+      requiresConsent: true,
+      fetchImpl: async (path, _init, beforeSend) => {
+        if (path.startsWith('/live-season/session?')) return response(status())
+        await auth
+        beforeSend?.()
+        sentToProvider()
+        return response({ status: 'ok', chat: status() })
+      },
+    })
+    client.setScope('season-1', 2, 4, { profileId: 'alex', allowsSharing: () => allowsSharing })
+    await client.refresh()
+    const send = client.send(context(), 'Hello')
+    allowsSharing = false
+    resume()
+    await expect(send).rejects.toThrow('live_chat_consent_required')
+    expect(sentToProvider).not.toHaveBeenCalled()
+    expect(client.getSnapshot().pending).toBeNull()
+  })
+})
+
 describe('full-season local AI client', () => {
   it.each([
     {

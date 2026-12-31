@@ -20,6 +20,14 @@ import { subscribeBackendAuth } from '../../services/backend/supabaseTransport'
 
 const PENDING_KEY = 'the-big-eye:live-season:pending:v1'
 type PendingStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+type ProfileConsentScope = { profileId: string | null; allowsSharing: () => boolean }
+type LiveFetch = (path: string, init?: RequestInit, beforeSend?: () => void) => Promise<Response>
+const AI_REQUEST_PATHS = new Set([
+  '/live-season/chat',
+  '/live-season/check-reply',
+  '/live-season/incoming-reply',
+  '/live-season/confessional',
+])
 const PREFLIGHT_REJECTIONS: Readonly<Record<number, readonly string[]>> = {
   401: ['invalid_session', 'tester_access_required'],
   403: ['invalid_csrf', 'invalid_origin'],
@@ -41,9 +49,12 @@ export interface LiveSeasonClientState {
   notice: string | null
 }
 
-function readPending(storage?: PendingStorage): LiveSeasonChatRequest | null {
+function readPending(
+  storage: PendingStorage | undefined,
+  key: string
+): LiveSeasonChatRequest | null {
   try {
-    const stored = storage?.getItem(PENDING_KEY)
+    const stored = storage?.getItem(key)
     if (!stored || stored.length > 100_000) return null
     const value = JSON.parse(stored) as LiveSeasonChatRequest
     return typeof value.requestId === 'string' &&
@@ -74,9 +85,12 @@ export class LiveSeasonClient {
   private readonly receiptListeners = new Set<
     (receipt: LiveSeasonReplyReceipt, request: LiveSeasonChatRequest) => void
   >()
-  private readonly fetchImpl: typeof fetch
+  private readonly fetchImpl: LiveFetch
   private readonly storage?: PendingStorage
   private readonly enabled: () => boolean
+  private readonly requiresConsent: boolean
+  private consentScope?: ProfileConsentScope
+  private pendingKey: string | null
   private scopeEpoch = 0
   private scopeHousemates?: number
   private refreshSequence = 0
@@ -91,21 +105,24 @@ export class LiveSeasonClient {
 
   constructor(
     options: {
-      fetchImpl?: typeof fetch
+      fetchImpl?: LiveFetch
       storage?: PendingStorage
       enabled?: () => boolean
+      requiresConsent?: boolean
     } = {}
   ) {
-    this.fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args))
+    this.fetchImpl = options.fetchImpl ?? ((path, init) => globalThis.fetch(path, init))
     this.storage = options.storage
     this.enabled = options.enabled ?? (() => isLiveSeasonRuntime)
+    this.requiresConsent = options.requiresConsent ?? false
+    this.pendingKey = this.requiresConsent ? null : PENDING_KEY
     this.state = {
       seasonId: null,
       day: 1,
       session: null,
       loading: false,
       busy: false,
-      pending: readPending(options.storage),
+      pending: this.pendingKey ? readPending(options.storage, this.pendingKey) : null,
       error: null,
       notice: null,
     }
@@ -132,9 +149,25 @@ export class LiveSeasonClient {
     for (const listener of this.listeners) listener()
   }
 
-  setScope(seasonId: string | null, day: number, activeHousemates?: number): void {
+  setScope(
+    seasonId: string | null,
+    day: number,
+    activeHousemates?: number,
+    consentScope?: ProfileConsentScope
+  ): void {
     const nextId = this.enabled() ? seasonId : null
+    const profileChanged = this.consentScope?.profileId !== consentScope?.profileId
+    this.consentScope = consentScope
+    const sharingStopped =
+      this.requiresConsent && !nextId && Boolean(this.state.seasonId) && !this.canShare()
+    if (profileChanged || sharingStopped) this.cancelAccountRequests()
+    if (profileChanged) {
+      if (this.pendingKey) this.keepPending(null)
+      this.pendingKey = consentScope?.profileId ? `${PENDING_KEY}:${consentScope.profileId}` : null
+    }
+    if (this.requiresConsent && !this.canShare() && this.pendingKey) this.keepPending(null)
     if (
+      !profileChanged &&
       this.state.seasonId === nextId &&
       this.state.day === day &&
       this.scopeHousemates === activeHousemates
@@ -142,13 +175,28 @@ export class LiveSeasonClient {
       return
     this.scopeHousemates = activeHousemates
     this.scopeEpoch += 1
-    if (nextId && this.state.pending && this.state.pending.context.seasonId !== nextId)
+    if (
+      !profileChanged &&
+      nextId &&
+      this.state.pending &&
+      this.state.pending.context.seasonId !== nextId
+    )
       this.keepPending(null)
+    const restored =
+      profileChanged && this.canShare() && this.pendingKey
+        ? readPending(this.storage, this.pendingKey)
+        : null
     this.update({
       seasonId: nextId,
       day,
       session: null,
       loading: false,
+      ...(profileChanged || sharingStopped
+        ? {
+            busy: false,
+            pending: !nextId || restored?.context.seasonId === nextId ? restored : null,
+          }
+        : {}),
       error: null,
       notice: null,
     })
@@ -159,30 +207,54 @@ export class LiveSeasonClient {
     const wire = request ? JSON.stringify(request) : null
     const pending = wire ? (JSON.parse(wire) as LiveSeasonChatRequest) : null
     try {
-      if (wire) this.storage?.setItem(PENDING_KEY, wire)
-      else this.storage?.removeItem(PENDING_KEY)
+      if (this.pendingKey) {
+        if (wire) this.storage?.setItem(this.pendingKey, wire)
+        else this.storage?.removeItem(this.pendingKey)
+      }
     } catch {
       // The immutable in-memory copy still supports safe retries in this tab.
     }
     this.update({ pending })
   }
 
-  resetAccount() {
+  private cancelAccountRequests() {
     this.accountEpoch += 1
     this.accountRequests.abort()
     this.accountRequests = new AbortController()
+  }
+
+  resetAccount() {
+    this.cancelAccountRequests()
     const { seasonId, day } = this.state
     const activeHousemates = this.scopeHousemates
     this.keepPending(null)
-    this.setScope(null, day)
-    this.setScope(seasonId, day, activeHousemates)
+    this.update({ busy: false })
+    this.setScope(null, day, undefined, this.consentScope)
+    this.setScope(seasonId, day, activeHousemates, this.consentScope)
     void this.refresh()
+  }
+
+  private canShare() {
+    return (
+      !this.requiresConsent ||
+      Boolean(this.consentScope?.profileId && this.consentScope.allowsSharing())
+    )
+  }
+
+  private requireSharing() {
+    if (!this.canShare()) throw new LiveSeasonPreflightRejection('live_chat_consent_required')
   }
 
   private async request<T>(path: string, body?: unknown): Promise<T> {
     if (!this.enabled() || !this.state.seasonId) throw new Error('live_unavailable')
     const abort = new AbortController()
     const accountSignal = this.accountRequests.signal
+    const checkSharing = AI_REQUEST_PATHS.has(path)
+      ? () => {
+          if (accountSignal.aborted) throw new DOMException('Aborted', 'AbortError')
+          this.requireSharing()
+        }
+      : undefined
     const cancel = () => abort.abort()
     accountSignal.addEventListener('abort', cancel, { once: true })
     const timeout = setTimeout(
@@ -190,21 +262,27 @@ export class LiveSeasonClient {
       path === '/live-season/chat' || path === '/live-season/confessional' ? 45_000 : 15_000
     )
     try {
-      const response = await this.fetchImpl(path, {
-        method: body === undefined ? 'GET' : 'POST',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers:
-          body === undefined
-            ? undefined
-            : {
-                'Content-Type': 'application/json',
-                'X-Live-CSRF': this.state.session?.csrfToken ?? '',
-              },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: abort.signal,
-      })
+      checkSharing?.()
+      const response = await this.fetchImpl(
+        path,
+        {
+          method: body === undefined ? 'GET' : 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers:
+            body === undefined
+              ? undefined
+              : {
+                  'Content-Type': 'application/json',
+                  'X-Live-CSRF': this.state.session?.csrfToken ?? '',
+                },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          signal: abort.signal,
+        },
+        checkSharing
+      )
       const value = (await response.json()) as T
+      checkSharing?.()
       if (!value || typeof value !== 'object') throw new Error('invalid_response')
       const rejection = value as { status?: unknown; reason?: unknown; chat?: unknown }
       if (
@@ -412,6 +490,7 @@ export class LiveSeasonClient {
     kind: LiveSeasonRequestKind = 'chat',
     requestId: string = crypto.randomUUID()
   ): Promise<void> {
+    this.requireSharing()
     this.ready()
     if (context.seasonId !== this.state.seasonId || context.day !== this.state.day)
       throw new Error('stale_context')
@@ -449,8 +528,15 @@ export class LiveSeasonClient {
   /** Private narration has an immediate local fallback, so it never enters the Social retry queue. */
   async sendConfessional(request: LiveSeasonConfessionalRequest): Promise<string | null> {
     const { seasonId, day } = request.context
-    if (!this.enabled() || this.state.seasonId !== seasonId || this.state.day !== day) return null
+    if (
+      !this.canShare() ||
+      !this.enabled() ||
+      this.state.seasonId !== seasonId ||
+      this.state.day !== day
+    )
+      return null
     const epoch = this.scopeEpoch
+    const accountEpoch = this.accountEpoch
     const session = this.state.session
     const power = session?.limit.confessionalPower
     if (
@@ -499,7 +585,7 @@ export class LiveSeasonClient {
       return null
     } finally {
       this.mutationSequence += 1
-      this.update({ busy: false })
+      if (accountEpoch === this.accountEpoch) this.update({ busy: false })
       if (epoch !== this.scopeEpoch) void this.refresh()
     }
   }
@@ -529,6 +615,7 @@ export class LiveSeasonClient {
     const { session } = this.state
     if (
       !liveSeasonPilotOrigin ||
+      !this.canShare() ||
       !this.enabled() ||
       this.state.seasonId !== seasonId ||
       this.state.day !== day ||
@@ -596,12 +683,14 @@ export class LiveSeasonClient {
   }
 
   async checkReply(): Promise<void> {
+    this.requireSharing()
     if (!this.state.session) await this.refresh()
     if (!this.state.session) throw new Error(this.state.error ?? 'server_unavailable')
     await this.retry(false, true)
   }
 
   async retry(recoverTransport = false, checkOnly = false): Promise<void> {
+    this.requireSharing()
     const pending = this.state.pending
     if (!pending || this.state.busy || !this.state.session || !this.enabled()) return
     const epoch = this.scopeEpoch
@@ -670,7 +759,7 @@ export class LiveSeasonClient {
       if (checkOnly && epoch === this.scopeEpoch) this.update({ notice: 'reply_recovered' })
     } finally {
       this.mutationSequence += 1
-      this.update({ busy: false })
+      if (accountEpoch === this.accountEpoch) this.update({ busy: false })
       // A GET made while the previous day was still calling the provider can
       // report chat_in_flight. Fetch the current day after that work settles;
       // never re-send its dialogue or apply it to the new gameplay context.
@@ -682,9 +771,7 @@ export class LiveSeasonClient {
 
 export const liveSeasonClient = new LiveSeasonClient({
   storage: browserPendingStorage(),
-  ...(liveSeasonPilotOrigin
-    ? { fetchImpl: (path, init) => fetchLiveSeasonPilot(String(path), init) }
-    : {}),
+  ...(liveSeasonPilotOrigin ? { fetchImpl: fetchLiveSeasonPilot, requiresConsent: true } : {}),
 })
 
 if (liveSeasonPilotOrigin) {

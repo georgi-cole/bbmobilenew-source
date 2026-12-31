@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
+import { selectLiveChatConsent } from '../../store/profilesSlice'
 import {
   closeIncomingInbox,
   markIncomingInteractionRead,
@@ -91,6 +92,7 @@ import {
 } from '../../live/season/incoming'
 import { liveSeasonFallbackReason, useLiveSeasonClient } from '../../live/season/client'
 import LiveSeasonConversation from '../../live/season/LiveSeasonConversation'
+import { liveSeasonPilotOrigin } from '../../live/season/pilotTransport'
 import './IncomingInteractionsInbox.css'
 
 function formatResponseLabel(interaction: IncomingInteraction): string {
@@ -679,8 +681,11 @@ export default function IncomingInteractionsInbox() {
   const liveSeason = isLiveSeasonRuntime && game.liveSeason?.enabled === true
   const liveClient = useLiveSeasonClient()
   const initiative = open ? selectLiveInitiative(game, liveClient) : undefined
+  const consent = useAppSelector(selectLiveChatConsent)
   const liveThreadsAvailable =
-    liveSeason && !liveSeasonFallbackReason(liveClient, game.gameId, game.week)
+    liveSeason &&
+    ((liveSeasonPilotOrigin && consent === 'off') ||
+      !liveSeasonFallbackReason(liveClient, game.gameId, game.week))
   const openedLiveEntries = useMemo(
     () =>
       new Set(

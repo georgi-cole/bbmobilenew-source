@@ -266,6 +266,21 @@
   font-size: 1rem;
 }
 
+.live-season-chat__consent {
+  grid-column: 1 / -1;
+  padding: 0.65rem;
+  border: 1px solid currentColor;
+  border-radius: 0.7rem;
+}
+
+.live-season-chat__consent p {
+  margin: 0 0 0.5rem;
+}
+
+.live-season-chat__consent button + button {
+  margin-inline-start: 0.5rem;
+}
+
 .live-season-chat__form {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
