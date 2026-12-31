@@ -34,6 +34,7 @@ import {
 } from './protocol'
 import { readPublishedResults } from '../../store/publishedResults'
 import { readHousemateMood } from '../../social/housemateCharacter'
+import { projectLiveExpansionRules } from './expansionRules'
 import { getLiveAllianceScope } from './groupScope'
 import { projectLiveIncomingTopic } from './incomingTopic'
 import { projectLiveOwnPacts } from './pactKnowledge'
@@ -251,6 +252,15 @@ export function buildLiveSeasonContext(
       ].every((id) => knownCast.has(id))
     )
     .slice(-MAX_LIVE_PUBLISHED_RESULTS)
+  const expansionRules = projectLiveExpansionRules(game, publishedResults, activeIds)
+  const vox = expansionRules?.format === 'vox'
+  const lohId = vox ? null : game.lohId
+  const coLohIds =
+    expansionRules?.format === 'cupid' && lohId
+      ? (expansionRules.pairs.find((pair) => pair.includes(lohId)) ?? [])
+      : vox
+        ? []
+        : (game.coLohIds ?? [])
   const ownEdges = domain.relationships[targetId] ?? {}
   const mentionedIds = active
     .filter((player) => {
@@ -267,8 +277,9 @@ export function buildLiveSeasonContext(
   const immuneIds = active
     .filter(
       (player) =>
-        player.id === game.lohId ||
-        game.coLohIds?.includes(player.id) ||
+        player.id === lohId ||
+        coLohIds.includes(player.id) ||
+        (vox && player.id === expansionRules.immunityId) ||
         player.id === game.povSavedId ||
         game.povProtectedIds?.includes(player.id) ||
         hasHouseWelcomeSafety(game, player.id) ||
@@ -389,14 +400,14 @@ export function buildLiveSeasonContext(
     }))
 
   const ownPlan =
-    game.lohId === targetId &&
+    lohId === targetId &&
     game.lohNominationPlan?.lohId === targetId &&
     game.lohNominationPlan.week === game.week
       ? game.lohNominationPlan
       : undefined
-  const nominationStage = getLohDecisionStage(game)
+  const nominationStage = vox ? undefined : getLohDecisionStage(game)
   const socialPlan =
-    game.lohId === targetId &&
+    lohId === targetId &&
     game.lohSocialPlan?.lohId === targetId &&
     game.lohSocialPlan.week === game.week
       ? game.lohSocialPlan
@@ -764,20 +775,31 @@ export function buildLiveSeasonContext(
     cast: game.players.map((player) => ({
       id: player.id,
       name: clean(player.name, 80),
-      status: player.status,
+      status:
+        vox && player.status === 'loh'
+          ? 'active'
+          : vox && player.status === 'loh+pos'
+            ? 'pos'
+            : player.status,
       isHuman: Boolean(player.isUser),
       ...(player.sex ? { sex: clean(player.sex, 40) } : {}),
       ...(player.twinMode === 'combined' ? { combinedTwins: true } : {}),
     })),
     activeIds,
-    lohId: game.lohId,
+    lohId,
     nominationStage,
     nominationRules: projectLiveNominationRules(game, targetId, recentResults, activeIds),
     publishedResults,
+    ...(expansionRules ? { expansionRules } : {}),
     ...(game.liveSeason.houseStoryVersion
       ? { housemateMood: readHousemateMood(domain, target.id) }
       : {}),
-    nomineeIds: [...game.nomineeIds],
+    nomineeIds:
+      vox && !hasLivePublicNominationResult(game.phase) && game.phase !== 'final3_decision'
+        ? expansionRules.automaticNomineeId
+          ? [expansionRules.automaticNomineeId]
+          : []
+        : [...game.nomineeIds],
     safetyWinnerId: game.posWinnerId ?? null,
     safetySavedId: game.povSavedId ?? null,
     immuneIds,
@@ -791,7 +813,7 @@ export function buildLiveSeasonContext(
         : [],
     twinsPublic,
     publicVote: game.publicModeEnabled === true,
-    coLohIds: [...(game.coLohIds ?? [])],
+    coLohIds: [...coLohIds],
     specialSafety: game.specialVeto?.activeType ?? null,
     doubleEviction: game.doubleEviction?.weekActive === true,
     actor: {

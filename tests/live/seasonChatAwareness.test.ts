@@ -340,6 +340,60 @@ describe('official results in LIVE conversations', () => {
     effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
   }
 
+  it('uses the Vox authority at the final vote and corrects invented leadership claims', () => {
+    const turn = request('rae')
+    turn.context.lohId = null
+    turn.context.expansionRules = { format: 'vox', finalFour: false, immunityId: 'dex' }
+    turn.text = 'How are you feeling after the competition?'
+    expect(prepareLiveSeasonReply(turn, { ...proposal, text: 'I won LOH.' }).text).toBe(
+      'There’s no LOH in Vox Populi. Dex has immunity.'
+    )
+    turn.context.expansionRules.finaleStage = 'final_vote'
+    turn.context.publishedResults = [
+      {
+        id: 'win:4',
+        day: 4,
+        phase: 'final3_decision',
+        kind: 'immunity',
+        contestPart: 3,
+        actorIds: ['dex'],
+        targetIds: [],
+      },
+    ]
+    turn.text = 'Who decides the winner?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe(
+      'The audience chooses the season winner in the final public vote.'
+    )
+    turn.text = 'Кой решава кой печели?'
+    turn.context.language = 'bg'
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/Публиката избира победителя/)
+  })
+
+  it('knows the automatic nominee while the rest of the Vox block is still pending', () => {
+    const turn = request('rae')
+    turn.context.phase = 'nomination_results'
+    turn.context.lohId = null
+    turn.context.nomineeIds = []
+    turn.context.expansionRules = { format: 'vox', finalFour: false, automaticNomineeId: 'human' }
+    turn.text = 'Who is on the block?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('The current block is Alex.')
+    turn.text = 'Why am I nominated?'
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/because you finished last/)
+  })
+
+  it('does not carry current Cupid pairs forward after the spell breaks', () => {
+    const turn = request('rae')
+    turn.text = 'Who is my partner?'
+    turn.context.expansionRules = { format: 'cupid', pairs: [['human', 'rae']] }
+    const paired = getLiveSeasonContextKey(turn.context)
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Alex and Rae are a Cupid pair.')
+    turn.context.expansionRules = { format: 'cupid_broken' }
+    expect(getLiveSeasonContextKey(turn.context)).not.toBe(paired)
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/playing individually/)
+    turn.text = 'Who votes in the finale?'
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/The Tribunal/)
+  })
+
   it('reads an announced badge while the competition phase and role are still settling', () => {
     const turn = request('rae')
     turn.context.phase = 'pos_comp'

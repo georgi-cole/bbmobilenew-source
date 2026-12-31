@@ -444,6 +444,7 @@ export function createLiveSeasonChat(options: {
       available: !reason,
       directedConversationMoves: true,
       publishedResultsVersion: 1,
+      expansionRulesVersion: 1,
       ...(reason ? { reason } : {}),
       provider: localModel ? 'local' : (key?.provider ?? session.provider),
       model:

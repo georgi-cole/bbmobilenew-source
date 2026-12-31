@@ -82,6 +82,54 @@ function pendingStore() {
 }
 
 describe('full-season local AI client', () => {
+  it.each([
+    {
+      rules: { format: 'vox', finalFour: false, immunityId: 'lia' },
+      supported: false,
+      sends: false,
+    },
+    { rules: { format: 'cupid', pairs: [['human', 'lia']] }, supported: false, sends: false },
+    { rules: { format: 'cupid_broken' }, supported: false, sends: true },
+    { rules: { format: 'vox', finalFour: false, immunityId: 'lia' }, supported: true, sends: true },
+    { rules: { format: 'cupid', pairs: [['human', 'lia']] }, supported: true, sends: true },
+    { rules: { format: 'cupid_broken' }, supported: true, sends: true },
+  ] satisfies Array<{
+    rules: NonNullable<LiveSeasonContext['expansionRules']>
+    supported: boolean
+    sends: boolean
+  }>)(
+    'negotiates $rules.format rules with gateway support $supported',
+    async ({ rules, supported, sends }) => {
+      const snapshot: LiveSeasonStatus = {
+        ...status(),
+        ...(supported ? { expansionRulesVersion: 1 } : {}),
+      }
+      const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+        if (String(url).startsWith('/live-season/session')) return response(snapshot)
+        const request = JSON.parse(String(init?.body)) as LiveSeasonChatRequest
+        expect(request.context.expansionRules).toEqual(supported ? rules : undefined)
+        expect(parseLiveSeasonChatRequest(request)).toEqual(request)
+        return response({ status: 'ok', chat: snapshot })
+      })
+      const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+      client.setScope('season-1', 2, 4)
+      await client.refresh()
+      const send = client.send(
+        {
+          ...context(),
+          ...(rules.format === 'vox' ? { lohId: null } : {}),
+          expansionRules: rules,
+        },
+        'Who can vote?',
+        'chat',
+        'expansion-rule'
+      )
+      if (sends) await expect(send).resolves.toBeUndefined()
+      else await expect(send).rejects.toThrow('expansion_rules_unavailable')
+      expect(fetchImpl).toHaveBeenCalledTimes(sends ? 2 : 1)
+    }
+  )
+
   it.each([false, true])(
     'negotiates published results with the gateway (%s)',
     async (supported) => {

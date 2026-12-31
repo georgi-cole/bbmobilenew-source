@@ -388,6 +388,7 @@ function status(
     available: !reason,
     directedConversationMoves: true,
     publishedResultsVersion: 1,
+    expansionRulesVersion: 1,
     ...(reason ? { reason } : {}),
     provider: primary,
     model: LIVE_PREVIEW_CHAT_PROVIDERS[primary].model,

@@ -16,6 +16,7 @@ import { recordLiveConversationEntry, upsertLiveConversationTask } from './conve
 import type { LiveConversationCommand, LiveConversationTask } from './conversationTypes'
 import { readLiveProtectionRequest } from './directedRequests'
 import { mentionsLiveAllianceName } from './allianceInvitation'
+import { resolveStrategicModeContext } from '../../social/strategicModeContext'
 
 const active = (status: string) => !['evicted', 'jury'].includes(status)
 
@@ -131,7 +132,8 @@ function finishTask(
       const actionId = task.topic === 'nomination_plan' ? 'ask_loh_target' : 'ask_safety_plan'
       const stillHoldsRole =
         task.topic === 'nomination_plan'
-          ? game.lohId === contact.id
+          ? game.lohId === contact.id &&
+            resolveStrategicModeContext(game).powers.lohIds.includes(contact.id)
           : game.posWinnerId === contact.id
       const action = getActionById(actionId)
       const eligibility =
@@ -253,6 +255,7 @@ export function scheduleLiveConversationInvestigation(command: LiveConversationC
       : game.posWinnerId === contact.id && ['pos_results', 'pos_ceremony'].includes(game.phase)
         ? ('safety_plan' as const)
         : game.lohId === contact.id &&
+            resolveStrategicModeContext(game).powers.lohIds.includes(contact.id) &&
             ['loh_results', 'social_1', 'nominations'].includes(game.phase)
           ? ('nomination_plan' as const)
           : null

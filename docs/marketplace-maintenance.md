@@ -962,3 +962,7 @@ store listings or change configured prices.
 - 2026-12-29. Reviewed Public Mode replacement eligibility, LIVE chat nomination
   explanations, and Down Memory Lane question labels. The changes apply within
   existing gameplay and use the same marketplace offers and entitlements.
+
+- 2026-12-31. Reviewed LIVE Chat for Vox Populi and Cupid’s Arrow. Both formats
+  use the existing LIVE access and allowance rules. Marketplace offers and
+  purchase terms continue to apply.

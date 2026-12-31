@@ -70,6 +70,17 @@ export interface LiveNominationRules {
   finalFourSafetyDecides?: true
 }
 
+export type LiveExpansionRules =
+  | {
+      format: 'vox'
+      finalFour: boolean
+      immunityId?: string
+      automaticNomineeId?: string
+      finaleStage?: 'showcase' | 'ready' | 'recap' | 'final_vote'
+    }
+  | { format: 'cupid'; pairs: [string, string][] }
+  | { format: 'cupid_broken' }
+
 export interface LiveSeasonContext {
   seasonId: string
   day: number
@@ -91,6 +102,7 @@ export interface LiveSeasonContext {
   lohId: string | null
   nominationStage?: LohDecisionStage
   nominationRules?: LiveNominationRules
+  expansionRules?: LiveExpansionRules
   publishedResults?: PublishedResult[]
   housemateMood?: HousemateMood
   nomineeIds: string[]
@@ -276,6 +288,7 @@ export interface LiveSeasonStatus {
   available: boolean
   directedConversationMoves?: true
   publishedResultsVersion?: 1
+  expansionRulesVersion?: 1
   reason?: string
   provider: LiveSeasonProvider | 'local'
   model: string
@@ -420,6 +433,20 @@ export function hasLivePublicNominationResult(phase: string): boolean {
   return LIVE_PUBLIC_NOMINATION_PHASES.has(phase)
 }
 
+export function liveRevealedNomineeIds(context: LiveSeasonContext): string[] {
+  const awaitingBlock = context.phase === 'nomination_results' && !context.nomineeIds.length
+  if (
+    !awaitingBlock &&
+    (hasLivePublicNominationResult(context.phase) || context.phase === 'final3_decision')
+  ) {
+    return context.nomineeIds
+  }
+  const expansion = context.expansionRules
+  return expansion?.format === 'vox' && expansion.automaticNomineeId
+    ? [expansion.automaticNomineeId]
+    : []
+}
+
 /** Exact public decision scope; no hashing collisions or browser/server clocks involved. */
 export function getLiveSeasonContextKey(
   context: LiveSeasonContext,
@@ -470,6 +497,7 @@ export function getLiveSeasonContextKey(
           ]),
         ]
       : []),
+    ...(context.expansionRules ? [Object.entries(context.expansionRules).sort()] : []),
   ])
 }
 

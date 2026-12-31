@@ -73,6 +73,12 @@ export function applyLiveConversationReceipt(
   // Match the exact representation negotiated when this turn was first sent.
   if (context && sentContext && sentContext.publishedResults === undefined)
     delete context.publishedResults
+  if (
+    context?.expansionRules?.format === 'cupid_broken' &&
+    sentContext &&
+    !sentContext.expansionRules
+  )
+    delete context.expansionRules
   const entry: LiveConversationEntry = {
     id: `live:${receipt.seasonId}:${receipt.requestId}`,
     requestId: receipt.requestId,

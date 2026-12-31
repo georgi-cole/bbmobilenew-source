@@ -421,6 +421,13 @@ export class LiveSeasonClient {
     )
       throw new Error('invalid_message')
     const compatible = { ...context }
+    if (this.state.session?.expansionRulesVersion !== 1) {
+      if (compatible.expansionRules && compatible.expansionRules.format !== 'cupid_broken') {
+        this.update({ error: 'expansion_rules_unavailable' })
+        throw new Error('expansion_rules_unavailable')
+      }
+      delete compatible.expansionRules
+    }
     if (this.state.session?.publishedResultsVersion !== 1) {
       delete compatible.publishedResults
       delete compatible.housemateMood
@@ -966,6 +973,10 @@ export function liveSeasonReason(reason: string | undefined | null, bg: boolean)
     closed_window: [
       'Разговорите са затворени за тази фаза. Историята остава достъпна.',
       'Conversations are closed in this phase. Your history is still available.',
+    ],
+    expansion_rules_unavailable: [
+      'Връзката за LIVE чат още не поддържа правилата на този режим.',
+      'The LIVE connection does not yet support the rules of this game mode.',
     ],
     stale_context: [
       'Играта вече е напреднала. Отвори разговора в текущата фаза.',

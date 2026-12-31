@@ -7875,7 +7875,7 @@ const gameSlice = createSlice({
         kind: 'eviction',
         phase: state.phase,
         actorIds: [],
-        targetIds: [evicteeId],
+        targetIds: wasCupidPartnerFollowup ? expandCupidIds(state, [evicteeId]) : [evicteeId],
       })
       state.nomineeIds = state.nomineeIds.filter((id) => id !== evicteeId)
       state.pendingEviction = null
@@ -12405,7 +12405,9 @@ const gameSlice = createSlice({
               state.nomineeIds.includes(id)
             )
             if (!autoPairAlreadyNominated) {
-              const autoPlayer = pool.find((p) => p.id === autoId)
+              // The pool contains one representative per Cupid pair. Last
+              // place still nominates the pair when their partner represents it.
+              const autoPlayer = pool.find((p) => autoNomineeUnitIds?.has(p.id))
               if (autoPlayer) {
                 appendNominee(state, autoId)
                 autoNomineeId = autoId
@@ -14883,6 +14885,9 @@ function resolveDebugBlockers(
   const alive = game.players.filter((p) => p.status !== 'evicted' && p.status !== 'jury')
 
   if (game.voxPopuli?.awaitingPublicVote) {
+    if (game.voxPopuli.publicVoteContext === 'eviction') {
+      dispatch({ type: 'presentation/authorizeVoxAudienceVoteResolution' })
+    }
     dispatch(resolvePendingVoxAudienceVote())
     return true
   }
@@ -15010,9 +15015,16 @@ function resolveDebugBlockers(
 
   if (game.awaitingNominations && game.phase === 'nomination_results') {
     const loh = game.players.find((player) => player.id === game.lohId)
-    const decisionMaker = getCupidHumanCoholder(game, game.lohId) ?? loh
-    const nomineeCount = game.doubleEviction?.weekActive === true ? 3 : 2
+    const vox = isVoxPopuliActive(game)
+    const decisionMaker = vox
+      ? alive.find((player) => player.isUser)
+      : (getCupidHumanCoholder(game, game.lohId) ?? loh)
     const eligible = decisionMaker ? getEligibleNominationTargets(game, decisionMaker.id) : []
+    const nomineeCount = vox
+      ? getVoxHumanBallotSize(game, eligible.length)
+      : game.doubleEviction?.weekActive === true
+        ? 3
+        : 2
     const selected = pickStrategicAiPlayers(game, eligible, nomineeCount, rng, {
       actorId: decisionMaker?.id,
     })

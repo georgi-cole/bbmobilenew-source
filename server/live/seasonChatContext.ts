@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import {
   LIVE_SEASON_TEST_POLICY,
   hasLivePublicNominationResult,
+  liveRevealedNomineeIds,
   isLiveSeasonChatPhase,
   type LiveSeasonChatRequest,
   type LiveSeasonConfessionalRequest,
@@ -46,6 +47,7 @@ import { groundOfficialLiveResult } from './officialResults'
 import { respondToDirectedLiveRequest } from './directedChat'
 import { groundNominationPromise } from './nominationPromiseReply'
 import { groundNominationRules } from './nominationRulesReply'
+import { groundExpansionRules, voxLiveRules } from './expansionRulesReply'
 import { asksForNominationPromise } from '../../src/live/season/directedRequests'
 import { groundOwnPactReply, pactAudienceKnowledge } from './pactDialogue'
 import {
@@ -317,7 +319,7 @@ const DAY_MILESTONE_KINDS = new Set([
 ])
 
 function revealedNominees(context: LiveSeasonContext) {
-  return hasLivePublicNominationResult(context.phase) ? context.nomineeIds : []
+  return liveRevealedNomineeIds(context)
 }
 
 function disclosedTarget(context: LiveSeasonContext) {
@@ -888,6 +890,7 @@ function hasUnconfirmedNominationNames(
 }
 
 function rules(c: LiveSeasonContext) {
+  if (c.expansionRules?.format === 'vox') return voxLiveRules(c)
   if (c.phase.startsWith('final3'))
     return [
       'Final Three: Part 1 winner advances to Part 3; the other two play Part 2. Part 1 and Part 2 winners contest Part 3 for Final LOH.',
@@ -898,17 +901,24 @@ function rules(c: LiveSeasonContext) {
     return [
       'The finalists face Tribunal votes to WIN. No nomination, Safety replacement or ordinary eviction vote remains.',
     ]
+  const cupid = c.expansionRules?.format === 'cupid'
   const ordinary = [
-    'Classic order: Leader of the Hub (LOH), opening noms, Power of Safety (POS), Safety ceremony, eviction vote. The LOH normally names nominees and replacements. A Safety save can open a replacement seat. Follow the active power and actual results.',
+    cupid
+      ? 'Cupid’s Arrow is active. Linked partners share LOH, Safety and game protection. A nomination, a save and an elimination apply to the pair. Eligible partners make one eviction decision together, and both votes go to the same target. The LOH pair does not cast an ordinary eviction vote. Follow the legal actions and current power holders.'
+      : 'Classic order: Leader of the Hub (LOH), opening noms, Power of Safety (POS), Safety ceremony, eviction vote. The LOH normally names nominees and replacements. A Safety save can open a replacement seat. Follow the active power and actual results.',
     'Noms are nominations. The block is the revealed nominee list. A pawn is intended to stay, but an already nominated contestant can still be the eviction target. A replacement is a separate choice, conditional on Safety opening a seat.',
     'A pact has two people, a group alliance at least three. Neither is required to share intel or campaign. Actual votes and future results stay unknown until revealed.',
   ]
   ordinary.push(
-    c.publicVote
-      ? 'Public Mode may add a third nominee followed by a public save before Safety. Read the actual nominee list; never assume there are exactly two at every phase.'
-      : 'Ordinary Classic uses two nominees; eligible non-nominee housemates vote to evict. LOH does not cast an ordinary vote and normally breaks a tie.'
+    cupid
+      ? c.publicVote
+        ? 'Public Mode can add a third pair. The audience can save a whole pair before Safety. Read the actual block and protection state.'
+        : 'Opening nominations ordinarily name two pairs. Use the actual nominees and eligibility in the current phase.'
+      : c.publicVote
+        ? 'Public Mode may add a third nominee followed by a public save before Safety. Read the actual nominee list; never assume there are exactly two at every phase.'
+        : 'Ordinary Classic uses two nominees; eligible non-nominee housemates vote to evict. LOH does not cast an ordinary vote and normally breaks a tie.'
   )
-  if ((c.coLohIds?.length ?? 0) > 1)
+  if (!cupid && (c.coLohIds?.length ?? 0) > 1)
     ordinary.push(
       'Democracia has co-LOHs: both listed leaders hold the leadership role. Do not treat either as an ordinary voter; the eligible Safety holder resolves a tied eviction under this variant.'
     )
@@ -934,7 +944,17 @@ function rules(c: LiveSeasonContext) {
     )
   if (c.publicVote)
     ordinary.push(
-      'The public save removes a player from the current block. That player may still be a legal Safety replacement. Use the actual nominees and protection state for this ceremony.'
+      cupid
+        ? 'A public save takes a pair off the current block. They can still be a legal Safety replacement if independently eligible. A Safety save opens a place for a pair.'
+        : 'The public save removes a player from the current block. That player may still be a legal Safety replacement. Use the actual nominees and protection state for this ceremony.'
+    )
+  if (cupid)
+    ordinary.push(
+      'Use only the revealed pairs in expansionRules. A Cupid pairing is a game rule and does not establish a romance, alliance or consent. Only describe the current legal decisions for the pair.'
+    )
+  if (c.expansionRules?.format === 'cupid_broken')
+    ordinary.push(
+      'Cupid’s spell has broken. Past pairings may explain history; current nominations, Safety, ballots and evictions are individual.'
     )
   if (
     c.nominationRules?.opening?.allChoicesRequired ||
@@ -1022,18 +1042,22 @@ export function buildLiveSeasonChatInput(
       : [
           'Address the latest message in character. Check-ins, feelings, observations and opinions use null intent. Only select a move the player clearly asks for. Leave routine talk or disagreement at zero. Use magnitude 1 for a small meaningful change and 2 for a clear turning point, such as a sincere defense, repairing a rift, coercion or a personal attack. Assess warmth, trust, respect and suspicion from this contestant’s point of view. A typed move uses zero effects and is resolved by the game. Clarify unclear requests instead of guessing.',
           'Answer direct questions first. Resolve pronouns and short follow-ups from the recent exchange, including your own last reply. In the player’s message “I” is the player and “you” addresses the speaker. Treat incomingTopic as your own opener to the player. Preserve its subject and source, distinguishing a story you heard from something you saw. If firsthand information is missing, say what you actually know or ask one specific question. Never invent a private conversation.',
-          ...(c.alliance
+          ...(c.expansionRules?.format === 'vox'
             ? [
-                'Everyone listed can hear. Use only this group’s history and facts. Keep DMs, other alliances and private listener details out.',
-                'Use social consult_alliance only for a collective nomination, Safety or eviction plan. Questions about recruiting someone ask for your own opinion, with null intent. Use alliance/admit only for a clear request to send an invitation. Questions about your own game decisions are dialogue. Keep private pacts, voting vows, incoming offers and investigations in DMs.',
+                'Do not use a house eviction promise, request a leader’s nominations or offer to name a replacement. Talk about the announced block, personal preferences and the public decision, without revealing any secret nomination ballot. A listed Safety action is separate from the audience vote.',
               ]
-            : [
-                'Keep group transcripts separate. For a clear private pact proposal or assent to a pact, set intent to {"kind":"alliance","actionId":"pact"} with all other intent fields null. Use exactly the actionId "pact". The game decides the outcome, so do not promise that it is already official. General interest in working together, questions about how pacts work and hypotheticals use null intent. Reassure means the player reassures you.',
-                'Use social ask_loh_target for your opening nomination or explicit replacement plans and ask_safety_plan for your own Safety use. Questions like "Who do you want up for eviction?" or "Who would you vote out?" ask for your opinion. Answer with null intent, and if nominations have been revealed, keep voting preferences to those nominees. Give no subject ID for plan questions. Only the holder has a Safety plan; wishes about another person’s Safety are opinions. Veto means Safety. Honor listenerDisclosure, including decoys. Invent no targets or guarantees.',
-                'Use incoming with the exact interactionId and choiceId only when the player clearly chooses a pending offer response. Acknowledgments and reports of something the player already did are dialogue. Never reopen a closed offer or invent a duplicate deal.',
-                'The game reads vote promises from the player’s own words. Reply naturally and never claim one was recorded or carry a promise into a different conversation. Use social rally_votes_against for an explicit request to vote out a specific contestant, using context when clear. Questions about whether you plan to vote the player off or whether they can count on your vote are dialogue with null intent. Reciprocal or conditional deals, future votes and custom pact durations need clarification. Protect means the player protects you.',
-                'Use investigate with the current leader or Safety holder as subjectId when asked to contact them; check_report is for an existing report. A scheduled report is still pending. Never promise an unrecorded task.',
-              ]),
+            : c.alliance
+              ? [
+                  'Everyone listed can hear. Use only this group’s history and facts. Keep DMs, other alliances and private listener details out.',
+                  'Use social consult_alliance only for a collective nomination, Safety or eviction plan. Questions about recruiting someone ask for your own opinion, with null intent. Use alliance/admit only for a clear request to send an invitation. Questions about your own game decisions are dialogue. Keep private pacts, voting vows, incoming offers and investigations in DMs.',
+                ]
+              : [
+                  'Keep group transcripts separate. For a clear private pact proposal or assent to a pact, set intent to {"kind":"alliance","actionId":"pact"} with all other intent fields null. Use exactly the actionId "pact". The game decides the outcome, so do not promise that it is already official. General interest in working together, questions about how pacts work and hypotheticals use null intent. Reassure means the player reassures you.',
+                  'Use social ask_loh_target for your opening nomination or explicit replacement plans and ask_safety_plan for your own Safety use. Questions like "Who do you want up for eviction?" or "Who would you vote out?" ask for your opinion. Answer with null intent, and if nominations have been revealed, keep voting preferences to those nominees. Give no subject ID for plan questions. Only the holder has a Safety plan; wishes about another person’s Safety are opinions. Veto means Safety. Honor listenerDisclosure, including decoys. Invent no targets or guarantees.',
+                  'Use incoming with the exact interactionId and choiceId only when the player clearly chooses a pending offer response. Acknowledgments and reports of something the player already did are dialogue. Never reopen a closed offer or invent a duplicate deal.',
+                  'The game reads vote promises from the player’s own words. Reply naturally and never claim one was recorded or carry a promise into a different conversation. Use social rally_votes_against for an explicit request to vote out a specific contestant, using context when clear. Questions about whether you plan to vote the player off or whether they can count on your vote are dialogue with null intent. Reciprocal or conditional deals, future votes and custom pact durations need clarification. Protect means the player protects you.',
+                  'Use investigate with the current leader or Safety holder as subjectId when asked to contact them; check_report is for an existing report. A scheduled report is still pending. Never promise an unrecorded task.',
+                ]),
           c.moves
             ? 'Use only availableMoves: null addresses this thread; a list requires a listed subjectId. Use listed vote targets, contacts and topics.'
             : 'Social moves require an existing actionId (' +
@@ -1227,6 +1251,7 @@ export function buildLiveSeasonChatInput(
       leaderId: c.lohId,
       nomineeIds: revealedNominees(c),
       nominationRules: c.nominationRules,
+      expansionRules: c.expansionRules,
       safetyWinnerId: c.safetyWinnerId,
       safetySavedId: c.safetySavedId,
       ...(c.publishedResults?.length ? { publishedResults: c.publishedResults.slice(-8) } : {}),
@@ -1472,6 +1497,7 @@ export function getGroundedLiveDialogueText(
   messages: readonly LiveSeasonMessage[]
 ) {
   return (
+    groundExpansionRules(request) ??
     groundOfficialLiveResult(request, messages) ??
     groundNominationRules(request, messages) ??
     groundNominationPromise(request) ??
@@ -1866,6 +1892,7 @@ export function prepareLiveSeasonReply(
   const zero = { warmth: 0, trust: 0, respect: 0, suspicion: 0 }
   if (request.kind === 'chat') {
     const result =
+      groundExpansionRules(request) ??
       groundOfficialLiveResult(request, messages, reply.text) ??
       groundNominationRules(request, messages) ??
       groundNominationPromise(request)

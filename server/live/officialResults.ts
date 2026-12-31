@@ -1,5 +1,5 @@
 import {
-  hasLivePublicNominationResult,
+  liveRevealedNomineeIds,
   type LiveSeasonChatRequest,
   type LiveSeasonContext,
   type LiveSeasonMessage,
@@ -121,6 +121,7 @@ function resolveResult(
     new Intl.ListFormat(context.language).format(ids.flatMap((id) => name(id) ?? []))
   const day = readDay(context, text)
   const today = day === context.day
+  const vox = today && context.expansionRules?.format === 'vox' ? context.expansionRules : undefined
   const events = context.actor.events.filter((event) => event.day === day).reverse()
   const published = context.publishedResults?.filter((result) => result.day === day).reverse() ?? []
   const latest = (kind: PublishedResult['kind']) => published.find((event) => event.kind === kind)
@@ -134,7 +135,7 @@ function resolveResult(
         ? (legacyCompetition('Won the Power of Safety.') ?? (today ? context.safetyWinnerId : null))
         : kind === 'loh'
           ? (legacyCompetition('Won Leader of the Hub.') ?? (today ? context.lohId : null))
-          : legacyCompetition('Won daily immunity.')
+          : (vox?.immunityId ?? legacyCompetition('Won daily immunity.'))
     return id ? [id] : []
   }
   const fallback = () =>
@@ -189,6 +190,41 @@ function resolveResult(
             ' ' + list(coLeaders) + ' share the power.',
             ' ' + list(coLeaders) + ' делят властта.'
           ),
+        event
+      )
+    }
+    if (kind === 'safety' && today && context.expansionRules?.format === 'cupid' && event) {
+      const partner = list(
+        (event.holderIds ?? []).filter(
+          (id) =>
+            !ids.includes(id) &&
+            context.expansionRules?.format === 'cupid' &&
+            context.expansionRules.pairs.some(
+              (pair) => pair.includes(id) && ids.some((winnerId) => pair.includes(winnerId))
+            )
+        )
+      )
+      if (partner) {
+        return said(
+          formatted +
+            say(
+              ' ' + partner + ' shares the Safety protection.',
+              ' ' + partner + ' също получава защитата на Силата.'
+            ),
+          event
+        )
+      }
+    }
+    if (kind === 'competition' && vox?.finalFour && event?.contestPart === undefined) {
+      return said(
+        formatted +
+          say(' There’s no immunity at Final Four.', ' Във финалната четворка няма имунитет.'),
+        event
+      )
+    }
+    if (kind === 'competition' && vox && event?.kind === 'immunity' && event.contestPart === 3) {
+      return said(
+        formatted + say(' That earns final immunity.', ' Това носи финалния имунитет.'),
         event
       )
     }
@@ -256,8 +292,24 @@ function resolveResult(
     case 'safety_winner':
       return contestResult('safety', winnerIds('safety'), latest('safety'))
     case 'leader':
+      if (vox) {
+        const immune = vox.immunityId && name(vox.immunityId)
+        const noLeader = say('There’s no LOH in Vox Populi.', 'Във Vox Populi няма лидер.')
+        return said(
+          immune
+            ? noLeader + say(' ' + immune + ' has immunity.', ' ' + immune + ' има имунитет.')
+            : noLeader
+        )
+      }
       return contestResult('loh', winnerIds('loh'), latest('loh'))
     case 'immunity':
+      if (vox?.finalFour)
+        return said(
+          say(
+            'The Final Four opening competition does not award immunity.',
+            'Началното състезание във финалната четворка не дава имунитет.'
+          )
+        )
       return contestResult('immunity', winnerIds('immunity'), latest('immunity'))
     case 'competition': {
       const round = /(?:\bround\s+|кръг\s+)([123])/u.exec(text)?.[1]
@@ -283,9 +335,11 @@ function resolveResult(
       return fallback()
     }
     case 'last_place': {
-      const event = published.find(isCompetition)
+      const event = published.find((item) => isCompetition(item) && item.lastPlaceId)
       const id =
-        event?.lastPlaceId ?? (today ? context.nominationRules?.automaticNomineeId : undefined)
+        event?.lastPlaceId ??
+        vox?.automaticNomineeId ??
+        (today ? context.nominationRules?.automaticNomineeId : undefined)
       const last = id && name(id)
       return last
         ? said(say(last + ' finished last.', last + ' завърши последен.'), event)
@@ -327,9 +381,7 @@ function resolveResult(
           ? (latest('public_save')?.targetIds ?? [])
           : []
       const nominees = today
-        ? hasLivePublicNominationResult(context.phase)
-          ? list(context.nomineeIds.filter((id) => !publicRemovals.includes(id)))
-          : ''
+        ? list(liveRevealedNomineeIds(context).filter((id) => !publicRemovals.includes(id)))
         : ''
       return nominees
         ? said(
@@ -344,6 +396,13 @@ function resolveResult(
           : undefined
     }
     case 'public_save':
+      if (vox)
+        return said(
+          say(
+            'Vox Populi has no separate public save. The audience decides the eviction.',
+            'Във Vox Populi няма отделно публично спасяване. Публиката решава кой отпада.'
+          )
+        )
       return (
         audienceSave() ??
         (today
@@ -404,6 +463,11 @@ function implication(context: LiveSeasonContext, result: Outcome): string {
   const say = (en: string, bg: string) => (context.language === 'bg' ? bg : en)
   const kind = result.event?.kind ?? result.topic
   if (kind === 'safety' || kind === 'safety_winner') {
+    if (context.expansionRules?.format === 'vox')
+      return say(
+        'Using Safety can change the block. The audience still decides who leaves.',
+        'Използването на Силата може да промени блока. Публиката решава кой отпада.'
+      )
     if (context.nominationRules?.finalFourSafetyDecides) {
       return say(
         'At Final Four, the Safety winner has the sole eviction vote.',
@@ -411,10 +475,7 @@ function implication(context: LiveSeasonContext, result: Outcome): string {
       )
     }
     if (!lateSafety.has(context.phase)) {
-      if (
-        hasLivePublicNominationResult(context.phase) &&
-        context.nomineeIds.includes(context.actor.id)
-      ) {
+      if (liveRevealedNomineeIds(context).includes(context.actor.id)) {
         return say(
           'I’m still on the block. Until the decision, I’m working on both Safety and the vote.',
           'Още съм сред номинираните. Докато няма решение, мисля и за Силата, и за гласуването.'
@@ -487,9 +548,15 @@ function correctedClaim(request: LiveSeasonChatRequest, proposedReply: string) {
           : [context.lohId]
         : topic === 'safety_winner'
           ? [context.safetyWinnerId]
-          : []
+          : context.expansionRules?.format === 'vox'
+            ? [context.expansionRules.immunityId]
+            : []
     const allowed = !isHolding && canonical?.event ? canonical.event.actorIds : actual
-    if ((topic !== 'immunity' || canonical?.event) && !allowed.includes(id)) return canonical?.text
+    if (
+      (topic !== 'immunity' || canonical?.event || context.expansionRules?.format === 'vox') &&
+      !allowed.includes(id)
+    )
+      return canonical?.text
   }
   return undefined
 }
