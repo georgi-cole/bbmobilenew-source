@@ -8,6 +8,7 @@ import {
 import {
   STORE_PRODUCT_CATALOG,
   getStoreProductDefinition,
+  VIP_90_DAY_TESTER_PRODUCT_ID,
   type StoreEntitlementKey,
   type StoreProductDefinition,
   type StoreProductKey,
@@ -34,10 +35,14 @@ export interface StoreProduct {
 export interface VipStoreSnapshot {
   billingAvailable: boolean
   isActive: boolean
+  isPermanentVipOwned?: boolean
+  vipTrialExpiresAt?: string | null
   entitlements: StoreEntitlements
   products: Partial<Record<StoreProductKey, StoreProduct>>
   verifiedAt: string | null
 }
+
+export const VIP_90_DAY_TRIAL_DURATION_MS = 90 * 24 * 60 * 60 * 1000
 
 function toStoreProduct(
   product: Product,
@@ -123,6 +128,19 @@ export async function getLiveVipPurchaseProof(): Promise<LiveVipPurchaseProof | 
     const proof = platform === 'ios' ? purchase.jwsRepresentation : purchase.purchaseToken
     if (proof) return { platform, productId: purchase.productIdentifier, proof }
   }
+  if (platform === 'android') {
+    for (const purchase of purchases) {
+      const expiry = trialExpiryFromTransaction(purchase)
+      if (!expiry || Date.parse(expiry) <= Date.now()) continue
+      if (purchase.purchaseToken) {
+        return {
+          platform,
+          productId: purchase.productIdentifier,
+          proof: purchase.purchaseToken,
+        }
+      }
+    }
+  }
   return null
 }
 
@@ -153,27 +171,63 @@ async function loadProducts(
   return catalog
 }
 
+function trialExpiryFromTransaction(transaction: Transaction): string | null {
+  const isPurchased = transaction.purchaseState === '1' || transaction.purchaseState === 'PURCHASED'
+  if (
+    Capacitor.getPlatform() !== 'android' ||
+    transaction.productIdentifier !== VIP_90_DAY_TESTER_PRODUCT_ID ||
+    !isPurchased ||
+    transaction.isAcknowledged !== true ||
+    transaction.revocationDate ||
+    transaction.subscriptionState === 'revoked' ||
+    transaction.isActive === false
+  ) {
+    return null
+  }
+  const purchaseTime = Date.parse(transaction.purchaseDate)
+  if (!Number.isFinite(purchaseTime)) return null
+  return new Date(purchaseTime + VIP_90_DAY_TRIAL_DURATION_MS).toISOString()
+}
+
 function ownershipFromTransactions(purchases: Transaction[]): {
   isActive: boolean
+  isPermanentVipOwned: boolean
+  vipTrialExpiresAt: string | null
   entitlements: StoreEntitlements
 } {
   const entitlements = createEmptyStoreEntitlements()
-  let isActive = false
+  let isPermanentVipOwned = false
+  let vipTrialExpiresAt: string | null = null
 
   for (const definition of STORE_PRODUCT_CATALOG) {
     const owned = purchases.some((purchase) => isOwnedStoreTransaction(purchase, definition.key))
     if (definition.key === 'vip') {
-      isActive = owned
+      isPermanentVipOwned = owned
     } else if (definition.entitlement) {
       entitlements[definition.entitlement] = owned
     }
   }
 
-  return { isActive, entitlements }
+  for (const purchase of purchases) {
+    const expiry = trialExpiryFromTransaction(purchase)
+    if (expiry && (!vipTrialExpiresAt || Date.parse(expiry) > Date.parse(vipTrialExpiresAt))) {
+      vipTrialExpiresAt = expiry
+    }
+  }
+
+  const hasActiveTrial = vipTrialExpiresAt !== null && Date.parse(vipTrialExpiresAt) > Date.now()
+  return {
+    isActive: isPermanentVipOwned || hasActiveTrial,
+    isPermanentVipOwned,
+    vipTrialExpiresAt,
+    entitlements,
+  }
 }
 
 async function loadOwnership(): Promise<{
   isActive: boolean
+  isPermanentVipOwned: boolean
+  vipTrialExpiresAt: string | null
   entitlements: StoreEntitlements
 }> {
   const { purchases } = await withNativeBilling(
@@ -199,7 +253,8 @@ function permanentProductForTransaction(
 
 async function finishPermanentPurchase(transaction: Transaction): Promise<boolean> {
   const definition = permanentProductForTransaction(transaction)
-  if (!definition || !transaction.transactionId?.trim()) return false
+  const isTesterTrial = transaction.productIdentifier === VIP_90_DAY_TESTER_PRODUCT_ID
+  if ((!definition && !isTesterTrial) || !transaction.transactionId?.trim()) return false
   if (
     transaction.revocationDate ||
     transaction.subscriptionState === 'revoked' ||
@@ -249,6 +304,8 @@ export async function loadVipStoreSnapshot(options?: {
     return {
       billingAvailable: false,
       isActive: false,
+      isPermanentVipOwned: false,
+      vipTrialExpiresAt: null,
       entitlements: createEmptyStoreEntitlements(),
       products: {},
       verifiedAt,
@@ -259,6 +316,8 @@ export async function loadVipStoreSnapshot(options?: {
     return {
       billingAvailable: false,
       isActive: TEMPORARY_STORE_UNLOCKS_ENABLED,
+      isPermanentVipOwned: TEMPORARY_STORE_UNLOCKS_ENABLED,
+      vipTrialExpiresAt: null,
       entitlements: createEmptyStoreEntitlements(),
       products: {},
       verifiedAt,
@@ -270,6 +329,8 @@ export async function loadVipStoreSnapshot(options?: {
     return {
       billingAvailable: false,
       isActive: cached.isActive,
+      isPermanentVipOwned: cached.isPermanentVipOwned,
+      vipTrialExpiresAt: cached.vipTrialExpiresAt,
       entitlements: cached.entitlements,
       products: {},
       verifiedAt: cached.lastVerifiedAt,
