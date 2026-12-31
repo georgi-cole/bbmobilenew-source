@@ -12,6 +12,7 @@ export function projectLiveNominationRules(
   activeIds: readonly string[]
 ): LiveNominationRules | undefined {
   const format = resolveStrategicModeContext(game).format
+  if (format === 'vox') return undefined
   const classic = format === 'classic'
   const lohId = game.lohId
   const ordinaryOpening =

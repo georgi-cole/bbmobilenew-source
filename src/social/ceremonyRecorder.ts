@@ -131,8 +131,50 @@ export function recordSocialCeremony(
           .map((player) => player.id),
         reason: input.reason,
         tags: input.tags,
+        characterReactions:
+          state.game.liveSeason?.enabled === true && state.game.liveSeason.houseStoryVersion === 2,
         publicEligible: mode.publicConsequencesEnabled,
       })
     )
+  }
+}
+
+const publishedPowerReasons = {
+  loh: 'Leader of the Hub power was won.',
+  safety: 'Power of Safety was won.',
+  immunity: 'Daily immunity was won.',
+} as const
+
+/** Recovered reads and repeated award callbacks do not replay reactions. */
+export function recordPublishedSocialCeremonies(
+  api: MiddlewareAPI,
+  before: FullGameState,
+  after: FullGameState
+): void {
+  if (
+    before.gameId !== after.gameId ||
+    before.publishedResults === after.publishedResults ||
+    !after.liveSeason?.enabled ||
+    after.liveSeason.houseStoryVersion === undefined
+  )
+    return
+  const oldIds = new Set(before.publishedResults?.map(({ id }) => id))
+  for (const publication of after.publishedResults ?? []) {
+    if (publication.day !== after.week || oldIds.has(publication.id)) continue
+    const { kind } = publication
+    if (kind === 'public_save') {
+      recordSocialCeremony(api, 'PUBLIC_SAVE', {
+        targetIds: publication.targetIds,
+        reason: 'The audience removed these housemates from the block.',
+      })
+    } else if (kind === 'loh' || kind === 'safety' || kind === 'immunity') {
+      for (const actorId of publication.actorIds) {
+        recordSocialCeremony(api, 'POWER_WON', {
+          actorId,
+          reason: publishedPowerReasons[kind],
+          tags: [kind, `competition:${publication.id}`],
+        })
+      }
+    }
   }
 }

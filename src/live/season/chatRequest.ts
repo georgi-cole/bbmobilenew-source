@@ -1,5 +1,6 @@
 import {
   LIVE_SEASON_TEST_POLICY,
+  MAX_LIVE_PUBLISHED_RESULTS,
   type LiveSeasonChatRequest,
   type LiveSeasonContext,
 } from './protocol'
@@ -53,6 +54,49 @@ const STATUSES = new Set([
   'jury',
 ])
 
+const COMPETITION_RESULTS = new Set(['loh', 'safety', 'immunity', 'competition'])
+const CEREMONY_RESULTS = new Set([
+  'public_save',
+  'nominations',
+  'safety_used',
+  'safety_declined',
+  'replacement',
+  'eviction',
+])
+const HOUSEMATE_MOODS = new Set([
+  'guarded',
+  'excited',
+  'under_pressure',
+  'hurt',
+  'grateful',
+  'restless',
+  'composed',
+])
+
+function validPublishedResult(row: Record<string, unknown>) {
+  const competition = COMPETITION_RESULTS.has(String(row.kind))
+  return (
+    fields(
+      row,
+      ['id', 'day', 'phase', 'kind', 'actorIds', 'targetIds'],
+      ['holderIds', 'lastPlaceId', 'contestPart']
+    ) &&
+    isLiveSeasonId(row.id) &&
+    isLiveSeasonDay(row.day) &&
+    PHASES.has(String(row.phase)) &&
+    (competition || CEREMONY_RESULTS.has(String(row.kind))) &&
+    strings(row.actorIds, 8) &&
+    (!competition || (row.actorIds as unknown[]).length > 0) &&
+    strings(row.targetIds, 16) &&
+    (row.holderIds === undefined || (competition && strings(row.holderIds, 8))) &&
+    (row.lastPlaceId === undefined || (competition && isLiveSeasonId(row.lastPlaceId))) &&
+    (row.contestPart === undefined ||
+      (competition &&
+        [1, 2, 3].includes(Number(row.contestPart)) &&
+        typeof row.contestPart === 'number'))
+  )
+}
+
 export const isLiveSeasonId = (value: unknown): value is string =>
   typeof value === 'string' && ID.test(value)
 export const isLiveSeasonDay = (value: unknown): value is number =>
@@ -86,6 +130,30 @@ export function strings(value: unknown, limit = 64): value is string[] {
     value.every(isLiveSeasonId) &&
     new Set(value).size === value.length
   )
+}
+
+function validExpansionRules(value: unknown) {
+  if (!object(value)) return false
+  if (value.format === 'vox') {
+    return (
+      fields(value, ['format', 'finalFour'], ['immunityId', 'automaticNomineeId', 'finaleStage']) &&
+      typeof value.finalFour === 'boolean' &&
+      (value.immunityId === undefined || (!value.finalFour && isLiveSeasonId(value.immunityId))) &&
+      (value.automaticNomineeId === undefined || isLiveSeasonId(value.automaticNomineeId)) &&
+      (value.finaleStage === undefined ||
+        ['showcase', 'ready', 'recap', 'final_vote'].includes(String(value.finaleStage)))
+    )
+  }
+  if (value.format === 'cupid') {
+    return (
+      fields(value, ['format', 'pairs']) &&
+      Array.isArray(value.pairs) &&
+      value.pairs.length <= 16 &&
+      value.pairs.every((pair) => strings(pair, 2) && pair.length === 2) &&
+      new Set(value.pairs.flat()).size === value.pairs.length * 2
+    )
+  }
+  return value.format === 'cupid_broken' && fields(value, ['format'])
 }
 
 const socialMoveIds = new Set<string>(LIVE_CONVERSATION_SOCIAL_ACTIONS)
@@ -446,6 +514,9 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
         'coLohIds',
         'nominationStage',
         'nominationRules',
+        'expansionRules',
+        'publishedResults',
+        'housemateMood',
         'specialSafety',
         'doubleEviction',
         'socialAvailable',
@@ -476,6 +547,10 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
       )) ||
     (c.coLohIds !== undefined && !strings(c.coLohIds, 4)) ||
     (c.nominationRules !== undefined && !validNominationRules(c.nominationRules)) ||
+    (c.expansionRules !== undefined && !validExpansionRules(c.expansionRules)) ||
+    (c.publishedResults !== undefined &&
+      !rows(c.publishedResults, MAX_LIVE_PUBLISHED_RESULTS, validPublishedResult)) ||
+    (c.housemateMood !== undefined && !HOUSEMATE_MOODS.has(String(c.housemateMood))) ||
     (c.nominationStage !== undefined &&
       !['opening', 'conditional_replacement', 'replacement', 'locked'].includes(
         String(c.nominationStage)
@@ -660,6 +735,7 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
   const context = c as unknown as LiveSeasonContext
   const ids = new Set(context.cast.map((p) => p.id))
   const rules = context.nominationRules
+  const expansion = context.expansionRules
   if (
     ids.size !== context.cast.length ||
     context.cast.filter((p) => p.isHuman).length !== 1 ||
@@ -682,6 +758,29 @@ export function parseLiveSeasonChatRequest(input: unknown): LiveSeasonChatReques
           (!context.publicVote || !ids.has(rules.publicSavedId))) ||
         rules.forcedOwnNomineeIds?.some((id) => !ids.has(id) || id === context.actor.id) ||
         (rules.finalFourSafetyDecides && context.activeIds.length !== 4))) ||
+    (expansion?.format === 'vox' &&
+      (context.lohId !== null ||
+        !!context.coLohIds?.length ||
+        !!context.moves?.voteTargets.length ||
+        !!context.actor.ownNominationPlan ||
+        (expansion.finalFour && context.activeIds.length > 4) ||
+        [expansion.immunityId, expansion.automaticNomineeId].some(
+          (id) => id !== undefined && !context.activeIds.includes(id)
+        ))) ||
+    (expansion?.format === 'cupid' &&
+      expansion.pairs.some((pair) => pair.some((id) => !context.activeIds.includes(id)))) ||
+    context.publishedResults?.some(
+      (row, index, list) =>
+        row.day > context.day ||
+        (index > 0 && list[index - 1].day > row.day) ||
+        list.findIndex(({ id }) => id === row.id) !== index ||
+        [
+          ...row.actorIds,
+          ...row.targetIds,
+          ...(row.holderIds ?? []),
+          ...(row.lastPlaceId ? [row.lastPlaceId] : []),
+        ].some((id) => !ids.has(id))
+    ) ||
     context.actor.events.some((event) => event.day > context.day) ||
     context.actor.memories.some((memory) => memory.day > context.day) ||
     context.actor.canonicalConversation?.some((entry) => entry.day > context.day) ||

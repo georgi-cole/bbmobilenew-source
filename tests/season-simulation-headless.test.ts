@@ -14,19 +14,25 @@ import { socialAIDriver } from '../src/social/socialAIDriver'
 import {
   advance,
   applyMinigameWinner,
+  configureClassicLiveChat,
   configureLiveSeason,
+  consumeBroadcastEvent,
   finalizeGame,
+  finishCupidArrowVisualReturn,
   requestPublicModeChange,
   resetGame,
+  revealCupidArrowVisuals,
   setLive,
   setWeekendsEnabledForSeason,
   simulateImmediateEliminationCycle,
 } from '../src/store/gameSlice'
 import { mulberry32 } from '../src/store/rng'
+import { setGameUX, setSim } from '../src/store/settingsSlice'
 import { store, type RootState } from '../src/store/store'
 import { readPublicStandings } from '../src/publicOpinion/publicStandings'
 import type { GameState, Player, TvEvent } from '../src/types'
 import { withLiveSeasonLaunch } from '../src/modes/seasonLaunchIntent'
+import { launchSeasonWithContestant } from '../src/modes/launchSeason'
 import { applyLiveConversationReceipt } from '../src/live/season/coordinator'
 import { houseStoryThreadIds, visibleHouseStories } from '../src/live/season/houseStoryCopy'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from '../src/live/season/context'
@@ -36,7 +42,12 @@ import {
   getLiveConversationMoves,
 } from '../src/live/season/commands'
 import { bindLiveConversationMove } from '../server/live/seasonChatMoves'
-import { parseLiveSeasonChatRequest } from '../server/live/seasonChatContext'
+import {
+  buildLiveSeasonChatInput,
+  getGroundedLiveDialogueText,
+  parseLiveSeasonChatRequest,
+} from '../server/live/seasonChatContext'
+import { readPublishedResults } from '../src/store/publishedResults'
 import { selectRequiredIncomingDecision } from '../src/social/incomingDecisions'
 import { respondToIncomingInteraction } from '../src/social/incomingInteractions'
 import {
@@ -250,7 +261,7 @@ function aiSocialMetrics(
   }
 }
 
-type LiveSimulation = 'chat' | 'stories'
+type LiveSimulation = 'chat' | 'stories' | 'autonomy'
 
 function startSeededSeason(
   seeds: SimulationSeeds,
@@ -260,7 +271,13 @@ function startSeededSeason(
   window.__E2E__ = true
   window.__bbE2ENewSeason = { rosterSeed: seeds.roster, seasonSeed: seeds.season }
   SocialEngine.init(store)
-  if (live) {
+  if (live === 'autonomy') {
+    store.dispatch(
+      setGameUX({ dramaMode: true, dramaModeAdminOverride: true, weekendsEnabled: false })
+    )
+    store.dispatch(resetGame([]))
+    store.dispatch(configureClassicLiveChat())
+  } else if (live) {
     withLiveSeasonLaunch(() => store.dispatch(resetGame([])))
     store.dispatch(configureLiveSeason(live === 'stories' ? { houseStories: true } : undefined))
   } else store.dispatch(resetGame([]))
@@ -358,6 +375,266 @@ function resolveFinale(): void {
   }
   store.dispatch(finalizeGame({ winnerId: finale.winnerId, runnerUpId: finale.runnerUpId }))
 }
+
+test.each([
+  { mode: 'voxPopuli', publicMode: false },
+  { mode: 'voxPopuli', publicMode: true },
+  { mode: 'cupidArrow', publicMode: false },
+  { mode: 'cupidArrow', publicMode: true },
+] as const)(
+  'LIVE follows $mode from launch to winner with Public Mode $publicMode',
+  ({ mode, publicMode }) => {
+    const { gameUX: previousUX, sim: previousSim } = store.getState().settings
+    const vox = mode === 'voxPopuli'
+    const seeds = { roster: 0x7e02, season: 0x8330, actor: 0x3c73 }
+    window.__E2E__ = true
+    window.__bbE2ENewSeason = { rosterSeed: seeds.roster, seasonSeed: seeds.season }
+    SocialEngine.init(store)
+    store.dispatch(
+      setGameUX({
+        dramaMode: true,
+        dramaModeAdminOverride: true,
+        weekendsEnabled: false,
+      })
+    )
+    store.dispatch(setSim({ publicMode, publicModeAdminOverride: true }))
+    const observed = new Set<string>()
+    const checkpoints = new Set<string>()
+    function observe() {
+      const state = store.getState()
+      const { game } = state
+      const actor = game.players.find((p) => !p.isUser && !['evicted', 'jury'].includes(p.status))
+      if (!actor) return
+      const raw = buildLiveSeasonContext(state, actor.id)
+      if (!raw) return
+      const moves = getLiveConversationMoves(state, raw)
+      const rules = raw.expansionRules
+      const latest = raw.publishedResults?.filter((result) => result.day === game.week) ?? []
+      const key = [
+        raw.day,
+        raw.phase,
+        rules?.format,
+        raw.nomineeIds.join(),
+        latest.at(-1)?.id,
+        game.voxPopuli?.finaleStage,
+      ].join(':')
+      if (checkpoints.has(key)) return
+      checkpoints.add(key)
+      const ask = (text: string) => {
+        const request = parseLiveSeasonChatRequest(
+          JSON.parse(
+            JSON.stringify({
+              requestId: 'live-expansion-season',
+              kind: 'chat',
+              text,
+              context: { ...raw, moves },
+            })
+          )
+        )
+        expect(request, key).not.toBeNull()
+        return {
+          answer: getGroundedLiveDialogueText(request!, []),
+          rules: (
+            JSON.parse(buildLiveSeasonChatInput(request!, []).input).gameRules as string[]
+          ).join(' '),
+        }
+      }
+
+      if (rules?.format === 'vox') {
+        expect(raw.lohId).toBeNull()
+        expect(raw.actor.ownNominationPlan).toBeUndefined()
+        expect(moves.voteTargets).toEqual([])
+        expect(moves.nominationLobbyContacts).toEqual([])
+        expect(moves.social.ask_loh_target).toBeUndefined()
+        if (rules.finaleStage === 'final_vote') {
+          const answer = ask('Who decides the winner?')
+          expect(answer.answer).toMatch(/audience.*winner/i)
+          expect(answer.rules.includes('The Tribunal does not decide the winner')).toBe(true)
+          observed.add('public finale')
+        } else if (latest.some((item) => item.kind === 'immunity' && item.contestPart === 3)) {
+          expect(rules.immunityId).toBeTruthy()
+          expect(ask('Who decides the eviction?').answer).toMatch(/audience/)
+          expect(ask('Who won round 3?').answer).toMatch(/final immunity/i)
+          observed.add('final immunity')
+        } else if (rules.finalFour && latest.some((item) => item.kind === 'competition')) {
+          const answer = ask('Who won immunity?')
+          expect(answer.answer).toMatch(/does not award immunity/)
+          expect(answer.rules.includes('one secret nomination choice')).toBe(true)
+          observed.add('final four')
+        } else if (rules.automaticNomineeId && rules.immunityId && !observed.has('opening')) {
+          expect(raw.humanActive).toBe(true)
+          const answer = ask('Who is LOH?')
+          expect(answer.answer).toMatch(/no LOH in Vox Populi/)
+          expect(answer.rules.includes('housemates’ secret nomination ballots')).toBe(true)
+          expect(ask('Who did you vote to nominate?').answer).toMatch(/ballots are secret/)
+          expect(ask('Who chooses the replacement?').answer).toMatch(/nomination tally/)
+          expect(ask('Who is on the block?').answer).toContain(
+            raw.cast.find((p) => p.id === rules.automaticNomineeId)?.name
+          )
+          observed.add('opening')
+        }
+      } else if (rules?.format === 'cupid') {
+        if (rules.pairs.length && !observed.has('pair rules')) {
+          expect(raw.humanActive).toBe(true)
+          expect(ask('How does Cupid work?').answer).toMatch(/both votes go to the same target/)
+          expect(ask('Who is my partner?').answer).toMatch(/are a Cupid pair/)
+          observed.add('pair rules')
+        }
+        if (
+          !observed.has('shared leadership') &&
+          latest.some(({ kind, holderIds }) => kind === 'loh' && holderIds?.length === 2)
+        ) {
+          expect(ask('Who won LOH?').answer).toMatch(/share the power/)
+          observed.add('shared leadership')
+        }
+        if (
+          !observed.has('shared safety') &&
+          latest.some(({ kind, holderIds }) => kind === 'safety' && holderIds?.length === 2)
+        ) {
+          expect(ask('Who won Safety?').answer).toMatch(/shares the Safety protection/)
+          observed.add('shared safety')
+        }
+        if (
+          !observed.has('pair saved') &&
+          latest.some(({ kind, targetIds }) => kind === 'public_save' && targetIds.length === 2)
+        ) {
+          expect(ask('Who did the public save?').answer).toMatch(/public saved .+ and .+/)
+          observed.add('pair saved')
+        }
+        if (latest.some(({ kind, targetIds }) => kind === 'eviction' && targetIds.length === 2)) {
+          expect(ask('Who was evicted?').answer).toMatch(/announced exit was .+ and .+/i)
+          observed.add('pair eviction')
+        }
+      } else if (rules?.format === 'cupid_broken' && !observed.has('spell broke')) {
+        expect(game.cupidArrow?.eliminatedPairCount).toBeGreaterThanOrEqual(4)
+        expect(rules).toEqual({ format: 'cupid_broken' })
+        const answer = ask('Can we vote separately now?')
+        expect(answer.answer).toMatch(/playing individually/)
+        expect(answer.rules).not.toContain('both votes go to the same target')
+        expect(ask('Who votes in the finale?').answer).toMatch(/Tribunal/)
+        observed.add('spell broke')
+      }
+      if (rules?.format === 'cupid_broken' && game.phase === 'final3_decision') {
+        expect(
+          ask('Who votes in the finale?').rules.includes('The Final LOH directly evicts')
+        ).toBe(true)
+        observed.add('individual finale')
+      }
+    }
+
+    try {
+      launchSeasonWithContestant(
+        store.dispatch,
+        mode,
+        {
+          version: 1,
+          name: 'Tanya',
+          avatar: '/assets/skins/You.png',
+          bio: { age: '38', sex: 'Female', location: 'Sofia' },
+        },
+        []
+      )
+      expect(store.getState().game.expansionMode).toBe(mode)
+      expect(store.getState().game.phase).toBe('season_start')
+      store.dispatch(configureClassicLiveChat())
+      expect(store.getState().game.liveSeason?.enabled).toBe(true)
+      store.dispatch(requestPublicModeChange(publicMode))
+      expect(store.getState().game.publicModeEnabled).toBe(publicMode)
+      store.dispatch(setLive(true))
+      store.dispatch(setWeekendsEnabledForSeason(false))
+      if (!vox) {
+        const dayOne = store.getState()
+        const npc = dayOne.game.players.find((player) => !player.isUser)!
+        expect(buildLiveSeasonContext(dayOne, npc.id)?.expansionRules).toEqual({
+          format: 'cupid',
+          pairs: [],
+        })
+        store.dispatch(revealCupidArrowVisuals())
+      }
+      let resolvingIncoming = false
+      const unsubscribe = store.subscribeImmediate(() => {
+        observe()
+        if (resolvingIncoming) return
+        resolvingIncoming = true
+        try {
+          resolveRequiredSimulationConversation(true)
+        } finally {
+          resolvingIncoming = false
+        }
+      })
+      try {
+        store.dispatch(advance())
+        for (let cycle = 0; cycle < 30; cycle++) {
+          const game = store.getState().game
+          if (game.players.some((player) => player.isWinner)) break
+          if (game.phase === 'jury') {
+            expect(vox).toBe(false)
+            resolveFinale()
+            break
+          }
+          const spellBreak = game.tvFeed.find(
+            (event) =>
+              event.meta?.broadcastTemplateId === 'cupid.spell-broken' &&
+              event.meta.broadcastConsumed !== true
+          )
+          if (spellBreak) {
+            store.dispatch(consumeBroadcastEvent(spellBreak.id))
+            store.dispatch(finishCupidArrowVisualReturn())
+          }
+          if (game.phase === 'week_start') runSeededLohCompetition(seeds, 'competent')
+          store.dispatch(
+            simulateImmediateEliminationCycle(() => resolveRequiredSimulationConversation(true))
+          )
+        }
+      } finally {
+        unsubscribe()
+      }
+      const { game } = store.getState()
+      expect(
+        game.players.filter((p) => p.isWinner),
+        JSON.stringify({
+          day: game.week,
+          phase: game.phase,
+          observed: [...observed],
+          nominees: game.nomineeIds,
+          pending: game.pendingEviction,
+          audience: game.voxPopuli?.awaitingPublicVote,
+          voteContext: game.voxPopuli?.publicVoteContext,
+          required: selectRequiredIncomingDecision(store.getState())?.type,
+          recent: game.tvFeed.slice(-4).map((event) => event.text),
+        })
+      ).toHaveLength(1)
+      if (vox) {
+        expect(game.voxPopuli?.status).toBe('complete')
+        expect(game.voxPopuli?.finalistIds).toHaveLength(2)
+        expect(game.voxPopuli?.winnerId).toBe(game.players.find((p) => p.isWinner)?.id)
+        expect([...observed]).toEqual(
+          expect.arrayContaining(['opening', 'final four', 'final immunity', 'public finale'])
+        )
+      } else {
+        expect(game.cupidArrow?.status).toBe('broken')
+        expect(store.getState().finale.isComplete).toBe(true)
+        expect([...observed]).toEqual(
+          expect.arrayContaining([
+            'pair rules',
+            'shared leadership',
+            'shared safety',
+            'pair eviction',
+            'spell broke',
+            'individual finale',
+          ])
+        )
+        expect(observed.has('pair saved')).toBe(publicMode)
+      }
+    } finally {
+      store.dispatch(setGameUX(previousUX))
+      store.dispatch(setSim(previousSim))
+      delete window.__bbE2ENewSeason
+      delete window.__E2E__
+    }
+  },
+  120_000
+)
 
 function buildOutcome(terminal: string, aiSocialActions: number): SimulationSeasonOutcome {
   const state = store.getState()
@@ -926,6 +1203,83 @@ test.each([false, true])(
     }
   },
   120_000
+)
+
+test.each([false, true])(
+  'completes full autonomous LIVE seasons with Public Mode %s',
+  async (publicMode) => {
+    const muted = ['log', 'info', 'debug', 'table', 'groupCollapsed', 'groupEnd'].map((method) =>
+      vi.spyOn(console, method as 'log').mockImplementation(() => undefined)
+    )
+    const runs = Number(process.env.SEASON_AUTONOMY_RUNS ?? 1)
+    const base = { roster: 0x4f1bbcdc, season: 0x6d2b79f5, actor: 0x7a11ce42 }
+    const previousSettings = store.getState().settings.gameUX
+    try {
+      for (let index = 0; index < runs; index++) {
+        const exchanges = new Set<string>()
+        const awards = new Set<string>()
+        const saves = new Set<string>()
+        const grounded = new Set<string>()
+        let lastReality: RootState['social']['reality'] | undefined
+        let lastResults: GameState['publishedResults']
+        const report = await runOneSeason(
+          index + 1,
+          'live-autonomy',
+          runs,
+          seedsForRepeat(base, index),
+          'competent',
+          'autonomy',
+          {
+            publicMode,
+            observe(state) {
+              const { game, social } = state
+              if (lastReality !== social.reality) {
+                lastReality = social.reality
+                for (const event of lastReality.events) {
+                  if (event.tags.includes('BACKGROUND_EXCHANGE')) exchanges.add(event.id)
+                }
+              }
+              if (lastResults === game.publishedResults) return
+              lastResults = game.publishedResults
+              const latest = readPublishedResults(game).at(-1)
+              if (!latest || latest.day !== game.week) return
+              if (latest.kind === 'public_save') saves.add(latest.id)
+              if (latest.kind !== 'loh' && latest.kind !== 'safety') return
+              awards.add(latest.id)
+              const winner = game.players.find(({ id }) => id === latest.actorIds[0])
+              const actor = game.players.find(
+                ({ id, isUser, status }) =>
+                  id !== winner?.id && !isUser && status !== 'evicted' && status !== 'jury'
+              )
+              if (!actor || !winner || grounded.has(latest.id)) return
+              const context = buildLiveSeasonContext(state, actor.id)
+              if (!context?.humanActive || game.coLohIds?.length) return
+              expect(context.publishedResults?.find(({ id }) => id === latest.id)).toBeDefined()
+              const answer = getGroundedLiveDialogueText(
+                { requestId: 'live-autonomy-result', kind: 'chat', text: 'Who just won?', context },
+                []
+              )
+              expect(answer).toContain(winner.isUser ? 'You won' : winner.name)
+              grounded.add(latest.id)
+            },
+          }
+        )
+        expect(report.outcome?.winnerId).toBeTruthy()
+        expect(report.outcome?.resolved).toBe(true)
+        expect(store.getState().game.liveSeason?.houseStoryVersion).toBe(2)
+        expect(store.getState().game.liveSeason?.classicHybrid).toBe(true)
+        expect(awards.size).toBeGreaterThan(2)
+        expect(grounded.size).toBeGreaterThan(0)
+        expect(exchanges.size).toBeGreaterThan(0)
+        if (publicMode) expect(saves.size).toBeGreaterThan(0)
+        else expect(saves.size).toBe(0)
+      }
+    } finally {
+      store.dispatch(setGameUX(previousSettings))
+      muted.forEach((spy) => spy.mockRestore())
+    }
+  },
+  60 * 60_000
 )
 
 test('resolves two connected house stories in a full LIVE season without a model', async () => {

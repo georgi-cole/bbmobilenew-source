@@ -25,6 +25,7 @@ export interface PublicSaveRevealProps {
   tieBreakUsed?: boolean
   /** Active Cupid pairs are rendered as one compact, shared-vote TV unit. */
   pairs?: CupidArrowPair[]
+  onReveal?: () => void
   onDone: () => void
 }
 
@@ -133,6 +134,7 @@ function NormalPublicSaveReveal({
   savedId,
   tieBreakUsed,
   pairs,
+  onReveal,
   onDone,
 }: {
   nominees: Player[]
@@ -140,6 +142,7 @@ function NormalPublicSaveReveal({
   savedId: string
   tieBreakUsed: boolean
   pairs?: CupidArrowPair[]
+  onReveal?: () => void
   onDone: () => void
 }) {
   const [phase, setPhase] = useState<AnimPhase>('entering')
@@ -147,10 +150,13 @@ function NormalPublicSaveReveal({
   const { isOwner } = usePresentationOwner('public-save', PRESENTATION_PRIORITY.audienceResult)
   const active = usePresentationForeground() && isOwner
   const doneRef = useRef(false)
+  const revealedRef = useRef(false)
   const onDoneRef = useRef(onDone)
+  const onRevealRef = useRef(onReveal)
   useEffect(() => {
     onDoneRef.current = onDone
-  }, [onDone])
+    onRevealRef.current = onReveal
+  }, [onDone, onReveal])
   const displayUnits = useMemo(
     () => buildPublicSaveDisplayUnits(nominees, voteShares, pairs),
     [nominees, pairs, voteShares]
@@ -170,11 +176,18 @@ function NormalPublicSaveReveal({
       ? 'These vote shares are equal. The saved result follows the full audience-ballot calculation.'
       : null
 
+  const fireReveal = useCallback(() => {
+    if (revealedRef.current) return
+    revealedRef.current = true
+    onRevealRef.current?.()
+  }, [])
+
   const fireDone = useCallback(() => {
     if (doneRef.current) return
+    fireReveal()
     doneRef.current = true
     onDoneRef.current()
-  }, [])
+  }, [fireReveal])
 
   const cues = useMemo(
     () =>
@@ -182,11 +195,17 @@ function NormalPublicSaveReveal({
         ? [{ atMs: 0, run: fireDone }]
         : [
             { atMs: ENTER_TO_REVEAL_MS, run: () => setPhase('revealing') },
-            { atMs: SHOW_SAVED_MS, run: () => setPhase('saved') },
+            {
+              atMs: SHOW_SAVED_MS,
+              run: () => {
+                fireReveal()
+                setPhase('saved')
+              },
+            },
             { atMs: EXIT_MS, run: () => setPhase('exiting') },
             { atMs: DONE_MS, run: fireDone },
           ],
-    [fireDone, reducedMotion]
+    [fireDone, fireReveal, reducedMotion]
   )
   usePresentationTimeline(active, cues, reducedMotion ? 'reduced' : 'full')
 
@@ -200,7 +219,11 @@ function NormalPublicSaveReveal({
       style={active ? undefined : { visibility: 'hidden' }}
       role="status"
       aria-live="assertive"
-      aria-label={`Public Save: ${savedUnit?.label ?? ''} ${savedUnit?.members.length === 2 ? 'are' : 'is'} saved`}
+      aria-label={
+        phase === 'saved' || phase === 'exiting'
+          ? `Public Save: ${savedUnit?.label ?? ''} ${savedUnit?.members.length === 2 ? 'are' : 'is'} saved`
+          : 'Public Save'
+      }
     >
       <div className="psr__panel">
         <div className="psr__heading">
@@ -278,6 +301,7 @@ export default function PublicSaveReveal({
   savedId,
   tieBreakUsed = false,
   pairs,
+  onReveal,
   onDone,
 }: PublicSaveRevealProps) {
   const currentState = store.getState()
@@ -322,6 +346,7 @@ export default function PublicSaveReveal({
       savedId={savedId}
       tieBreakUsed={tieBreakUsed}
       pairs={pairs}
+      onReveal={onReveal}
       onDone={handleDone}
     />
   )

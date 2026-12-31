@@ -8,6 +8,7 @@ import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntime
 import { useAppSelector } from '../../store/hooks'
 import type { AppDispatch, RootState } from '../../store/store'
 import { configureClassicLiveChat } from '../../store/gameSlice'
+import { getEffectiveSocialMode } from '../../social/socialMode'
 import { canEnableClassicLiveChat } from './classicHybrid'
 import { liveSeasonClient, liveSeasonFallbackReason, useLiveSeasonClient } from './client'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
@@ -36,7 +37,11 @@ export default function LiveSeasonController({
   )
   const seasonId = useAppSelector((state) => state.game.gameId)
   const game = useAppSelector((state) => state.game)
-  const houseStories = game.liveSeason?.houseStoryVersion === 1
+  const houseStories = useAppSelector(
+    (state) =>
+      state.game.liveSeason?.houseStoryVersion !== undefined &&
+      getEffectiveSocialMode(state) === 'drama'
+  )
   const canEnableHybrid = isLiveSeasonRuntime && canEnableClassicLiveChat(game)
   const adultAgeConfirmed = usePlayerSafety()?.ageBand === 'adult'
   const profileId = useAppSelector((state) =>
@@ -199,7 +204,8 @@ export default function LiveSeasonController({
           appStore.dispatch as AppDispatch,
           () => appStore.getState(),
           receipt,
-          request?.text
+          request?.text,
+          request?.context
         )
       }),
     [appStore]
@@ -240,7 +246,8 @@ export default function LiveSeasonController({
         const currentClient = liveSeasonClient.getSnapshot()
         if (
           !state.game.liveSeason?.enabled ||
-          state.game.liveSeason.houseStoryVersion === 1 ||
+          (state.game.liveSeason.houseStoryVersion !== undefined &&
+            getEffectiveSocialMode(state) === 'drama') ||
           state.game.gameId !== seasonId ||
           state.game.week !== day ||
           state.game.phase !== 'social_1' ||

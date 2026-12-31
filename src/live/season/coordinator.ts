@@ -14,6 +14,7 @@ import { readOwnAllianceDeparture } from './allianceDeparture'
 import { canApplyLiveSeasonReply } from './receiptScope'
 import {
   matchesLiveSeasonContextKey,
+  type LiveSeasonContext,
   type LiveSeasonReplyEffect,
   type LiveSeasonReplyReceipt,
 } from './protocol'
@@ -59,7 +60,8 @@ export function applyLiveConversationReceipt(
   dispatch: AppDispatch,
   getState: () => RootState,
   receipt: LiveSeasonReplyReceipt,
-  userText?: string
+  userText?: string,
+  sentContext?: LiveSeasonContext
 ): LiveConversationEntry | null {
   const state = getState()
   const live = state.game.liveSeason
@@ -68,6 +70,15 @@ export function applyLiveConversationReceipt(
   if (existing) return existing
   if (live.appliedReplyIds.includes(receipt.requestId)) return null
   const context = buildLiveSeasonContext(state, receipt.targetId, '', receipt.allianceId)
+  // Match the exact representation negotiated when this turn was first sent.
+  if (context && sentContext && sentContext.publishedResults === undefined)
+    delete context.publishedResults
+  if (
+    context?.expansionRules?.format === 'cupid_broken' &&
+    sentContext &&
+    !sentContext.expansionRules
+  )
+    delete context.expansionRules
   const entry: LiveConversationEntry = {
     id: `live:${receipt.seasonId}:${receipt.requestId}`,
     requestId: receipt.requestId,

@@ -194,7 +194,13 @@ describe('full-season LIVE launch and reply effects', () => {
     const game = store.getState().game
     expect(game).toEqual({
       ...before,
-      liveSeason: { version: 1, enabled: true, classicHybrid: true, appliedReplyIds: [] },
+      liveSeason: {
+        version: 1,
+        enabled: true,
+        classicHybrid: true,
+        houseStoryVersion: 2,
+        appliedReplyIds: [],
+      },
     })
     expect(
       getEffectiveSocialMode({
@@ -209,6 +215,23 @@ describe('full-season LIVE launch and reply effects', () => {
     expect(store.getState().game.weekendsEnabledForSeason).toBe(true)
     store.dispatch(setVoxPopuliSchedule(game.season))
     expect(store.getState().game.voxPopuli?.scheduledSeason).toBe(game.season)
+
+    store.dispatch(
+      hydrateGame({
+        ...game,
+        liveSeason: {
+          version: 1,
+          enabled: true,
+          classicHybrid: true,
+          appliedReplyIds: ['existing-reply'],
+        },
+      })
+    )
+    expect(store.getState().game.liveSeason).toMatchObject({
+      classicHybrid: true,
+      houseStoryVersion: 2,
+      appliedReplyIds: ['existing-reply'],
+    })
   })
 
   it('applies bounded NPC reactions once, persists the receipt, and does not execute chat text', () => {

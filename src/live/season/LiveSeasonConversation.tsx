@@ -413,6 +413,7 @@ export default function LiveSeasonConversation({
         setThreadNotice({ key, text: receipt.reply, requiredResources: receipt.requiredResources })
         return
       }
+      if (receipt?.status === 'stale') return
       if (context.alliance && !getLiveAllianceScope(current, context.alliance.id, target.id)) {
         if (receipt) setThreadNotice({ key: privateKey, text: receipt.reply })
       }
@@ -451,6 +452,12 @@ export default function LiveSeasonConversation({
           text: receipt.reply,
           requiredResources: receipt.requiredResources,
         })
+        setDrafts((previous) =>
+          previous[pendingKey] ? previous : { ...previous, [pendingKey]: pending.text }
+        )
+        return
+      }
+      if (receipt?.status === 'stale') {
         setDrafts((previous) =>
           previous[pendingKey] ? previous : { ...previous, [pendingKey]: pending.text }
         )

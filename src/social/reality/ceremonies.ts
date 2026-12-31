@@ -33,6 +33,7 @@ import type {
   RealitySocialEvent,
   RealityVoteIntent,
 } from './types'
+import { getSocialPersonality } from '../socialPersonalityBank'
 
 const clamp = (value: number, minimum = -100, maximum = 100) =>
   Math.max(minimum, Math.min(maximum, Number.isFinite(value) ? value : 0))
@@ -41,6 +42,7 @@ const clamp01 = (value: number) => Math.max(0, Math.min(1, value))
 
 export type RealityCeremonyKind =
   | 'POWER_WON'
+  | 'PUBLIC_SAVE'
   | 'NOMINATIONS_LOCKED'
   | 'SAFETY_USED'
   | 'SAFETY_DECLINED'
@@ -70,12 +72,53 @@ export interface RealityCeremonyInput extends RealityClock {
   safetyDecisionComplete?: boolean
   /** Matched to the actual recipient after the ceremony executes. */
   safetySaveChoices?: readonly import('../../ai/safetyDecision').SafetySaveReason[]
+  characterReactions?: boolean
   publicEligible: boolean
 }
 
 function contestant(state: RealityDomainState, actorId: string) {
   state.contestants[actorId] ??= createRealityContestantState(actorId)
   return state.contestants[actorId]
+}
+
+function appraisePublishedCompetition(
+  state: RealityDomainState,
+  event: RealitySocialEvent,
+  humanActorIds: readonly string[]
+): void {
+  const winnerId = event.actorId
+  if (!winnerId) return
+  for (const id of event.witnessIds) {
+    if (humanActorIds.includes(id)) continue
+    const actor = contestant(state, id)
+    const profile = getSocialPersonality(id, true)
+    const reaction = 0.65 + profile.emotionalReactivity * 0.7
+    if (id === winnerId) {
+      actor.mood.control = clamp(actor.mood.control + 15, -100, 100)
+      actor.stress = clamp(actor.stress - Math.round(7 * reaction), 0, 100)
+      continue
+    }
+
+    const edge = state.relationships[id]?.[winnerId]
+    if (!edge) continue
+    const confidenceInWinner = clamp01((edge.trust * 0.65 + edge.loyalty * 0.35) / 100)
+    const personalBond = clamp01((edge.warmth + edge.intimacy) / 120)
+    const danger = clamp01((edge.perceivedThreat + edge.suspicion + Math.max(0, -edge.trust)) / 140)
+    if (confidenceInWinner > 0.35 && personalBond > 0.25) {
+      const relief = Math.round((4 + 8 * confidenceInWinner) * reaction)
+      actor.emotions.joy = clamp(
+        actor.emotions.joy + Math.round(18 * personalBond * reaction),
+        0,
+        100
+      )
+      actor.stress = clamp(actor.stress - relief, 0, 100)
+      actor.emotions.fear = clamp(actor.emotions.fear - Math.round(relief / 2), 0, 100)
+    } else if (danger > 0.38) {
+      actor.stress = clamp(actor.stress + Math.round(15 * danger * reaction), 0, 100)
+      actor.emotions.fear = clamp(actor.emotions.fear + Math.round(16 * danger * reaction), 0, 100)
+      actor.mood.control = clamp(actor.mood.control - Math.round(8 * danger), -100, 100)
+    }
+  }
 }
 
 function perception(state: RealityDomainState, actorId: string): RealityPerception {
@@ -618,6 +661,9 @@ function applyCeremonyAftermath(
     winner.confidence = clamp(winner.confidence + 14)
     winner.emotions.joy = clamp(winner.emotions.joy + 18, 0, 100)
     winner.primaryGoalId = 'USE_POWER_WITHOUT_CREATING_UNNECESSARY_ENEMIES'
+    if (input.characterReactions) {
+      appraisePublishedCompetition(state, event, input.humanActorIds ?? [])
+    }
     if (event.publicEligible) {
       for (const witnessId of event.witnessIds) {
         if (witnessId === actorId) continue
@@ -630,6 +676,21 @@ function applyCeremonyAftermath(
           deltas: { respect: 5 },
         })
       }
+    }
+  }
+
+  if (kind === 'PUBLIC_SAVE' && input.characterReactions) {
+    for (const targetId of event.targetIds) {
+      if (input.humanActorIds?.includes(targetId)) continue
+      const saved = contestant(state, targetId)
+      const { emotionalReactivity } = getSocialPersonality(targetId, true)
+      saved.stress = clamp(saved.stress - 16, 0, 100)
+      saved.emotions.fear = clamp(saved.emotions.fear - 12, 0, 100)
+      saved.emotions.joy = clamp(
+        saved.emotions.joy + Math.round(19 + emotionalReactivity * 10),
+        0,
+        100
+      )
     }
   }
 
@@ -835,6 +896,10 @@ export function recordRealityCeremonyOutcome(
 ): RealitySocialEvent {
   const expectedType = `CEREMONY_${input.kind}`
   const targetKey = [...new Set(input.targetIds)].sort().join('|')
+  const competitionTag = (tags: readonly string[]) =>
+    tags.find((tag) => tag === 'loh' || tag === 'safety' || tag === 'immunity')
+  const publishedContest = (tags: readonly string[]) =>
+    tags.find((tag) => tag.startsWith('competition:'))
   const duplicate = [...state.events]
     .reverse()
     .find(
@@ -842,6 +907,11 @@ export function recordRealityCeremonyOutcome(
         event.day === input.day &&
         event.type === expectedType &&
         event.actorId === input.actorId &&
+        (input.kind !== 'POWER_WON' ||
+          (competitionTag(event.tags) === competitionTag(input.tags ?? []) &&
+            (!publishedContest(event.tags) ||
+              !publishedContest(input.tags ?? []) ||
+              publishedContest(event.tags) === publishedContest(input.tags ?? [])))) &&
         (input.kind !== 'NOMINATIONS_LOCKED' ||
           (event.tags.find((tag) => tag.startsWith('nomination_stage:')) ??
             'nomination_stage:INITIAL_NOMINATION') ===

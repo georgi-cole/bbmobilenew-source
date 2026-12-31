@@ -4,6 +4,7 @@ import { isPracticeDayRuntime } from '../../../onboarding/practiceDayRuntime'
 import {
   applyF3MinigameWinner,
   applyMinigameWinner,
+  publishCompetitionResult,
   registerBatteryLowVoteEffects,
   updateGamePRs,
 } from '../../../store/gameSlice'
@@ -79,8 +80,8 @@ export function useCompetitionFlow({
   // ── Lifted-tile reveal — deferred LOH / POS winner commit ────────────────
   // When MinigameHost reports a winner, the live roster tile is cloned into a
   // fixed animation layer, awarded its badge, and returned to its newly measured
-  // roster position. Only then do we dispatch applyMinigameWinner. If the live
-  // tile is unavailable (tests / headless), the store mutation continues safely.
+  // roster position. The accepted result is published before this reveal starts.
+  // The change to game phase and power eligibility still waits for the handoff.
   //
   // pendingWinnerDispatchRef stores the deferred thunk so handleCeremonyDone
   // can call it without stale-closure issues.
@@ -656,14 +657,13 @@ export function useCompetitionFlow({
         return lastNonWinner?.playerId ?? null
       })()
 
-      const winnerIds = expandCupidIds(
-        game,
-        scheduledWinnerId
-          ? [finalWinnerId]
-          : reportedWinnerIds.length > 1
-            ? reportedWinnerIds
-            : [finalWinnerId]
-      )
+      const competitionWinnerIds = [
+        ...new Set([
+          finalWinnerId,
+          ...(!scheduledWinnerId && reportedWinnerIds.length > 1 ? reportedWinnerIds : []),
+        ]),
+      ]
+      const winnerIds = expandCupidIds(game, competitionWinnerIds)
       const winnerPlayers = winnerIds
         .map((id) => game.players.find((player) => player.id === id))
         .filter((player): player is Player => Boolean(player))
@@ -674,7 +674,7 @@ export function useCompetitionFlow({
           dispatch(
             applyMinigameWinner({
               winnerId: finalWinnerId,
-              ...(reportedWinnerIds.length > 1 ? { coWinnerIds: reportedWinnerIds } : {}),
+              ...(competitionWinnerIds.length > 1 ? { coWinnerIds: competitionWinnerIds } : {}),
               lastPlaceId: compLastPlaceId,
               lastPlaceType: reactCompletion?.lastPlaceType,
               skipSeasonUpdate: true,
@@ -686,7 +686,7 @@ export function useCompetitionFlow({
         void persistCompetitionCheckpoint()
         return
       }
-      // Defer the store mutation until after the CeremonyOverlay completes.
+      // Defer awarding the power until after the CeremonyOverlay completes.
       if (import.meta.env.DEV) {
         console.log('[LOH_CROWN] LOH_CROWN_ANIM_STARTED', {
           winnerId: finalWinnerId,
@@ -767,7 +767,7 @@ export function useCompetitionFlow({
           dispatch(
             applyMinigameWinner({
               winnerId: finalWinnerId,
-              ...(reportedWinnerIds.length > 1 ? { coWinnerIds: reportedWinnerIds } : {}),
+              ...(competitionWinnerIds.length > 1 ? { coWinnerIds: competitionWinnerIds } : {}),
               lastPlaceId: compLastPlaceId,
               lastPlaceType: reactCompletion?.lastPlaceType,
               skipSeasonUpdate: true,
@@ -788,6 +788,17 @@ export function useCompetitionFlow({
           if (competitionScope(store.getState()) !== acceptedScope) return
           commitWinner()
         },
+      }
+      if (!featureAlreadyResolved && liveState.game.gameId) {
+        dispatch(
+          publishCompetitionResult({
+            gameId: liveState.game.gameId,
+            day: liveState.game.week,
+            phase: expectedPhase,
+            winnerIds: expectedPhase === 'loh_comp' ? competitionWinnerIds : [finalWinnerId],
+            ...(voxLastPlaceId ? { lastPlaceId: voxLastPlaceId } : {}),
+          })
+        )
       }
       void persistCompetitionCheckpoint()
       setPendingWinnerCeremony({

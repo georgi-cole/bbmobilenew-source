@@ -1,9 +1,60 @@
-import type { RealityDomainState, RealityMemory } from './types'
+import type { RealityClock, RealityDomainState, RealityMemory } from './types'
 import { current as readCurrent, isDraft } from 'immer'
+import { compareSocialClock } from './clock'
+import { isVisibilityEntitled } from './knowledge'
 
 export const MAX_REALITY_MEMORIES_PER_ACTOR = 160
 type RecallEntry = { memory: RealityMemory; score: number; index: number }
 const recallOrder = new WeakMap<RealityMemory[], { day: number; entries: RecallEntry[] }>()
+
+interface ReliabilityReflection {
+  keptEventIds: string[]
+  brokenEventIds: string[]
+}
+
+const observablePromises = new Set([
+  'protect',
+  'use_safety_on_player',
+  'hold_safety',
+  'keep_confidence',
+])
+
+/** Separate observed follow-through from a person's reputation. Private ballot
+ * resolutions never become evidence of who kept their word. */
+export function reflectOnObservedCommitments(
+  reality: RealityDomainState,
+  observerId: string,
+  at: RealityClock
+): ReadonlyMap<string, ReliabilityReflection> {
+  const promises = Object.values(reality.promises)
+  const events = new Map(reality.events.map((event) => [event.id, event]))
+  const reflections = new Map<string, ReliabilityReflection>()
+  for (const promise of promises) {
+    if (
+      !observablePromises.has(promise.kind) ||
+      (promise.status !== 'KEPT' && promise.status !== 'BROKEN') ||
+      !promise.resolvedAt ||
+      at.day - promise.resolvedAt.day > 6 ||
+      compareSocialClock(promise.resolvedAt, at) > 0 ||
+      (!promise.beneficiaryIds.includes(observerId) && !promise.witnessIds.includes(observerId))
+    )
+      continue
+    const event = events.get(promise.resolutionEventId ?? '')
+    if (
+      !event ||
+      !isVisibilityEntitled(event.visibility, observerId, event.participantIds, event.witnessIds)
+    )
+      continue
+    const reflection = reflections.get(promise.promisorId) ?? {
+      keptEventIds: [],
+      brokenEventIds: [],
+    }
+    const evidence = promise.status === 'KEPT' ? reflection.keptEventIds : reflection.brokenEventIds
+    if (!evidence.includes(event.id)) evidence.push(event.id)
+    reflections.set(promise.promisorId, reflection)
+  }
+  return reflections
+}
 
 export function memoryRecallScore(memory: RealityMemory, day: number): number {
   const age = Math.max(0, day - memory.day)
@@ -59,22 +110,54 @@ export function retrieveMemories(
     participantIds?: readonly string[]
     tags?: readonly string[]
     limit?: number
+    /** Restrict recall to records this listener or room can legitimately hear. */
+    allowedEventIds?: ReadonlySet<string>
+    activePromiseIds?: readonly string[]
+    preferPersonal?: boolean
   }
 ): RealityMemory[] {
   const participants = new Set(input.participantIds ?? [])
   const tags = new Set(input.tags ?? [])
   const matches = (memory: RealityMemory) =>
-    participants.size === 0 ||
-    memory.participantIds.some((id) => participants.has(id)) ||
-    memory.tags.some((tag) => tags.has(tag))
+    (!input.allowedEventIds || input.allowedEventIds.has(memory.eventId)) &&
+    (participants.size === 0 ||
+      memory.participantIds.some((id) => participants.has(id)) ||
+      memory.tags.some((tag) => tags.has(tag)))
   const stored = state.memoriesByOwner[ownerId] ?? []
   const draft = isDraft(stored)
   const memories = draft ? readCurrent(stored) : stored
-  const selectedMemories = (entries: RecallEntry[]) =>
-    entries
-      .filter(({ memory }) => matches(memory))
+  const selectedMemories = (entries: RecallEntry[]) => {
+    let relevant = entries.filter(({ memory }) => matches(memory))
+    if (input.preferPersonal || input.activePromiseIds?.length) {
+      const active = new Set(input.activePromiseIds)
+      const seen = new Set<string>()
+      relevant = relevant
+        .map((entry) => {
+          const { memory } = entry
+          const relatedPromise = memory.relatedPromiseIds.some((id) => active.has(id))
+          const personal =
+            input.preferPersonal &&
+            memory.sourceType === 'DIRECT' &&
+            memory.participantIds.some((id) => participants.has(id))
+          return {
+            ...entry,
+            score:
+              entry.score +
+              (relatedPromise ? 0.34 : 0) +
+              (personal ? Math.min(0.26, Math.max(0, memory.emotionalIntensity) * 0.3) : 0),
+          }
+        })
+        .sort((a, b) => b.score - a.score || a.memory.id.localeCompare(b.memory.id))
+        .filter(({ memory }) => {
+          if (seen.has(memory.eventId)) return false
+          seen.add(memory.eventId)
+          return true
+        })
+    }
+    return relevant
       .slice(0, input.limit ?? 8)
       .map(({ memory, index }) => (draft ? stored[index] : memory))
+  }
   const immutable = Object.isFrozen(memories)
   let ranked = immutable ? recallOrder.get(memories) : undefined
   if (!ranked || ranked.day !== input.day) {

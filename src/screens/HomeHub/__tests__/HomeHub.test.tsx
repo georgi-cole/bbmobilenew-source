@@ -723,7 +723,7 @@ describe('HomeHub', () => {
     expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'game/resetGame' }))
     expect(mockDispatch).toHaveBeenCalledWith({
       type: 'game/configureLiveSeason',
-      payload: { houseStories: true },
+      payload: { houseStories: true, houseStoryVersion: 2 },
     })
     expect(screen.getByTestId('asset-preloader-overlay')).toBeInTheDocument()
   })

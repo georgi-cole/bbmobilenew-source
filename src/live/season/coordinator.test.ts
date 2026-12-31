@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { hydrateGame } from '../../store/gameSlice'
+import { hydrateGame, publishCompetitionResult } from '../../store/gameSlice'
 import { setGameUX } from '../../store/settingsSlice'
 import { executeAllianceManagementCommand } from '../../social/allianceManagementActions'
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../social/socialSlice'
 import { getCurrentPact } from '../../social/reality/allianceIdentity'
 import { projectRealityAffinity } from '../../social/reality/relationships'
+import { appendRealityEvent } from '../../social/reality/events'
 import { participationForDay } from '../../social/socialParticipation'
 import { applyLiveConversationReceipt } from './coordinator'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
@@ -39,6 +40,81 @@ function makeReceipt(
 }
 
 describe('canonical LIVE reply coordination', () => {
+  it('invalidates an obsolete result reply when the badge appears without a phase change', () => {
+    const fixture = createConversationFixture({ phase: 'pos_comp' }, 1)
+    const { dispatch, state } = fixture
+    const sent = buildLiveSeasonContext(state(), 'finn')!
+    const receipt = makeReceipt(fixture, { requestId: 'before-reveal', socialEnergyCost: 1 })
+    dispatch(
+      publishCompetitionResult({
+        gameId: sent.seasonId,
+        day: sent.day,
+        phase: 'pos_comp',
+        winnerIds: ['finn'],
+      })
+    )
+    expect(state().game.phase).toBe('pos_comp')
+    expect(buildLiveSeasonContext(state(), 'finn')?.publishedResults?.at(-1)?.actorIds).toEqual([
+      'finn',
+    ])
+    expect(
+      applyLiveConversationReceipt(dispatch, state, receipt, 'Who just won?', sent)?.status
+    ).toBe('stale')
+    expect(state().social.energyBank.human).toBe(1)
+    const current = buildLiveSeasonContext(state(), 'finn')!
+    expect(
+      applyLiveConversationReceipt(
+        dispatch,
+        state,
+        makeReceipt(fixture, { requestId: 'after-reveal' }),
+        'Who just won?',
+        current
+      )?.status
+    ).toBe('completed')
+  })
+
+  it('applies a matching receipt from a gateway that did not negotiate results', () => {
+    const fixture = createConversationFixture({ phase: 'pos_results', posWinnerId: 'finn' })
+    const { dispatch, state } = fixture
+    const sent = buildLiveSeasonContext(state(), 'finn')!
+    expect(sent.publishedResults?.some(({ kind }) => kind === 'safety')).toBe(true)
+    delete sent.publishedResults
+    const receipt = makeReceipt(fixture, { contextKey: getLiveSeasonContextKey(sent) })
+    expect(
+      applyLiveConversationReceipt(dispatch, state, receipt, 'Who won Safety?', sent)?.status
+    ).toBe('completed')
+  })
+
+  it('keeps an in-flight turn valid during someone else’s private background conversation', () => {
+    const fixture = createConversationFixture()
+    const { dispatch, state } = fixture
+    const sent = buildLiveSeasonContext(state(), 'finn')!
+    const receipt = makeReceipt(fixture, { requestId: 'independent-turn' })
+    const domain = structuredClone(state().social.reality)
+    appendRealityEvent(domain, {
+      day: sent.day,
+      phase: sent.phase,
+      type: 'SHARE_INTEL',
+      actorId: 'dex',
+      targetIds: ['lia'],
+      participantIds: ['dex', 'lia'],
+      witnessIds: [],
+      visibility: 'PAIR_ONLY',
+      outcome: 'SUCCESS',
+      reason: 'Two housemates checked in privately.',
+      tags: ['BACKGROUND_EXCHANGE'],
+      relatedFactIds: [],
+      relatedPromiseIds: [],
+      relatedThreadIds: [],
+      publicEligible: false,
+      juryEligible: false,
+    })
+    dispatch(replaceRealityDomain(domain))
+    expect(
+      applyLiveConversationReceipt(dispatch, state, receipt, 'How are you?', sent)?.status
+    ).toBe('completed')
+  })
+
   it('charges only a current, delivered VIP chat turn and charges its recovery once', () => {
     const fixture = createConversationFixture({}, 1)
     const { dispatch, state } = fixture

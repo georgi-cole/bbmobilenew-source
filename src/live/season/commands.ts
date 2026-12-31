@@ -1109,10 +1109,12 @@ export function getLiveConversationChoices(
         costs: zeroCost,
       })
   }
-  for (const contactId of new Set([state.game.lohId, state.game.posWinnerId])) {
+  const { powers } = resolveStrategicModeContext(state.game)
+  const nominationContact = powers.lohIds.includes(state.game.lohId ?? '') ? state.game.lohId : null
+  for (const contactId of new Set([nominationContact, state.game.posWinnerId])) {
     const contact = state.game.players.find((p) => p.id === contactId && active(p.status))
     const topicOpen =
-      (contactId === state.game.lohId &&
+      (contactId === nominationContact &&
         ['loh_results', 'social_1', 'nominations'].includes(state.game.phase)) ||
       (contactId === state.game.posWinnerId &&
         ['pos_results', 'pos_ceremony'].includes(state.game.phase))

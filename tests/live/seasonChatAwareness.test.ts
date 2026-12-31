@@ -6,6 +6,8 @@ import {
   prepareLiveSeasonReply,
 } from '../../server/live/seasonChatContext'
 import type { LiveSeasonChatRequest, LiveSeasonContext } from '../../src/live/season/protocol'
+import { getLiveSeasonContextKey } from '../../src/live/season/protocol'
+import { parseLiveSeasonChatRequest } from '../../src/live/season/chatRequest'
 
 const cast = [
   { id: 'human', name: 'Alex', status: 'nominated', isHuman: true },
@@ -337,6 +339,186 @@ describe('official results in LIVE conversations', () => {
     text: 'I won Safety, that’s the official result.',
     effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
   }
+
+  it('uses the Vox authority at the final vote and corrects invented leadership claims', () => {
+    const turn = request('rae')
+    turn.context.lohId = null
+    turn.context.expansionRules = { format: 'vox', finalFour: false, immunityId: 'dex' }
+    turn.text = 'How are you feeling after the competition?'
+    expect(prepareLiveSeasonReply(turn, { ...proposal, text: 'I won LOH.' }).text).toBe(
+      'There’s no LOH in Vox Populi. Dex has immunity.'
+    )
+    turn.context.expansionRules.finaleStage = 'final_vote'
+    turn.context.publishedResults = [
+      {
+        id: 'win:4',
+        day: 4,
+        phase: 'final3_decision',
+        kind: 'immunity',
+        contestPart: 3,
+        actorIds: ['dex'],
+        targetIds: [],
+      },
+    ]
+    turn.text = 'Who decides the winner?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe(
+      'The audience chooses the season winner in the final public vote.'
+    )
+    turn.text = 'Кой решава кой печели?'
+    turn.context.language = 'bg'
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/Публиката избира победителя/)
+  })
+
+  it('knows the automatic nominee while the rest of the Vox block is still pending', () => {
+    const turn = request('rae')
+    turn.context.phase = 'nomination_results'
+    turn.context.lohId = null
+    turn.context.nomineeIds = []
+    turn.context.expansionRules = { format: 'vox', finalFour: false, automaticNomineeId: 'human' }
+    turn.text = 'Who is on the block?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('The current block is Alex.')
+    turn.text = 'Why am I nominated?'
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/because you finished last/)
+  })
+
+  it('does not carry current Cupid pairs forward after the spell breaks', () => {
+    const turn = request('rae')
+    turn.text = 'Who is my partner?'
+    turn.context.expansionRules = { format: 'cupid', pairs: [['human', 'rae']] }
+    const paired = getLiveSeasonContextKey(turn.context)
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Alex and Rae are a Cupid pair.')
+    turn.context.expansionRules = { format: 'cupid_broken' }
+    expect(getLiveSeasonContextKey(turn.context)).not.toBe(paired)
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/playing individually/)
+    turn.text = 'Who votes in the finale?'
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/The Tribunal/)
+  })
+
+  it('reads an announced badge while the competition phase and role are still settling', () => {
+    const turn = request('rae')
+    turn.context.phase = 'pos_comp'
+    turn.context.safetyWinnerId = null
+    turn.text = 'who just won?'
+    const before = getLiveSeasonContextKey(turn.context)
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Dex won the leadership.')
+    turn.context.publishedResults = [
+      {
+        id: 'win:4',
+        day: 4,
+        phase: 'pos_results',
+        kind: 'safety',
+        actorIds: ['mimi'],
+        targetIds: [],
+      },
+    ]
+    expect(parseLiveSeasonChatRequest(turn)).toEqual(turn)
+    expect(getLiveSeasonContextKey(turn.context)).not.toBe(before)
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Mimi won Safety.')
+    turn.context.language = 'bg'
+    turn.text = 'Кой спечели?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Mimi спечели Силата за спасение.')
+  })
+
+  it('distinguishes audience rescue, Safety use and a valid later replacement', () => {
+    const turn = request('rae')
+    turn.context.publicVote = true
+    turn.context.nominationRules = { publicSavedId: 'human' }
+    turn.context.phase = 'social_2'
+    turn.context.publishedResults = [
+      {
+        id: 'public:4',
+        day: 4,
+        phase: 'pre_veto_public_save',
+        kind: 'public_save',
+        actorIds: [],
+        targetIds: ['human'],
+      },
+      {
+        id: 'safety:4',
+        day: 4,
+        phase: 'pos_ceremony_results',
+        kind: 'safety_used',
+        actorIds: ['finn'],
+        targetIds: ['rae'],
+      },
+      {
+        id: 'replacement:4',
+        day: 4,
+        phase: 'pos_ceremony_results',
+        kind: 'replacement',
+        actorIds: ['dex'],
+        targetIds: ['human'],
+      },
+    ]
+    turn.text = 'Who did the public save?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('The public saved Alex.')
+    turn.text = 'Who got saved?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe(
+      'The public saved Alex. Safety was used to save Rae.'
+    )
+    turn.text = 'Who is on the block?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('The current block is Alex and Mimi.')
+  })
+
+  it('answers the gameplay implication and corrects a false third-person winner', () => {
+    const turn = request('rae')
+    turn.context.phase = 'pos_results'
+    turn.text = 'Who won Safety and what does that mean for us?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe(
+      'Finn won Safety. If Safety comes into play, it can change who stays on the block.'
+    )
+    turn.text = 'What’s the mood in here?'
+    expect(prepareLiveSeasonReply(turn, { ...proposal, text: 'Mimi won Safety.' }).text).toBe(
+      'Finn won Safety.'
+    )
+  })
+
+  it('distinguishes a shared power from the winner and identifies an earlier Final Three round', () => {
+    const turn = request('rae')
+    turn.context.phase = 'loh_results'
+    turn.context.publishedResults = [
+      {
+        id: 'loh:4',
+        day: 4,
+        phase: 'loh_results',
+        kind: 'loh',
+        actorIds: ['dex'],
+        holderIds: ['dex', 'mimi'],
+        targetIds: [],
+      },
+    ]
+    turn.text = 'Who just won?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe(
+      'Dex won the leadership. Dex and Mimi share the power.'
+    )
+    turn.text = 'Who is the Leader?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Dex and Mimi share the leadership.')
+    turn.context.phase = 'final3_comp3'
+    turn.context.publishedResults.push(
+      {
+        id: 'round:1',
+        day: 4,
+        phase: 'final3_comp2',
+        kind: 'competition',
+        actorIds: ['mimi'],
+        targetIds: [],
+        contestPart: 1,
+      },
+      {
+        id: 'round:2',
+        day: 4,
+        phase: 'final3_comp3',
+        kind: 'competition',
+        actorIds: ['rae'],
+        targetIds: [],
+        contestPart: 2,
+      }
+    )
+    turn.text = 'Who won round 1?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Mimi won Final Three round 1.')
+    turn.text = 'Who just won?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('I won Final Three round 2.')
+  })
 
   it.each([
     ['pos_results', 'rae', 'human', 'umm who won the safety?', 'You won Safety.'],

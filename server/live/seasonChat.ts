@@ -443,6 +443,8 @@ export function createLiveSeasonChat(options: {
       csrfToken: session.csrf_token,
       available: !reason,
       directedConversationMoves: true,
+      publishedResultsVersion: 1,
+      expansionRulesVersion: 1,
       ...(reason ? { reason } : {}),
       provider: localModel ? 'local' : (key?.provider ?? session.provider),
       model:

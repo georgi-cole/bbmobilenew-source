@@ -375,6 +375,7 @@ type TvZoneProps = {
    */
   viewportMessageOverride?: string | null
   publicSaveReveal?: TvZonePublicSaveReveal | null
+  onPublicSaveReveal?: () => void
   onPublicSaveDone?: () => void
   voteResultsReveal?: TvZoneVoteResultsReveal | null
   democraciaResultsReveal?: TvZoneDemocraciaResultsReveal | null
@@ -2388,6 +2389,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
             savedId={props.publicSaveReveal.savedId}
             tieBreakUsed={props.publicSaveReveal.tieBreakUsed}
             pairs={props.publicSaveReveal.pairs}
+            onReveal={props.onPublicSaveReveal}
             onDone={props.onPublicSaveDone ?? NOOP}
           />
         )}

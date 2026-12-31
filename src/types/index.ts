@@ -14,6 +14,7 @@ import type { AiGameIdentity } from '../ai/aiGameIdentity'
 import type { PregnancyStoryState } from '../social/reality/pregnancy'
 import type { SeasonContestant } from '../appearance/seasonContestant'
 import type { PlayerStatus } from './playerStatus'
+import type { PublishedResult } from './publishedResult'
 import type { Phase, CupidArrowStatus, VoxPopuliStatus } from './gameLifecycle'
 
 export type { PlayerStatus } from './playerStatus'
@@ -871,8 +872,8 @@ export interface GameState {
     likedLiveReplies?: string[]
     tasks?: import('../live/season/conversationTypes').LiveConversationTask[]
   } & (
-    | { classicHybrid?: never; weekendsEnabled: false; houseStoryVersion?: 1 }
-    | { classicHybrid: true; houseStoryVersion?: never }
+    | { classicHybrid?: never; weekendsEnabled: false; houseStoryVersion?: 1 | 2 }
+    | { classicHybrid: true; houseStoryVersion?: 2 }
   )
   /** Optional experimental juror presentation; does not change season rules. */
   tribunalViewingMode?: 'highlights' | 'full'
@@ -1214,6 +1215,8 @@ export interface GameState {
   minigameResult?: MinigameResult | null
   /** Last terminal competition record; retained for mission/audit consumers. */
   lastCompetitionResolution?: CompetitionResolution | null
+  /** Settled and publicly announced outcomes. Never contains pending challenge or ballot results. */
+  publishedResults?: PublishedResult[]
   /**
    * Winner of Final 3 Part 1 — advances directly to Part 3 (skips Part 2).
    * Set during `final3_comp1` advance.

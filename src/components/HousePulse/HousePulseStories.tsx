@@ -1,4 +1,8 @@
-import { houseStoryBeatText, type visibleHouseStories } from '../../live/season/houseStoryCopy'
+import {
+  houseStoryBeatText,
+  houseStoryTitle,
+  type visibleHouseStories,
+} from '../../live/season/houseStoryCopy'
 import type { RealityHouseStoryBeat } from '../../social/reality/types'
 
 export default function HousePulseStories({
@@ -30,14 +34,7 @@ export default function HousePulseStories({
       aria-label={bg ? 'Истории в Хъба' : 'Hub stories'}
     >
       {stories.map(({ kind, threadId, beats, latest }) => {
-        const title =
-          kind === 'confidence'
-            ? bg
-              ? 'Дадена дума'
-              : 'A word in confidence'
-            : bg
-              ? 'Съюз под въпрос'
-              : 'A deal on shaky ground'
+        const title = houseStoryTitle(kind, bg)
         return (
           <article className="house-pulse__card house-pulse__card--rivalry" key={threadId}>
             <h3>{title}</h3>

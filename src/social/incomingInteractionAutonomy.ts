@@ -1335,6 +1335,7 @@ function resolveIncomingInteractionPlan(
       targetId: playerId,
       at: { day: context.week, phase: context.phase },
       romanceEnabled: context.romanceEnabled,
+      characterAware: context.gameState?.liveSeason?.houseStoryVersion === 2,
     })
     if (beat) {
       const allianceAwareBeat =
