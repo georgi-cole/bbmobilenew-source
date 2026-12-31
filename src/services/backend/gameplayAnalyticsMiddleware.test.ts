@@ -66,6 +66,37 @@ function dispatchTransition(before: RootState, after: RootState, type: string) {
 }
 
 describe('guest and Tribunal analytics', () => {
+  it('does not count a rejected or repeated game action as accepted gameplay', () => {
+    const before = guestState()
+    dispatchTransition(before, before, 'game/submitHumanVote')
+    expect(trackProductEvent).not.toHaveBeenCalledWith('game_action', expect.anything(), null)
+    const after = { ...before, game: { ...before.game, phase: 'eviction_results' as const } }
+    dispatchTransition(before, after, 'game/submitHumanVote')
+    expect(trackProductEvent).toHaveBeenCalledWith(
+      'game_action',
+      expect.objectContaining({
+        action_id: 'eviction_vote_cast',
+        game_id: before.game.gameId,
+      }),
+      null
+    )
+  })
+
+  it.each([
+    ['game/commitNominees', 'nomination_submitted'],
+    ['game/submitPovSaveTarget', 'safety_target_selected'],
+    ['game/setReplacementNominee', 'replacement_selected'],
+    ['game/submitHumanDoubleVote', 'double_eviction_vote_cast'],
+  ])('tracks %s as a season-linked gameplay decision', (type, actionId) => {
+    const before = guestState()
+    const after = { ...before, game: { ...before.game, phase: 'eviction_results' as const } }
+    dispatchTransition(before, after, type)
+    expect(trackProductEvent).toHaveBeenCalledWith(
+      'game_action',
+      expect.objectContaining({ action_id: actionId, game_id: before.game.gameId }),
+      null
+    )
+  })
   it('does not send new event names until the account migration is enabled', () => {
     vi.stubEnv('VITE_PLAYER_ACCOUNTS_ENABLED', 'false')
     const before = guestState()

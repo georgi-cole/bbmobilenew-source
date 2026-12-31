@@ -16,6 +16,7 @@ export interface PlayerSafetyRecord {
   ageBand: PlayerAgeBand
   guardianPlayPermission: boolean
   optionalFeatures: Record<OptionalPlayerFeature, boolean>
+  analyticsMeasurement?: { country: boolean; internalTest: boolean }
 }
 
 const AGE_BANDS: PlayerAgeBand[] = ['under13', '13to15', '16to17', 'adult']
@@ -69,6 +70,14 @@ function parseRecord(raw: string | null): PlayerSafetyRecord | null {
             value.optionalFeatures?.[key as OptionalPlayerFeature] === true,
         ])
       ) as Record<OptionalPlayerFeature, boolean>,
+      analyticsMeasurement: {
+        country:
+          value.ageBand === 'adult' &&
+          value.optionalFeatures?.analytics === true &&
+          value.analyticsMeasurement?.country === true,
+        internalTest:
+          value.ageBand === 'adult' && value.analyticsMeasurement?.internalTest === true,
+      },
     }
   } catch {
     return null
@@ -145,6 +154,9 @@ export function declarePlayerAge(age: unknown): boolean {
       band === 'adult' && previous?.ageBand === 'adult'
         ? previous.optionalFeatures
         : { ...EMPTY_FEATURES },
+    ...(band === 'adult' && previous?.ageBand === 'adult' && previous.analyticsMeasurement
+      ? { analyticsMeasurement: previous.analyticsMeasurement }
+      : {}),
   })
   return getPlayerSafety() !== null
 }
@@ -183,7 +195,42 @@ export function canUseOptionalFeature(feature: OptionalPlayerFeature): boolean {
 export function setOptionalPlayerFeature(feature: OptionalPlayerFeature, enabled: boolean): void {
   const current = getPlayerSafety()
   if (!current || current.ageBand !== 'adult') return
-  saveRecord({ ...current, optionalFeatures: { ...current.optionalFeatures, [feature]: enabled } })
+  saveRecord({
+    ...current,
+    optionalFeatures: { ...current.optionalFeatures, [feature]: enabled },
+    ...(feature === 'analytics' && !enabled
+      ? {
+          analyticsMeasurement: {
+            country: false,
+            internalTest: !!current.analyticsMeasurement?.internalTest,
+          },
+        }
+      : {}),
+  })
+}
+
+/** Additional voluntary analytics attributes, independent of GPS/location permission. */
+export function getAnalyticsMeasurementOptions() {
+  const record = getPlayerSafety()
+  const adult = record?.ageBand === 'adult'
+  return {
+    country: Boolean(
+      adult && record.optionalFeatures.analytics && record.analyticsMeasurement?.country
+    ),
+    internalTest: Boolean(adult && record.analyticsMeasurement?.internalTest),
+  }
+}
+
+export function setAnalyticsMeasurementOptions(
+  options: Partial<{ country: boolean; internalTest: boolean }>
+) {
+  const record = getPlayerSafety()
+  if (!record || record.ageBand !== 'adult') return
+  const next = { ...getAnalyticsMeasurementOptions(), ...options }
+  saveRecord({
+    ...record,
+    analyticsMeasurement: { ...next, country: record.optionalFeatures.analytics && next.country },
+  })
 }
 
 export function assertAdultServicesAllowed(): void {

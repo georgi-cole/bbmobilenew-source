@@ -966,3 +966,7 @@ store listings or change configured prices.
 - 2026-12-31. Reviewed LIVE Chat for Vox Populi and Cupid’s Arrow. Both formats
   use the existing LIVE access and allowance rules. Marketplace offers and
   purchase terms continue to apply.
+
+- 2026-12-31: Reviewed the voluntary country measurement and test-installation
+  controls in Advertising privacy. These affect gameplay analytics only; ad
+  treatment, purchase eligibility, prices, rewards and VIP benefits are unchanged.

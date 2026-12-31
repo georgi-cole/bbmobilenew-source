@@ -1,5 +1,9 @@
 import type { store as appStore } from '../../store/store'
-import { canUseOptionalFeature, subscribePlayerSafety } from '../../safety/playerSafety'
+import {
+  canUseOptionalFeature,
+  getAnalyticsMeasurementOptions,
+  subscribePlayerSafety,
+} from '../../safety/playerSafety'
 import {
   subscribeProductEvents,
   trackProductEvent,
@@ -26,7 +30,12 @@ const APP_ENVIRONMENT = resolveAppEnvironment(
   import.meta.env.VITE_BUILD_TARGET
 )
 type Preferences = { deletedProfiles: string[]; knownProfiles: string[] }
-type QueuedEvent = ProductEvent & { id: string; profileId?: string | null }
+type QueuedEvent = ProductEvent & {
+  id: string
+  profileId?: string | null
+  countryMeasurement?: boolean
+  internalTest?: boolean
+}
 export type BackupStatus = 'disabled' | 'pending' | 'syncing' | 'synced' | 'error'
 let status: BackupStatus = 'disabled'
 let lastSynced: string | null = null
@@ -91,7 +100,12 @@ function loadEvents(): QueuedEvent[] {
       .map((event): QueuedEvent | null => {
         const safe = sanitizeAnalyticsEvent(event)
         if (!safe) return null
-        const queued: QueuedEvent = { ...safe, id: event.id }
+        const queued: QueuedEvent = {
+          ...safe,
+          id: event.id,
+          countryMeasurement: event.countryMeasurement === true,
+          internalTest: event.internalTest === true,
+        }
         if (event.profileId === null || typeof event.profileId === 'string')
           queued.profileId = event.profileId
         return queued
@@ -269,10 +283,15 @@ export function initializeCloudBackend(store: typeof appStore): () => void {
                 occurred_at: event.occurredAt,
                 session_id: event.sessionId,
                 ...fields,
+                manual_test: event.internalTest === true,
+                country_measurement_opt_in:
+                  event.countryMeasurement === true && getAnalyticsMeasurementOptions().country,
+                ...(event.internalTest ? { traffic_class: 'test', is_test_install: true } : {}),
                 properties: {
                   ...event.properties,
                   app_environment:
-                    fields.traffic_class === 'test' && APP_ENVIRONMENT === 'production'
+                    (event.internalTest || fields.traffic_class === 'test') &&
+                    APP_ENVIRONMENT === 'production'
                       ? 'qa'
                       : APP_ENVIRONMENT,
                 },
@@ -392,11 +411,14 @@ export function initializeCloudBackend(store: typeof appStore): () => void {
     if (!eventIsDeployed(event.name)) return
     const safe = sanitizeAnalyticsEvent(event)
     if (!safe) return
+    const measurement = getAnalyticsMeasurementOptions()
     writeEvents([
       ...readEvents(),
       {
         ...safe,
         id: crypto.randomUUID(),
+        countryMeasurement: measurement.country,
+        internalTest: measurement.internalTest,
         // Explicit null is a guest event, even if a profile was selected while
         // the originating screen or game action was finishing.
         profileId: profileId === undefined ? currentSubjectId() : profileId,
@@ -408,8 +430,21 @@ export function initializeCloudBackend(store: typeof appStore): () => void {
     if (store.getState().profiles !== previousProfiles) contextChanged()
   })
   let hadAnalyticsConsent = analyticsAllowed()
+  let hadCountryConsent = getAnalyticsMeasurementOptions().country
   const unsubscribeSafety = subscribePlayerSafety(() => {
     const allowed = analyticsAllowed()
+    const countryAllowed = getAnalyticsMeasurementOptions().country
+    const withdrewCountry = hadCountryConsent && !countryAllowed
+    hadCountryConsent = countryAllowed
+    if (withdrewCountry && allowed) {
+      // Consent withdrawal applies to unsent data too, including a batch waiting for Auth.
+      controller.abort()
+      controller = new AbortController()
+      writeEvents(readEvents().map((event) => ({ ...event, countryMeasurement: false })))
+      persistEvents()
+      if (busy) resyncAfterFlush = true
+      schedule()
+    }
     if (allowed === hadAnalyticsConsent) return
     hadAnalyticsConsent = allowed
     if (!allowed) {
