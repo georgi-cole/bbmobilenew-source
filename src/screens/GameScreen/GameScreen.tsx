@@ -1,3 +1,4 @@
+import { playDecisionHaptic } from '../../platform/interactionFeedback'
 import { runtimeCompetitionProfile } from '../../ai/competition/seasonAiDifficulty'
 import { SeasonAiContext } from '../../ai/competition/SeasonAiContext'
 import { LEGACY_QUICK_TAP_AI_TUNING } from '../../ai/competition/quickTapAiTuning'
@@ -2149,7 +2150,13 @@ function FullGameScreen() {
               showFinal4PublicVote ? (
                 <Final4PublicVotePanel
                   nominees={final4Options}
-                  onSelect={(id) => dispatch(finalizeFinal4Eviction(id))}
+                  onSelect={(id) => {
+                    const before = store.getState().game
+                    dispatch(finalizeFinal4Eviction(id))
+                    if (store.getState().game !== before) {
+                      playDecisionHaptic(store.getState().settings.gameUX.useHaptics)
+                    }
+                  }}
                 />
               ) : undefined
             }

@@ -69,6 +69,8 @@ export function StorePurchaseButton({
     <button
       type="button"
       className="store-product-modal__purchase"
+      data-press-feedback="accent"
+      aria-busy={purchasing || undefined}
       disabled={disabled}
       onClick={onPurchase}
     >

@@ -307,6 +307,8 @@ function NominationsPanel({ onDecisionCommitted }: DecisionPanelProps) {
       {canConfirm && (
         <button
           className="cdp-confirm-btn"
+          data-press-feedback="accent"
+          aria-busy={submitting || undefined}
           type="button"
           disabled={submitting}
           onClick={handleConfirm}
@@ -512,6 +514,8 @@ function DoubleVotePanel({ onDecisionCommitted }: DecisionPanelProps) {
       {canConfirm && (
         <button
           className="cdp-confirm-btn cdp-confirm-btn--danger"
+          data-press-feedback="accent"
+          aria-busy={submitting || undefined}
           type="button"
           disabled={submitting}
           onClick={handleConfirm}
@@ -767,6 +771,8 @@ function TieBreakPanel({ onDecisionCommitted }: DecisionPanelProps) {
           {selectedIds.length === multiSelectCount && (
             <button
               className="cdp-confirm-btn cdp-confirm-btn--danger"
+              data-press-feedback="accent"
+              aria-busy={submitting || undefined}
               type="button"
               disabled={submitting}
               onClick={handleConfirm}

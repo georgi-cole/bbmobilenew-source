@@ -1,3 +1,4 @@
+import { playDecisionHaptic } from '../../platform/interactionFeedback'
 import { claimMissionBox } from '../../store/missionPowerActions'
 import { MISSION_POWER_LABELS, missionPowerDetail, isMissionPower } from '../../bb/missionPowers'
 import { isCurrentAlliance } from '../../social/reality/allianceIdentity'
@@ -1668,6 +1669,7 @@ export default function DiaryRoom() {
 
   const handleDecisionCommitted = useCallback(
     (summary: string) => {
+      playDecisionHaptic(reduxStore.getState().settings.gameUX.useHaptics)
       hasUserMessageRef.current = true
       const userDecisionMsg: ChatMessage = {
         id: crypto.randomUUID(),
