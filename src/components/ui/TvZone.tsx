@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom'
 import type { BroadcastOverride, CupidArrowPair, Phase, Player } from '../../types'
 import { useStore } from 'react-redux'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
+import { useHouseStoryLog } from '../TVLog/useHouseStoryLog'
 import { isGuestSaveReminderEvent } from '../../store/guestSaveReminder'
 import { createGameFieldEquality } from '../../store/gameFieldEquality'
 import {
@@ -374,6 +375,7 @@ type TvZoneProps = {
    */
   viewportMessageOverride?: string | null
   publicSaveReveal?: TvZonePublicSaveReveal | null
+  onPublicSaveReveal?: () => void
   onPublicSaveDone?: () => void
   voteResultsReveal?: TvZoneVoteResultsReveal | null
   democraciaResultsReveal?: TvZoneDemocraciaResultsReveal | null
@@ -421,6 +423,7 @@ type TvZoneProps = {
  * To inject new content: dispatch addTvEvent() action via useAppDispatch().
  */
 export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps) {
+  const storyEntries = useHouseStoryLog()
   const dispatch = useAppDispatch()
   const { onPriorityAnnouncementDismiss, onExternalAnnouncementDismiss } = props
   const gameState = useAppSelector((s) => s.game, tvZoneGameEquality)
@@ -2401,6 +2404,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
             savedId={props.publicSaveReveal.savedId}
             tieBreakUsed={props.publicSaveReveal.tieBreakUsed}
             pairs={props.publicSaveReveal.pairs}
+            onReveal={props.onPublicSaveReveal}
             onDone={props.onPublicSaveDone ?? NOOP}
           />
         )}
@@ -2437,6 +2441,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
       {/* ── Event log (TVLog with duplicate suppression, compact two-line mobile feed) ──── */}
       <TVLog
         entries={mainLogFeed}
+        storyEntries={storyEntries}
         mainTVMessage={mainTvMessage}
         maxVisible={mainLogMaxVisible}
         mobileTwoLineMode={mainLogMaxVisible <= 2}

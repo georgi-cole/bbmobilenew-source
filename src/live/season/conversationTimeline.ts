@@ -1,6 +1,7 @@
 import {
   isLiveConversationSystemReply,
   liveConversationReply,
+  liveIncomingChoice,
   type LiveConversationEntry,
 } from './conversationTypes'
 import type { LiveSeasonMessage } from './protocol'
@@ -9,7 +10,7 @@ import { wasMisreadPersonalDisclosure } from './personalDisclosure'
 export interface LiveConversationLine {
   id: string
   requestId: string
-  role: 'user' | 'assistant' | 'system'
+  role: 'user' | 'assistant' | 'system' | 'action'
   text: string
   day: number
   source: LiveConversationEntry['source']
@@ -96,22 +97,26 @@ export function conversationTimeline(
           source: 'ai' as const,
           initiative: message.kind === 'initiative',
         }))
-      const user = turn.messages.find((message) => message.role === 'user')?.text ?? entry.userText
+      const choice = liveIncomingChoice(entry)
+      const user = choice
+        ? undefined
+        : (turn.messages.find((message) => message.role === 'user')?.text ?? entry.userText)
+      const playerLine = choice ?? user
       // Older misclassified turns still have the original housemate reply in the local gateway.
       const recoveredReply = wasMisreadPersonalDisclosure(entry, user, viewerId)
         ? turn.messages.find((message) => message.role === 'assistant')?.text
         : undefined
       const lines: LiveConversationLine[] = []
-      if (user)
+      if (playerLine)
         lines.push({
-          id: `${requestId}:user`,
+          id: `${requestId}:${choice ? 'action' : 'user'}`,
           requestId,
-          role: 'user',
-          text: user,
+          role: choice ? 'action' : 'user',
+          text: playerLine,
           day: entry.day,
           source: entry.source,
           targetId: entry.targetId,
-          ...(entry.likedByHousemate ? { likedByHousemate: true as const } : {}),
+          ...(!choice && entry.likedByHousemate ? { likedByHousemate: true as const } : {}),
           ...(entry.allianceId
             ? { allianceId: entry.allianceId, audienceIds: entry.audienceIds }
             : {}),
@@ -129,7 +134,10 @@ export function conversationTimeline(
           : {}),
         status: recoveredReply ? 'completed' : entry.status,
         initiative:
-          (entry.source === 'incoming' && !entry.userText && entry.replySpeaker !== 'system') ||
+          (entry.source === 'incoming' &&
+            !choice &&
+            !entry.userText &&
+            entry.replySpeaker !== 'system') ||
           turn.messages.some((message) => message.kind === 'initiative'),
       })
       return lines

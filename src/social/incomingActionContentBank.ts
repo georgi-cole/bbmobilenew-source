@@ -218,7 +218,7 @@ export const INCOMING_ACTION_CONTENT_BANK: Record<string, IncomingActionContent>
     family: 'protection',
     interactionType: 'deal_offer',
     openings: [
-      'Your name has heat on it, {player}. I can help keep it off you if we can trust each other.',
+      'If your name comes up, I can help, {player}. I want to know where we stand first.',
       'I can put my vote or power behind you when it matters. I want to know if we are on the same side.',
     ],
     replies: {

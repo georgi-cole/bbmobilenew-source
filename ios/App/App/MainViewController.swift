@@ -8,6 +8,7 @@ class MainViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(GameDisplayPlugin())
+        bridge?.registerPluginInstance(InteractionFeedbackPlugin())
         bridge?.registerPluginInstance(CinematicPackPlugin())
         bridge?.registerPluginInstance(AppDistributionPlugin())
     }
@@ -145,6 +146,22 @@ public class GameDisplayPlugin: CAPPlugin, CAPBridgedPlugin {
     deinit {
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
+        }
+    }
+}
+
+@objc(InteractionFeedbackPlugin)
+public class InteractionFeedbackPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "InteractionFeedbackPlugin"
+    public let jsName = "InteractionFeedback"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "lightImpact", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func lightImpact(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            call.resolve()
         }
     }
 }

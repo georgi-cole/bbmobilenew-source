@@ -23,6 +23,8 @@ export const socialStrategyMiddleware: Middleware = (api) => (next) => (action) 
   const before = api.getState() as StrategyState
   let dayEndPlan: DayEndPlan | null = null
 
+  if (type === 'game/advance') socialAIDriver.runHousemateDecisionCheckpoint()
+
   if (type === 'game/advance' && before.game.phase === 'eviction_results') {
     processSocialParticipationDay(api, before as RootState)
     dayEndPlan = processSocialStrategyDayEnd(api, before)

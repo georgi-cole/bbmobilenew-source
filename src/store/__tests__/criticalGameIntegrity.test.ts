@@ -249,13 +249,15 @@ describe('critical nomination and eviction engine integrity', () => {
     }
   })
 
-  it('keeps Public Mode nominations internally consistent without consuming the Classic plan', () => {
+  it('keeps the LOH plan and the automatic Public Mode nomination atomic across seeds', () => {
     for (let seed = 101; seed <= 116; seed += 1) {
       const initial = makeAiNominationState(seed, true)
       const automaticNomineeId = initial.lastHohCompFinisherId
       const planned = criticalGameReducer(initial, { type: 'integrity/prepare-public-mode' })
 
-      expect(planned.lohNominationPlan).toBeNull()
+      expect(planned.lohNominationPlan?.initialNomineeIds).toHaveLength(2)
+      expect(planned.lohNominationPlan?.initialNomineeIds).not.toContain(automaticNomineeId)
+      expect(planned.lohNominationPlan?.targetId).not.toBe(automaticNomineeId)
 
       const result = criticalGameReducer(planned, advance())
 
@@ -263,7 +265,11 @@ describe('critical nomination and eviction engine integrity', () => {
       assertNominationContract(result)
       expect(result.nomineeIds).toHaveLength(3)
       expect(result.nomineeIds).toContain(automaticNomineeId)
+      expect(result.lohNominationPlan?.status).toBe('initial_block_set')
       expect(result.nominationContext?.autoNomineeId).toBe(automaticNomineeId)
+      expect(sorted(result.nominationContext?.hohNomineeIds ?? [])).toEqual(
+        sorted(planned.lohNominationPlan?.initialNomineeIds ?? [])
+      )
     }
   })
 

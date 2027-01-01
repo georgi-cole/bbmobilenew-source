@@ -1,4 +1,5 @@
 import { planAiCampaignMove } from './aiCampaignPlanning'
+import { readNpcPlan, type NpcPlanningSnapshot } from '../ai/npcSeasonPlan'
 import { withStrategicPlanningContext } from './strategicPlanningContext'
 import type { GameState, PlayerStatus } from '../types' /**
  * socialAIDriver — budget-aware social decision loop for AI housemates.
@@ -62,6 +63,12 @@ import {
 } from './reality'
 import { getRealityModeAdapter } from './reality'
 import {
+  findBackgroundSocialOpportunity,
+  markBackgroundCampaign,
+  type BackgroundExchange,
+} from './reality/backgroundExchange'
+import { resolveLanguagePreference, type LanguagePreference } from '../i18n/languages'
+import {
   advanceRelationshipAutonomy,
   getActiveRealityNemesis,
   hasRelationshipBoundary,
@@ -94,6 +101,12 @@ import {
   revealPregnancyTest as revealPregnancyTestAction,
   startPregnancyAttempt as startPregnancyAttemptAction,
 } from '../store/gameSlice'
+import {
+  canInitiateProgressiveSocialMove,
+  hasSpentTimeTogether,
+  liveSocialStage,
+  usesLiveSocialProgression,
+} from './liveSocialProgression'
 
 interface StoreAPI {
   dispatch: (action: unknown) => unknown
@@ -116,6 +129,9 @@ interface DriverPlayer {
 
 interface DriverState {
   game: {
+    gameId?: string
+    npcPlanning?: NpcPlanningSnapshot
+    liveSeason?: GameState['liveSeason']
     players: DriverPlayer[]
     seed: number
     week: number
@@ -156,7 +172,10 @@ interface DriverState {
     reality: RealityDomainState
     realitySimulation: RealitySimulationState
   }
-  settings?: { gameUX?: { dramaMode?: boolean; romanceStorylines?: boolean } }
+  settings?: {
+    gameUX?: { dramaMode?: boolean; romanceStorylines?: boolean }
+    localization?: { language?: LanguagePreference }
+  }
   vip?: {
     isActive?: boolean
     entitlements?: { dramaMode?: boolean }
@@ -338,6 +357,9 @@ function executeRealityCandidate(
           action: contract,
           targetIds: candidate.targetIds,
           subjectId: candidate.subjectId,
+          ...(candidate.backgroundExchange
+            ? { backgroundExchange: candidate.backgroundExchange }
+            : {}),
         },
       ],
     },
@@ -432,6 +454,13 @@ function executeRealityCandidate(
         actorId: player.id,
         targetId: primaryTargetId,
         targetIds: candidate.targetIds,
+        ...(candidate.backgroundExchange && result.targetResponses?.length
+          ? {
+              targetReactions: Object.fromEntries(
+                result.targetResponses.map(({ targetId, response }) => [targetId, response.kind])
+              ),
+            }
+          : {}),
         ...(candidate.subjectId ? { subjectId: candidate.subjectId } : {}),
         cost: costs.energy,
         costs,
@@ -471,6 +500,7 @@ interface CandidateMove {
   subjectId?: string
   reason: string
   relationshipIntent?: RealityRelationshipIntentKind
+  backgroundExchange?: BackgroundExchange
 }
 
 const MAX_TICKS = () => socialConfig.maxTicksPerPhase
@@ -649,6 +679,64 @@ export function runStrategicCheckpoint(): number {
   return count
 }
 
+/** Give unfinished campaigns one bounded chance before the decision locks. */
+export function runHousemateDecisionCheckpoint(): number {
+  if (!_store) return 0
+  const state = _store.getState() as DriverState
+  const { phase, liveSeason, week, gameId } = state.game
+  if (
+    !gameId ||
+    liveSeason?.houseStoryVersion !== 2 ||
+    state.game.weekendInterlude?.active ||
+    getEffectiveSocialMode(state) !== 'drama'
+  )
+    return 0
+  const needed =
+    phase === 'social_1' ? 'pitch_target' : phase === 'social_2' ? 'rally_votes_against' : null
+  if (!needed) return 0
+
+  const counts = systemActionCountsThisPhase(state)
+  let resolved = 0
+  for (const actor of getAIPlayers(state)) {
+    if (resolved >= 3 || (counts[actor.id] ?? 0) >= socialConfig.maxActionsPerPlayer) continue
+    const fresh = _store.getState() as DriverState
+    const move = planAiCampaignMove(fresh, actor.id)
+    if (
+      !move ||
+      move.actionId !== needed ||
+      move.targetIds.length !== 1 ||
+      fresh.game.players.some(({ id, isUser }) => id === move.targetIds[0] && isUser)
+    )
+      continue
+    const action = getActionById(move.actionId)
+    if (
+      !action ||
+      !canAfford(actor.id, normalizeActionCosts(action, 1, true)) ||
+      !validateSocialExecution(fresh, {
+        action,
+        actorId: actor.id,
+        targetIds: move.targetIds,
+        subjectId: move.subjectId,
+        requireCompleteSelection: true,
+        allowAIOnly: true,
+      }).eligible
+    )
+      continue
+    const backgroundExchange = markBackgroundCampaign(
+      gameId,
+      fresh.social.reality,
+      { day: week, phase },
+      actor.id,
+      move.actionId,
+      move.targetIds[0],
+      move.subjectId
+    )
+    if (backgroundExchange && executeCandidate(fresh, actor, { ...move, backgroundExchange }))
+      resolved++
+  }
+  return resolved
+}
+
 export const socialAIDriver = {
   setStore,
   start,
@@ -656,6 +744,7 @@ export const socialAIDriver = {
   getStatus,
   runCurrentPhaseSynchronously,
   runStrategicCheckpoint,
+  runHousemateDecisionCheckpoint,
 }
 
 function getAIPlayers(state: DriverState): DriverPlayer[] {
@@ -865,7 +954,8 @@ function routeHumanFacingAction(
   actionId: string,
   subjectId: string | undefined,
   costs: { energy: number; influence: number; info: number },
-  sceneTargetIds?: string[]
+  sceneTargetIds?: string[],
+  backgroundExchange?: BackgroundExchange
 ): HumanRouteResult {
   if (!_store) return 'blocked'
   // Pregnancy results use a dedicated game-state action and are resolved by
@@ -900,6 +990,25 @@ function routeHumanFacingAction(
     current.social.incomingInteractions ?? [],
     scheduled
   )
+  const storyThreadId =
+    backgroundExchange?.kind === 'warning_shared' ? backgroundExchange.threadId : undefined
+  const story = storyThreadId ? current.social.reality.threads[storyThreadId] : undefined
+  const campaign = story?.backgroundExchange
+  if (
+    storyThreadId &&
+    (!campaign ||
+      campaign.sourceTargetId !== actorId ||
+      campaign.subjectId !== human.id ||
+      campaign.relays.some((relay) => relay.recipientId === human.id) ||
+      [...pending, ...(current.social.incomingInteractions ?? [])].some(
+        (entry) =>
+          entry.payload?.backgroundThreadId === storyThreadId ||
+          (entry.createdWeek === week &&
+            entry.createdPhase === phase &&
+            typeof entry.payload?.backgroundThreadId === 'string')
+      ))
+  )
+    return 'deferred'
   const strategicActions = new Set([
     'pitch_target',
     'suggest_replacement',
@@ -936,14 +1045,31 @@ function routeHumanFacingAction(
     deterministicSequence
   )
   const directDecision = getIncomingInteractionValidityRule(content.scenarioKey)?.directDecision
+  const bg = resolveLanguagePreference(current.settings?.localization?.language) === 'bg-BG'
+  const warningText =
+    campaign && subjectName
+      ? campaign.sourceActionId === 'rally_votes_against'
+        ? bg
+          ? `${subjectName} ме помоли да гласувам срещу теб. Не знам с кого още е обсъждал вота.`
+          : `${subjectName} asked me to vote you out. I don't know who else they talked to.`
+        : bg
+          ? `${subjectName} предложи да те номинират. Чух предложението, без да знам докъде е стигнало.`
+          : `${subjectName} brought your name up as a nominee. I heard the pitch, and I don't know how far it went.`
+      : undefined
   const interaction = createIncomingInteraction({
     id: `ai-action-${actionId}-${actorId}-${deterministicSequence}`,
     fromId: actorId,
     type,
-    text: content.text,
+    text: warningText ?? content.text,
     week,
     phase,
     mode,
+    ...(storyThreadId
+      ? {
+          expiresAtWeek: week,
+          deadlinePhase: phase === 'social_2' ? 'live_vote' : 'nomination_results',
+        }
+      : {}),
     payload: {
       originActionId: actionId,
       scenarioKey: content.scenarioKey,
@@ -953,6 +1079,7 @@ function routeHumanFacingAction(
       variantFamilyId: content.variantFamilyId,
       variantId: content.variantId,
       source: 'background_social',
+      ...(storyThreadId ? { backgroundThreadId: storyThreadId } : {}),
       ...(actionId === 'group_chat' ? { groupScene: true } : {}),
       ...(actionId === 'ask_safety_plan' ||
       actionId === 'ask_hold_safety' ||
@@ -1083,20 +1210,35 @@ function relationshipCandidateForPlayer(
   player: DriverPlayer
 ): CandidateMove | null {
   const at = { day: state.game.week ?? 1, phase: state.game.phase ?? 'social_1' }
+  const core = readNpcPlan(state.game, player.id)?.coreIds ?? []
+  const { reality } = state.social
+  const progressive = usesLiveSocialProgression(state.game)
+  const meeting = progressive && liveSocialStage(at.day) === 'introductions'
+  const alreadyApproached = new Set(
+    progressive
+      ? reality.events
+          .slice(-80)
+          .filter((event) => event.day === at.day && event.actorId === player.id && event.actionId)
+          .flatMap((event) => event.targetIds)
+      : []
+  )
   const target = state.game.players
     .filter(
       (candidate) =>
         candidate.id !== player.id &&
         !candidate.isUser &&
         candidate.status !== 'evicted' &&
-        candidate.status !== 'jury'
+        candidate.status !== 'jury' &&
+        !alreadyApproached.has(candidate.id)
     )
     .map((candidate) => ({
       candidate,
-      beat: planRelationshipStoryBeat(state.social.reality, {
+      beat: planRelationshipStoryBeat(reality, {
         ownerId: player.id,
         targetId: candidate.id,
         at,
+        characterAware: state.game.liveSeason?.houseStoryVersion === 2,
+        romanceEnabled: state.settings?.gameUX?.romanceStorylines !== false,
       }),
     }))
     .filter((entry): entry is { candidate: DriverPlayer; beat: NonNullable<typeof entry.beat> } =>
@@ -1104,29 +1246,44 @@ function relationshipCandidateForPlayer(
     )
     .sort(
       (left, right) =>
+        (meeting
+          ? Number(hasSpentTimeTogether(reality, player.id, left.candidate.id)) -
+            Number(hasSpentTimeTogether(reality, player.id, right.candidate.id))
+          : 0) ||
+        Number(right.beat.intent === 'RECRUIT' && core.includes(right.candidate.id)) -
+          Number(left.beat.intent === 'RECRUIT' && core.includes(left.candidate.id)) ||
         (state.social.reality.relationshipAutonomy.intents[
           `relationship-intent:${player.id}:${right.candidate.id}:${right.beat.intent}`
         ]?.continuationPressure ?? 0) -
           (state.social.reality.relationshipAutonomy.intents[
             `relationship-intent:${player.id}:${left.candidate.id}:${left.beat.intent}`
-          ]?.continuationPressure ?? 0) || left.candidate.id.localeCompare(right.candidate.id)
+          ]?.continuationPressure ?? 0) ||
+        left.candidate.id.localeCompare(right.candidate.id)
     )[0]
   if (!target) return null
-  const actionId =
-    target.beat.intent === 'RECRUIT' || target.beat.intent === 'MAINTAIN_COMMITMENT'
+  const intent = meeting ? 'CONNECT' : target.beat.intent
+  const preferredAction =
+    intent === 'RECRUIT' || (!progressive && intent === 'MAINTAIN_COMMITMENT')
       ? 'proposeAlliance'
-      : target.beat.intent === 'EXPLORE_ROMANCE' || target.beat.intent === 'MAINTAIN_ROMANCE'
+      : intent === 'EXPLORE_ROMANCE' || intent === 'MAINTAIN_ROMANCE'
         ? 'flirt'
-        : target.beat.intent === 'CONFRONT' || target.beat.intent === 'SEEK_REASSURANCE'
+        : intent === 'CONFRONT' || intent === 'SEEK_REASSURANCE'
           ? 'confront'
-          : target.beat.intent === 'REPAIR'
+          : intent === 'REPAIR'
             ? 'repair_bond'
-            : 'share_personal_story'
+            : meeting
+              ? 'compliment'
+              : 'share_personal_story'
+  const familiar = hasSpentTimeTogether(reality, player.id, target.candidate.id)
+  const actionId =
+    progressive && !canInitiateProgressiveSocialMove(at.day, preferredAction, familiar)
+      ? 'compliment'
+      : preferredAction
   return {
     actionId,
     targetIds: [target.candidate.id],
     reason: `persistent ${target.beat.storyFamily} storyline`,
-    relationshipIntent: target.beat.intent,
+    relationshipIntent: actionId === preferredAction ? intent : 'CONNECT',
   }
 }
 
@@ -1232,6 +1389,8 @@ function candidateForPlayer(
   attempt: number
 ): CandidateMove | null {
   const dramaMode = getEffectiveSocialMode(state) === 'drama'
+  const progressive = usesLiveSocialProgression(state.game)
+  const permitsRomance = state.settings?.gameUX?.romanceStorylines !== false
   const planning = withStrategicPlanningContext(
     {
       players: state.game.players,
@@ -1316,7 +1475,42 @@ function candidateForPlayer(
           atRiskActorIds: state.game.nomineeIds ?? [],
         })
       : null
-  const campaign = allianceCampaign ?? (attempt === 0 ? planAiCampaignMove(state, player.id) : null)
+  const personalCampaign = attempt === 0 ? planAiCampaignMove(state, player.id) : null
+  const opportunity = readNpcPlan(state.game, player.id)?.opportunityTargetId
+  const campaign =
+    opportunity && personalCampaign?.subjectId === opportunity
+      ? personalCampaign
+      : (allianceCampaign ?? personalCampaign)
+  const newHouseStories =
+    dramaMode && state.game.liveSeason?.houseStoryVersion === 2 && state.game.gameId
+  if (newHouseStories && attempt === 0 && !strategicNemesisAction) {
+    const background = findBackgroundSocialOpportunity({
+      seasonId: newHouseStories,
+      actorId: player.id,
+      day: state.game.week,
+      phase: state.game.phase,
+      seed: state.game.seed,
+      players: state.game.players,
+      nomineeIds: state.game.nomineeIds,
+      reality: state.social.reality,
+    })
+    if (background && (background.backgroundExchange.kind !== 'personal_check_in' || !campaign)) {
+      const action = getActionById(background.actionId)
+      if (
+        action &&
+        validateSocialExecution(state, {
+          action,
+          actorId: player.id,
+          targetIds: background.targetIds,
+          subjectId: background.subjectId,
+          requireCompleteSelection: true,
+          allowAIOnly: true,
+        }).eligible &&
+        canAfford(player.id, normalizeActionCosts(action, background.targetIds.length, dramaMode))
+      )
+        return background
+    }
+  }
   const relationshipCandidate =
     dramaMode && attempt === 0 ? relationshipCandidateForPlayer(state, player) : null
   const pregnancyTestCandidate = dramaMode
@@ -1370,6 +1564,8 @@ function candidateForPlayer(
       socialMemory: state.social.socialMemory,
       availableActionIds: Object.keys(socialConfig.actionWeights).filter((candidateId) => {
         const candidateAction = getActionById(candidateId)
+        if (progressive && !canInitiateProgressiveSocialMove(state.game.week, candidateId, true))
+          return false
         if (
           !isAISocialActionVisible(candidateId, dramaMode ? 'drama' : 'normal', voxPopuliActive)
         ) {
@@ -1395,6 +1591,7 @@ function candidateForPlayer(
     !pregnancyTestCandidate &&
     !dramaMove &&
     !campaign &&
+    (!progressive || liveSocialStage(state.game.week) !== 'introductions') &&
     allianceBias >= 20 &&
     policyActionId !== 'proposeAlliance' &&
     (_tickCount + attempt + player.id.length) % 5 === 0
@@ -1446,6 +1643,20 @@ function candidateForPlayer(
     subjectId = selected[1]
   }
 
+  if (
+    (!permitsRomance && actionId === 'flirt') ||
+    (progressive &&
+      !canInitiateProgressiveSocialMove(
+        state.game.week,
+        actionId,
+        targetIds.length > 0 &&
+          targetIds.every((targetId) =>
+            hasSpentTimeTogether(state.social.reality, player.id, targetId)
+          )
+      ))
+  )
+    return null
+
   const eligibility = validateSocialExecution(state, {
     action,
     actorId: player.id,
@@ -1471,6 +1682,23 @@ function candidateForPlayer(
       dramaMove?.reason ??
       `contextual policy attempt ${attempt + 1}`,
     relationshipIntent: relationshipCandidate?.relationshipIntent,
+    ...(campaign &&
+    newHouseStories &&
+    actionId === campaign.actionId &&
+    targetIds.length === 1 &&
+    !state.game.players.find(({ id }) => id === targetIds[0])?.isUser
+      ? {
+          backgroundExchange: markBackgroundCampaign(
+            newHouseStories,
+            state.social.reality,
+            { day: state.game.week, phase: state.game.phase },
+            player.id,
+            actionId,
+            targetIds[0],
+            subjectId
+          ),
+        }
+      : {}),
   }
 }
 
@@ -1494,7 +1722,8 @@ function executeCandidate(
       candidate.actionId,
       candidate.subjectId,
       costs,
-      [primaryTarget.id]
+      [primaryTarget.id],
+      candidate.backgroundExchange
     )
     if (route === 'scheduled') return true
     if (route === 'blocked' || route === 'deferred') return false

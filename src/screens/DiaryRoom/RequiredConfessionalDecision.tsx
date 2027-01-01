@@ -189,6 +189,8 @@ function ConfirmTray({
       </div>
       <button
         className="rcd-confirm__button"
+        data-press-feedback="accent"
+        aria-busy={committing || undefined}
         type="button"
         disabled={disabled || committing}
         onClick={onConfirm}

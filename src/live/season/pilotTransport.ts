@@ -21,7 +21,11 @@ export const liveSeasonPilotOrigin =
     ? origin
     : null
 
-export async function fetchLiveSeasonPilot(path: string, init?: RequestInit): Promise<Response> {
+export async function fetchLiveSeasonPilot(
+  path: string,
+  init?: RequestInit,
+  beforeSend?: () => void
+): Promise<Response> {
   if (!liveSeasonPilotOrigin || !path.startsWith('/live-season/'))
     throw new Error('server_unavailable')
   const token = await withBackendAuthLock('player_account', async (client) => {
@@ -53,6 +57,7 @@ export async function fetchLiveSeasonPilot(path: string, init?: RequestInit): Pr
   if (project && liveSeasonPilotOrigin === `${project.url}/functions/v1`)
     headers.set('apikey', project.key)
   headers.set('Authorization', `Bearer ${token}`)
+  beforeSend?.()
   return fetch(liveSeasonPilotOrigin + path, {
     ...init,
     headers,

@@ -418,18 +418,22 @@ export function maybeExposeRealityAlliance(
 
   alliance.secrecy = 0
   const factId = `fact:alliance-exposed:${alliance.id}:${alliance.rosterRevision ?? 0}:${at.day}`
-  const sourceActorId = state.events.find((event) => event.id === sourceEventId)?.actorId
+  const source = state.events.find((event) => event.id === sourceEventId)
   const event = appendRealityEvent(state, {
     ...at,
     type: 'ALLIANCE_PUBLICLY_EXPOSED',
-    actorId: sourceActorId ?? alliance.leaderIds[0] ?? alliance.memberIds[0],
+    actorId: source?.actorId ?? alliance.leaderIds[0] ?? alliance.memberIds[0],
     targetIds: [],
     participantIds: [...alliance.memberIds],
     witnessIds: [],
     visibility: 'HOUSE_PUBLIC',
     outcome: 'SYSTEM',
     reason: `alliance_exposed:${alliance.id}:${sourceEventId}`,
-    tags: ['ALLIANCE', 'EXPOSURE'],
+    tags: [
+      'ALLIANCE',
+      'EXPOSURE',
+      ...(source?.type === 'ALLIANCE_LEAKED' ? ['ATTRIBUTED_LEAK'] : []),
+    ],
     relatedFactIds: [factId],
     relatedPromiseIds: [...alliance.sharedPromiseIds],
     relatedThreadIds: [],

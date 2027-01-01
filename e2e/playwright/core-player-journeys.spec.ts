@@ -290,7 +290,7 @@ async function resolveCompetitionThroughPlayerControls(page: Page, phase: string
   const continueWithResult = page.getByRole('button', { name: /Continue.*▶/ })
   await expect(closeResults.or(continueWithResult).first()).toBeVisible()
   if (await closeResults.isVisible()) {
-    await closeResults.evaluate((button) => (button as HTMLButtonElement).click())
+    await closeResults.click()
   } else {
     await continueWithResult.click()
   }
@@ -756,6 +756,28 @@ test.describe('Real player core journeys', () => {
   }) => {
     await startFreshCampaign(page, 'Navigation Player')
     await skipOpeningTour(page)
+
+    await page.getByRole('button', { name: /^Confessional/ }).click()
+    const tabs = page.getByRole('tablist', { name: 'Confessional views' })
+    const confess = tabs.getByRole('tab', { name: 'Confess' })
+    const wallet = tabs.getByRole('tab', { name: 'Wallet' })
+    await expect(confess).toBeInViewport({ ratio: 0.99 })
+    await expect(wallet).toBeInViewport({ ratio: 0.99 })
+    await wallet.click()
+    await expect(wallet).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('region', { name: 'Eyeros wallet and powers' })).toBeVisible()
+    const body = page.locator('.diary-room__body')
+    const tabBounds = (await tabs.boundingBox())!
+    const bodyBounds = (await body.boundingBox())!
+    expect(tabBounds.y + tabBounds.height).toBeLessThanOrEqual(bodyBounds.y + 1)
+    await body.evaluate((element) => {
+      element.scrollTop = element.scrollHeight
+    })
+    await expect(confess).toBeInViewport({ ratio: 0.99 })
+    await expect(wallet).toBeInViewport({ ratio: 0.99 })
+    await confess.click()
+    await expect(confess).toHaveAttribute('aria-selected', 'true')
+    await page.getByRole('button', { name: 'Go back', exact: true }).click()
 
     await openRulesFromGame(page)
     await expect(page.getByRole('heading', { name: 'How to Play' })).toBeVisible()

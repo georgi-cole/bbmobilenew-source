@@ -2,7 +2,7 @@ import type { AppDispatch, RootState } from '../../store/store'
 import { markLiveSeasonReplyApplied, spendWeekendSocialResources } from '../../store/gameSlice'
 import { applyEnergyDelta, recordSocialAction } from '../../social/socialSlice'
 import { isUnrequestedSocialIntent } from './personalDisclosure'
-import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
+import { buildLiveSeasonContext } from './context'
 import {
   executeLiveConversationCommand,
   readPrivateGameVotePromise,
@@ -10,8 +10,14 @@ import {
 } from './commands'
 import { recordLiveConversationEntry } from './conversationState'
 import { applyLiveSeasonReplyEffect } from './effects'
+import { readOwnAllianceDeparture } from './allianceDeparture'
 import { canApplyLiveSeasonReply } from './receiptScope'
-import type { LiveSeasonReplyEffect, LiveSeasonReplyReceipt } from './protocol'
+import {
+  matchesLiveSeasonContextKey,
+  type LiveSeasonContext,
+  type LiveSeasonReplyEffect,
+  type LiveSeasonReplyReceipt,
+} from './protocol'
 import { normalizeLivePrivateIntent, type LiveConversationEntry } from './conversationTypes'
 import { conversationWithoutVotePromise, votePromiseQuestion } from './votePromiseIntent'
 import { getLiveSocialResources, liveChatSocialEnergyNotice } from './socialResources'
@@ -54,7 +60,8 @@ export function applyLiveConversationReceipt(
   dispatch: AppDispatch,
   getState: () => RootState,
   receipt: LiveSeasonReplyReceipt,
-  userText?: string
+  userText?: string,
+  sentContext?: LiveSeasonContext
 ): LiveConversationEntry | null {
   const state = getState()
   const live = state.game.liveSeason
@@ -63,6 +70,15 @@ export function applyLiveConversationReceipt(
   if (existing) return existing
   if (live.appliedReplyIds.includes(receipt.requestId)) return null
   const context = buildLiveSeasonContext(state, receipt.targetId, '', receipt.allianceId)
+  // Match the exact representation negotiated when this turn was first sent.
+  if (context && sentContext && sentContext.publishedResults === undefined)
+    delete context.publishedResults
+  if (
+    context?.expansionRules?.format === 'cupid_broken' &&
+    sentContext &&
+    !sentContext.expansionRules
+  )
+    delete context.expansionRules
   const entry: LiveConversationEntry = {
     id: `live:${receipt.seasonId}:${receipt.requestId}`,
     requestId: receipt.requestId,
@@ -85,7 +101,7 @@ export function applyLiveConversationReceipt(
       JSON.stringify([...(receipt.audienceIds ?? [])].sort()) !==
         JSON.stringify([...context.alliance.memberIds].sort())) ||
     !canApplyLiveSeasonReply(state.game, receipt) ||
-    getLiveSeasonContextKey(context) !== receipt.contextKey
+    !matchesLiveSeasonContextKey(context, receipt.contextKey)
   ) {
     const stale: LiveConversationEntry = {
       ...entry,
@@ -120,6 +136,37 @@ export function applyLiveConversationReceipt(
     if (getState().game.weekendInterlude?.active)
       dispatch(spendWeekendSocialResources({ energy, influence: 0, info: 0 }))
     else dispatch(applyEnergyDelta({ playerId: context.humanId, delta: -energy }))
+  }
+
+  if (
+    receipt.kind === 'chat' &&
+    receipt.intent?.kind === 'alliance' &&
+    receipt.intent.actionId === 'leave'
+  ) {
+    const group = context.actor.sharedAlliances?.find(({ id }) => id === receipt.intent?.allianceId)
+    if (group && readOwnAllianceDeparture(userText ?? '')) {
+      const offer: LiveConversationEntry = {
+        ...entry,
+        intent: receipt.intent,
+        status: 'pending',
+        replySpeaker: 'housemate',
+        confirmAllianceLeave: true,
+        reply:
+          context.language === 'bg'
+            ? 'Разбирам. Потвърди, ако решението ти е окончателно.'
+            : 'I hear you. Confirm when you’re ready to make it official.',
+      }
+      dispatch(markLiveSeasonReplyApplied(receipt))
+      dispatch(recordLiveConversationEntry({ seasonId: receipt.seasonId, entry: offer }))
+      return offer
+    }
+    entry.reply =
+      context.language === 'bg'
+        ? 'Кажи кой от вас иска да напусне съюза.'
+        : 'Tell me who wants to leave the alliance.'
+    dispatch(markLiveSeasonReplyApplied(receipt))
+    dispatch(recordLiveConversationEntry({ seasonId: receipt.seasonId, entry }))
+    return entry
   }
 
   const proposedIntent = receipt.intent
@@ -160,7 +207,8 @@ export function applyLiveConversationReceipt(
       intent,
       userText ?? '',
       context.humanId,
-      context.alliance ? undefined : receipt.targetId
+      context.alliance ? undefined : receipt.targetId,
+      context.cast
     )
   ) {
     dispatch(markLiveSeasonReplyApplied(receipt))

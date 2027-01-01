@@ -125,7 +125,20 @@ export interface PublicFeedEntry {
   priority?: number
 }
 
+export interface PublicStanding {
+  playerId: string
+  approval: number
+  previousApproval: number
+}
+
+export interface PublishedAudienceStandings {
+  gameId: string
+  day: number
+  standings: PublicStanding[]
+}
+
 export interface PublicOpinionState {
+  publishedStandings?: PublishedAudienceStandings
   /** Bounded, persisted provenance receipts; missing in legacy saves. */
   socialStoryReceipts?: Record<string, true>
   profiles: Record<string, PlayerPublicProfile>

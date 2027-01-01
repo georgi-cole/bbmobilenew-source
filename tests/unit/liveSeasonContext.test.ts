@@ -182,17 +182,17 @@ describe('LIVE actor context from the real game', () => {
       expect.objectContaining({
         actorId: 'lia',
         targetIds: ['ali', 'nova'],
-        detail: 'Opening nominations were announced.',
+        detail: 'lia presented ali, nova as nominees.',
       }),
       expect.objectContaining({
         actorId: 'rae',
         targetIds: ['ali'],
-        detail: 'Used Safety to save the listed housemates.',
+        detail: 'rae used Safety on ali and took them off the block.',
       }),
       expect.objectContaining({
         actorId: 'lia',
         targetIds: ['finn'],
-        detail: 'These housemates were added as replacements.',
+        detail: 'lia presented finn as nominees.',
       }),
     ])
     expect(lia.events.at(-1)?.kind).toBe('LIVE_CONVERSATION')

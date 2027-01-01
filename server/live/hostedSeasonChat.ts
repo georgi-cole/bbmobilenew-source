@@ -11,6 +11,7 @@ import {
 } from '../../src/live/budget'
 import {
   getLiveSeasonContextKey,
+  matchesLiveSeasonContextKey,
   getVipGameDayReplyLimit,
   isLiveSeasonChatPhase,
   LIVE_REPLY_AD_REWARD,
@@ -38,6 +39,7 @@ import {
   buildLiveConfessionalInput,
   buildLiveIncomingReplyInput,
   buildLiveSeasonChatInput,
+  getGroundedLiveDialogueText,
   isActiveHousemateCount,
   isLiveSeasonDay,
   isLiveSeasonId,
@@ -51,6 +53,7 @@ import {
 } from './seasonChatContext'
 import { boundedJson, fingerprint } from './seasonChatWire'
 import { isRepeatedLiveChat, type LiveChatSafetyTurn } from './liveChatSafety'
+import { prepareLiveGroupSponsorship } from './liveGroupSponsorship'
 
 type Turn = LiveSeasonChatRequest | LiveSeasonConfessionalRequest | LiveSeasonIncomingReplyRequest
 type Outcome =
@@ -383,6 +386,9 @@ function status(
     seasonId,
     csrfToken: 'bearer',
     available: !reason,
+    directedConversationMoves: true,
+    publishedResultsVersion: 1,
+    expansionRulesVersion: 1,
     ...(reason ? { reason } : {}),
     provider: primary,
     model: LIVE_PREVIEW_CHAT_PROVIDERS[primary].model,
@@ -709,6 +715,31 @@ export function createHostedSeasonChat({
     const promoCosts: Partial<Record<LiveSeasonProvider, number | null>> = {}
     const promoBlocked = new Set<LiveSeasonProvider>()
 
+    const grounded =
+      turn.kind === 'chat'
+        ? (prepareLiveGroupSponsorship(turn, history)?.text ??
+          getGroundedLiveDialogueText(turn, history))
+        : undefined
+    if (grounded)
+      return {
+        outcome: prepareOutcome(
+          turn,
+          JSON.stringify({
+            reply: grounded,
+            effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
+          }),
+          undefined,
+          history
+        ),
+        cost,
+        rejectedKey,
+        cooldown,
+        geminiQuotaUntil,
+        openaiCooldown,
+        promoCosts,
+        promoBlocked,
+      }
+
     function recordAttempt(parsed: ReturnType<typeof previewChatProviderResult>) {
       cost = cost === null || parsed.costMicroEur === null ? null : cost + parsed.costMicroEur
       outcome =
@@ -937,6 +968,15 @@ export function createHostedSeasonChat({
       currentStatus(state, seasonId, day, vip, activeHousemates)
     const render = (state: HostedLiveState, outcome: Outcome, revoked = false) => {
       const current = chatStatus(state)
+      if (
+        'receipt' in outcome &&
+        isDialogueTurn(turn) &&
+        matchesLiveSeasonContextKey(turn.context, outcome.receipt.contextKey)
+      ) {
+        const contextKey = getLiveSeasonContextKey(turn.context)
+        if (outcome.receipt.contextKey !== contextKey)
+          outcome = { ...outcome, receipt: { ...outcome.receipt, contextKey } }
+      }
       return json({ ...outcome, chat: revoked ? suspended(current) : current })
     }
     const reject = (state: HostedLiveState, reason: string, code = 409) => {

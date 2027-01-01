@@ -22,7 +22,20 @@ import challengeReducer, {
   setPendingChallenge,
 } from '../../src/store/challengeSlice'
 import profilesReducer, { type ProfilesState } from '../../src/store/profilesSlice'
-import socialReducer from '../../src/social/socialSlice'
+import socialReducer, {
+  pushIncomingInteraction,
+  replaceRealityDomain,
+} from '../../src/social/socialSlice'
+import { getIncomingInteractionResponseOptions } from '../../src/social/incomingInteractionPresentation'
+import { createIncomingInteraction } from '../../src/social/incomingInteractionFactory'
+import { respondToIncomingInteraction } from '../../src/social/incomingInteractions'
+import { createRealityAlliance } from '../../src/social/reality/relationshipForms'
+import { getRealityRelationship } from '../../src/social/reality/relationships'
+import { createInitialRealityDomainState } from '../../src/social/reality/state'
+import {
+  acceptedSafetyEffortOffers,
+  LIVE_SAFETY_EFFORT_OFFER,
+} from '../../src/social/liveSafetyEffort'
 import settingsReducer, { DEFAULT_SETTINGS, setGameUX } from '../../src/store/settingsSlice'
 import publicOpinionReducer from '../../src/publicOpinion/publicOpinionSlice'
 import GameScreen from '../../src/screens/GameScreen/GameScreen'
@@ -320,6 +333,86 @@ describe('challenge flow – phase transition dispatch', () => {
 })
 
 describe('challenge flow – startChallenge thunk', () => {
+  it.each(['kian', 'lux'])('honors %s’s offer if both still play for Safety', (allyId) => {
+    const game = gameReducer(undefined, { type: '@@INIT' })
+    const human = game.players.find(({ isUser }) => isUser)!
+    const ally = game.players.find(({ id }) => id === allyId) ?? {
+      ...game.players.find(({ isUser }) => !isUser)!,
+      id: allyId,
+    }
+    const rival = game.players.find(({ id, isUser }) => !isUser && id !== ally.id)!
+    const participants = [human.id, ally.id, rival.id]
+    const store = makeStoreWithGame({
+      mode: 'classic',
+      status: 'active',
+      week: 6,
+      phase: 'nomination_results',
+      liveSeason: { enabled: true, version: 1, houseStoryVersion: 2, weekendsEnabled: false },
+      nomineeIds: [human.id, rival.id],
+      players: [
+        { ...human, status: 'nominated' },
+        { ...ally, status: 'active' },
+        { ...rival, status: 'nominated' },
+      ],
+    })
+    const domain = createInitialRealityDomainState()
+    createRealityAlliance(domain, {
+      id: 'safety-allies',
+      founderIds: [ally.id, human.id],
+      memberIds: [],
+      purpose: 'Trade strategic reads',
+      at: { day: 4, phase: 'social_1' },
+    })
+    getRealityRelationship(domain, ally.id, human.id).trust = 48
+    store.dispatch(replaceRealityDomain(domain))
+    const incoming = createIncomingInteraction({
+      id: 'ease-off-for-safety',
+      fromId: ally.id,
+      type: 'deal_offer',
+      text: 'I can ease off in Safety if you still need it.',
+      week: 6,
+      phase: 'nomination_results',
+      mode: 'drama',
+      responsePolicy: 'optional',
+      payload: { scenarioKey: LIVE_SAFETY_EFFORT_OFFER, subjectId: human.id },
+    })
+    store.dispatch(pushIncomingInteraction(incoming))
+    const option = getIncomingInteractionResponseOptions('deal_offer', incoming).find(
+      ({ label }) => label === 'Take the offer'
+    )!
+    dispatchThunk(
+      store,
+      respondToIncomingInteraction({ interactionId: incoming.id, choiceId: option.id })
+    )
+    expect(store.getState().social.incomingInteractions[0]).toMatchObject({
+      resolvedWith: 'accept',
+      resolutionOrigin: 'player',
+      receipt: { kind: 'gameplay' },
+    })
+    expect(store.getState().social.commitments).toHaveLength(0)
+    store.dispatch(setPhase('pos_comp'))
+    const { game: safety, social } = store.getState()
+    expect(
+      acceptedSafetyEffortOffers(
+        { ...safety, nomineeIds: [rival.id] },
+        social.reality,
+        social.incomingInteractions,
+        participants
+      ).size
+    ).toBe(0)
+    dispatchThunk(
+      store,
+      startChallenge(33, participants, { forceGameKey: 'quickTap', prizeType: 'POS' })
+    )
+    const challenge = store.getState().challenge.pending!
+    expect(challenge.competitionIntents?.[ally.id]).toBe('throw')
+    expect(challenge.participants).toEqual(participants)
+    expect(challenge.forcedWinnerId).toBeUndefined()
+    expect(challenge.aiRuntime?.profiles[ally.id].base.overall).toBeLessThan(
+      ally.competitionProfile?.overall ?? 50
+    )
+  })
+
   it('populates challenge.pending with a GameRegistryEntry', () => {
     const store = makeStore()
     const seed = 42

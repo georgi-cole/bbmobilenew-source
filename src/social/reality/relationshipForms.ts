@@ -11,7 +11,7 @@ import { reconcileConvergedAllianceRosters } from './allianceRosterConvergence'
 import { remember } from './memory'
 import { applyRealityRelationshipChange, getRealityRelationship } from './relationships'
 import { enforceNemesisAllianceConsistency, recordGroundedJealousy } from './relationshipAutonomy'
-import { getRealityBetrayalStatus } from './relationshipFacts'
+import { openRealityAllianceBreaches } from './relationshipFacts'
 import {
   allianceKind,
   getCurrentPact,
@@ -22,6 +22,7 @@ import {
 } from './allianceIdentity'
 import type {
   RealityAlliance,
+  RealityAllianceStrategy,
   RealityClock,
   RealityDomainState,
   RealityGrievance,
@@ -454,16 +455,9 @@ export function removeRealityAllianceMember(
   const formerMemberIds = [...alliance.memberIds]
   const justifyingBetrayal =
     input.kind === 'VOLUNTARY' || input.kind === 'DEFECTION'
-      ? [...state.events]
-          .reverse()
-          .find(
-            (entry) =>
-              entry.type === 'ALLIANCE_BETRAYAL' &&
-              entry.allianceId === alliance.id &&
-              entry.targetIds.includes(input.memberId) &&
-              entry.actorId &&
-              getRealityBetrayalStatus(state, input.memberId, entry.actorId) === 'UNRESOLVED'
-          )
+      ? openRealityAllianceBreaches(state, alliance.id).find((entry) =>
+          entry.targetIds.includes(input.memberId)
+        )
       : undefined
   const eventType =
     input.kind === 'EXPELLED'
@@ -488,6 +482,8 @@ export function removeRealityAllianceMember(
     ...input.at,
     type: eventType,
     allianceDepartureReason: departureReason,
+    allianceBreachEventId:
+      justifyingBetrayal?.id ?? (input.kind === 'EXPELLED' ? input.sourceEventId : undefined),
     allianceId: alliance.id,
     actorId: input.actorId,
     targetIds: [input.memberId],
@@ -824,10 +820,23 @@ export function recordRealityAllianceBetrayal(
     sourceEventId: string
     allianceId?: string
     voluntaryAlliedNomination?: boolean
+    humanActorIds?: readonly string[]
   }
 ): RealityAlliance[] {
   const affected: RealityAlliance[] = []
   const ending: RealityAlliance[] = []
+  const breachIds = new Map<string, string>()
+  const source = state.events.find((event) => event.id === input.sourceEventId)
+  const socialMove =
+    source?.actionId === 'betray'
+      ? 'WITHDREW_SUPPORT'
+      : source?.actionId === 'break_alliance'
+        ? 'BROKE_PACT'
+        : undefined
+  const publicSavedIds =
+    source?.type === 'CEREMONY_SAFETY_USED' && source.visibility === 'CEREMONY_PUBLIC'
+      ? [...source.targetIds]
+      : undefined
   let pairConsequenceRecorded = state.events.some(
     (event) =>
       event.type === 'ALLIANCE_BETRAYAL' &&
@@ -907,6 +916,9 @@ export function recordRealityAllianceBetrayal(
       )
     )
       ending.push(alliance)
+    const priorBreach = openRealityAllianceBreaches(state, alliance.id).find(
+      (entry) => entry.actorId === input.targetId && entry.targetIds.includes(input.actorId)
+    )
 
     alliance.memberCommitment[input.actorId] = clamp01(
       (alliance.memberCommitment[input.actorId] ?? 0.5) - severity
@@ -926,7 +938,13 @@ export function recordRealityAllianceBetrayal(
       ...input.at,
       type: 'ALLIANCE_BETRAYAL',
       allianceId: alliance.id,
-      allianceBetrayal: { kind: input.kind, sourceEventId: input.sourceEventId },
+      allianceBetrayal: {
+        kind: input.kind,
+        sourceEventId: input.sourceEventId,
+        ...(socialMove ? { socialMove } : {}),
+        ...(publicSavedIds ? { publicSavedIds } : {}),
+        ...(priorBreach ? { priorBreachEventId: priorBreach.id } : {}),
+      },
       actorId: input.actorId,
       targetIds: [input.targetId],
       participantIds: [...alliance.memberIds],
@@ -946,6 +964,43 @@ export function recordRealityAllianceBetrayal(
       publicEligible: false,
       juryEligible: true,
     })
+    breachIds.set(alliance.id, betrayalEvent.id)
+
+    if (
+      allianceKind(alliance) === 'GROUP' &&
+      input.kind !== 'VOTE' &&
+      source &&
+      (socialMove || source.visibility === 'CEREMONY_PUBLIC')
+    ) {
+      appendRealityEvent(state, {
+        ...input.at,
+        type: 'ALLIANCE_BREACH_CONFRONTATION',
+        allianceId: alliance.id,
+        allianceBreachEventId: betrayalEvent.id,
+        actorId: input.actorId,
+        targetIds: [input.targetId],
+        participantIds: [...alliance.memberIds],
+        witnessIds: [],
+        visibility: 'GROUP_VISIBLE',
+        outcome: 'SYSTEM',
+        reason: betrayalEvent.id,
+        tags: [
+          'ALLIANCE',
+          'CONFRONTATION',
+          ...(input.humanActorIds && !input.humanActorIds.includes(input.actorId)
+            ? ['ACCUSED_NPC']
+            : []),
+          ...(input.humanActorIds && !input.humanActorIds.includes(input.targetId)
+            ? ['HARMED_NPC']
+            : []),
+        ],
+        relatedFactIds: [],
+        relatedPromiseIds: [],
+        relatedThreadIds: [],
+        publicEligible: false,
+        juryEligible: true,
+      })
+    }
 
     if (!pairConsequenceRecorded)
       applyRealityRelationshipChange(state, {
@@ -1026,6 +1081,7 @@ export function recordRealityAllianceBetrayal(
       if (memberId !== input.actorId && memberId !== input.targetId && !witnesses.has(memberId))
         witnesses.set(memberId, alliance)
   for (const [witnessId, alliance] of witnesses) {
+    if (input.humanActorIds?.includes(witnessId)) continue
     if (
       state.events.some(
         (entry) =>
@@ -1045,6 +1101,7 @@ export function recordRealityAllianceBetrayal(
       ...input.at,
       type: 'ALLIANCE_BETRAYAL_REACTION',
       allianceId: alliance.id,
+      allianceBreachEventId: breachIds.get(alliance.id),
       actorId: witnessId,
       targetIds: [input.targetId, input.actorId],
       participantIds: [...alliance.memberIds],
@@ -1615,6 +1672,8 @@ export function holdRealityAllianceStrategyMeeting(
     planIds: string[]
     agenda: string
     consultationSummary?: string
+    recommendations?: RealityAllianceStrategy['recommendations']
+    safety?: RealityAllianceStrategy['safety']
     at: RealityClock
     sourceEventId?: string
     excusedAbsentIds?: string[]
@@ -1651,13 +1710,18 @@ export function holdRealityAllianceStrategyMeeting(
     refreshRealityAllianceLifecycle(alliance)
   }
 
+  const attendees = new Set(input.attendeeIds.filter((id) => alliance.memberIds.includes(id)))
+  const targetIds = new Set(input.targetIds)
+  const fallbackTargetIds = [...new Set(input.fallbackTargetIds ?? [])].filter(
+    (id) => !targetIds.has(id)
+  )
   appendRealityEvent(state, {
     ...input.at,
     type: 'ALLIANCE_STRATEGY_MEETING',
     allianceId: alliance.id,
     actorId: input.callerId,
-    targetIds: [...new Set([...input.targetIds, ...(input.fallbackTargetIds ?? [])])],
-    participantIds: [...new Set(input.attendeeIds)],
+    targetIds: [...targetIds, ...fallbackTargetIds],
+    participantIds: [...attendees],
     witnessIds: [],
     visibility: 'GROUP_VISIBLE',
     outcome: 'SUCCESS',
@@ -1665,6 +1729,22 @@ export function holdRealityAllianceStrategyMeeting(
     ...(input.consultationSummary
       ? { allianceConsultationSummary: input.consultationSummary }
       : {}),
+    allianceStrategy: {
+      agenda: input.agenda,
+      targetIds: [...targetIds],
+      fallbackTargetIds,
+      ...(input.safety
+        ? {
+            safety: {
+              ...input.safety,
+              advice: input.safety.advice.filter(({ advisorId }) => attendees.has(advisorId)),
+            },
+          }
+        : {}),
+      recommendations: (input.recommendations ?? [])
+        .filter(({ advisorId }) => attendees.has(advisorId))
+        .map(({ advisorId, targetIds }) => ({ advisorId, targetIds: [...new Set(targetIds)] })),
+    },
     tags: ['ALLIANCE', 'STRATEGY', 'MEETING'],
     relatedFactIds: [],
     relatedPromiseIds: [...alliance.sharedPromiseIds],
@@ -1893,7 +1973,26 @@ export function leakRealityAlliance(
   } else if (alliance.fractureRisk >= 0.72) {
     alliance.status = 'FRACTURED'
   }
-  maybeExposeRealityAlliance(state, alliance.id, at, event.id)
+  const exposure = maybeExposeRealityAlliance(state, alliance.id, at, event.id)
+  const harmed =
+    alliance.leaderIds.find((id) => id !== leakerId) ??
+    alliance.memberIds.find((id) => id !== leakerId)
+  if (
+    exposure?.sourceEventId &&
+    harmed &&
+    state.events.some(
+      (entry) => entry.id === exposure.sourceEventId && entry.reason.endsWith(`:${event.id}`)
+    )
+  ) {
+    recordRealityAllianceBetrayal(state, {
+      actorId: leakerId,
+      targetId: harmed,
+      kind: 'SOCIAL_BETRAYAL',
+      at,
+      sourceEventId: exposure.sourceEventId,
+      allianceId: alliance.id,
+    })
+  }
 }
 
 export interface RomanceSettings {

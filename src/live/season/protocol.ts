@@ -1,4 +1,10 @@
 import type { LiveConversationIntent, LiveConversationMoves } from './conversationTypes'
+import type { SafetyDecisionReason } from '../../ai/safetyDecision'
+import type { LohDecisionStage } from '../../social/lohReplacementWindow'
+import type { PublishedResult } from '../../types/publishedResult'
+import type { HousemateMood } from '../../social/housemateCharacter'
+
+export const MAX_LIVE_PUBLISHED_RESULTS = 16
 
 /** Shared transport for the opt-in, loopback full-season playtest. No credentials in saves. */
 export type LiveSeasonProvider = 'gemini' | 'openai'
@@ -37,6 +43,44 @@ export interface LiveSeasonCastMember {
   combinedTwins?: boolean
 }
 
+export interface LiveSeasonIncomingOrigin {
+  kind: string
+  scenarioKey?: string
+  purpose?: 'protection' | 'warning' | 'strategy' | 'intel' | 'relationship'
+  subjectId?: string
+  basis?: 'risk_read' | 'public_nomination' | 'witnessed_campaign' | 'confidential_campaign'
+  sourceId?: string
+}
+
+export interface LiveSeasonIncomingTopic extends LiveSeasonIncomingOrigin {
+  requestId: string
+  openedAfterRequestId?: string
+  day: number
+  phase: string
+  text: string
+  status: 'open' | 'resolved' | 'recorded'
+  detail?: string
+}
+
+export interface LiveNominationRules {
+  automaticNomineeId?: string
+  opening?: { slots: number; allChoicesRequired: boolean }
+  forcedOwnNomineeIds?: string[]
+  publicSavedId?: string
+  finalFourSafetyDecides?: true
+}
+
+export type LiveExpansionRules =
+  | {
+      format: 'vox'
+      finalFour: boolean
+      immunityId?: string
+      automaticNomineeId?: string
+      finaleStage?: 'showcase' | 'ready' | 'recap' | 'final_vote'
+    }
+  | { format: 'cupid'; pairs: [string, string][] }
+  | { format: 'cupid_broken' }
+
 export interface LiveSeasonContext {
   seasonId: string
   day: number
@@ -56,6 +100,11 @@ export interface LiveSeasonContext {
   cast: LiveSeasonCastMember[]
   activeIds: string[]
   lohId: string | null
+  nominationStage?: LohDecisionStage
+  nominationRules?: LiveNominationRules
+  expansionRules?: LiveExpansionRules
+  publishedResults?: PublishedResult[]
+  housemateMood?: HousemateMood
   nomineeIds: string[]
   safetyWinnerId: string | null
   safetySavedId: string | null
@@ -105,6 +154,14 @@ export interface LiveSeasonContext {
       targetIds: string[]
       outcome: string
       detail?: string
+      incidentId?: string
+      allianceStrategy?: {
+        agenda: string
+        targetIds: string[]
+        fallbackTargetIds: string[]
+        recommendations: Array<{ advisorId: string; targetIds: string[] }>
+      }
+      safetySaveChoices?: Array<{ targetId: string; reason: SafetyDecisionReason }>
     }>
     memories: Array<{
       day: number
@@ -129,6 +186,8 @@ export interface LiveSeasonContext {
       targetId: string | null
       askCount: number
     }
+    incomingTopic?: LiveSeasonIncomingTopic
+    ownPacts?: Array<{ partnerId: string; knownToListener: boolean }>
     incomingOffers?: Array<{
       id: string
       kind: string
@@ -167,6 +226,7 @@ export interface LiveSeasonContext {
       reply: string
       status: string
       speakerId?: string
+      powerDecision?: { kind: 'nomination' | 'safety'; current: boolean }
       allianceId?: string
       audienceIds?: string[]
     }>
@@ -226,8 +286,11 @@ export interface LiveSeasonStatus {
   seasonId: string
   csrfToken: string
   available: boolean
+  directedConversationMoves?: true
+  publishedResultsVersion?: 1
+  expansionRulesVersion?: 1
   reason?: string
-  provider: LiveSeasonProvider
+  provider: LiveSeasonProvider | 'local'
   model: string
   configured: boolean
   managedConnection?: boolean
@@ -370,8 +433,25 @@ export function hasLivePublicNominationResult(phase: string): boolean {
   return LIVE_PUBLIC_NOMINATION_PHASES.has(phase)
 }
 
+export function liveRevealedNomineeIds(context: LiveSeasonContext): string[] {
+  const awaitingBlock = context.phase === 'nomination_results' && !context.nomineeIds.length
+  if (
+    !awaitingBlock &&
+    (hasLivePublicNominationResult(context.phase) || context.phase === 'final3_decision')
+  ) {
+    return context.nomineeIds
+  }
+  const expansion = context.expansionRules
+  return expansion?.format === 'vox' && expansion.automaticNomineeId
+    ? [expansion.automaticNomineeId]
+    : []
+}
+
 /** Exact public decision scope; no hashing collisions or browser/server clocks involved. */
-export function getLiveSeasonContextKey(context: LiveSeasonContext): string {
+export function getLiveSeasonContextKey(
+  context: LiveSeasonContext,
+  includeMissingNominationRules = false
+): string {
   return JSON.stringify([
     context.seasonId,
     context.day,
@@ -383,6 +463,10 @@ export function getLiveSeasonContextKey(context: LiveSeasonContext): string {
     context.activeIds,
     context.lohId,
     context.nomineeIds,
+    // Installed clients that omit the new facts expect the original field positions.
+    ...(context.nominationRules || includeMissingNominationRules
+      ? [context.nominationRules ?? null]
+      : []),
     context.safetyWinnerId,
     context.safetySavedId,
     context.immuneIds,
@@ -398,5 +482,29 @@ export function getLiveSeasonContextKey(context: LiveSeasonContext): string {
     context.alliance
       ? [context.alliance.id, context.alliance.name, [...context.alliance.memberIds].sort()]
       : null,
+    ...(context.publishedResults?.length
+      ? [
+          context.publishedResults.map((result) => [
+            result.id,
+            result.day,
+            result.phase,
+            result.kind,
+            result.actorIds,
+            result.targetIds,
+            result.holderIds ?? [],
+            result.lastPlaceId ?? null,
+            result.contestPart ?? null,
+          ]),
+        ]
+      : []),
+    ...(context.expansionRules ? [Object.entries(context.expansionRules).sort()] : []),
   ])
+}
+
+/** Accept receipts issued during the rollout that inserted a slot for absent rules. */
+export function matchesLiveSeasonContextKey(context: LiveSeasonContext, key: string): boolean {
+  return (
+    key === getLiveSeasonContextKey(context) ||
+    (context.nominationRules === undefined && key === getLiveSeasonContextKey(context, true))
+  )
 }

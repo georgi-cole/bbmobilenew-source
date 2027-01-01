@@ -1,4 +1,5 @@
 /** The Tribunal opening, season archive, and final ballot reveal. */
+import { playDecisionHaptic } from '../../platform/interactionFeedback'
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import type { Player } from '../../types'
@@ -365,6 +366,7 @@ export default function FinalFaceoff({ presentation = 'v2' }: { presentation?: '
   function handleCastVote(finalistId: string) {
     if (!finale.awaitingHumanJurorId) return
     dispatch(castVote({ jurorId: finale.awaitingHumanJurorId, finalistId }))
+    playDecisionHaptic(settings.gameUX.useHaptics)
   }
 
   function handleSkipAll() {

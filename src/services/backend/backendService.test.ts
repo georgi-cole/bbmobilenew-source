@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initializeCloudBackend } from './backendService'
 import { authenticatedBackend } from './supabaseTransport'
-import { declarePlayerAge, setOptionalPlayerFeature } from '../../safety/playerSafety'
+import {
+  declarePlayerAge,
+  getAnalyticsMeasurementOptions,
+  setAnalyticsMeasurementOptions,
+  setOptionalPlayerFeature,
+} from '../../safety/playerSafety'
 
 const hooks = vi.hoisted(() => ({
   event: undefined as undefined | ((event: unknown, profileId?: string | null) => void),
@@ -172,6 +177,58 @@ describe('backend event buffering', () => {
         distribution_channel: 'web',
       }),
     ])
+    stop()
+  })
+
+  it('only attaches country consent granted at capture and upload, and separates manual testing', async () => {
+    const upsert = vi.fn((_payload: unknown, _options?: unknown) => ({
+      abortSignal: async () => ({ error: null }),
+    }))
+    vi.mocked(authenticatedBackend).mockResolvedValue({
+      ownerId: 'analytics-guest',
+      client: { from: () => ({ upsert }) },
+    } as never)
+    const stop = initializeCloudBackend({
+      getState: () => ({ profiles: { profiles: [], activeProfileId: null, isGuest: true } }),
+      subscribe: () => vi.fn(),
+    } as never)
+    const emit = () =>
+      hooks.event?.(
+        {
+          name: 'game_action',
+          occurredAt: new Date().toISOString(),
+          sessionId: 'guest-session',
+          properties: {
+            action_id: 'nomination_submitted',
+            game_id: '11111111-1111-4111-8111-111111111111',
+          },
+        },
+        null
+      )
+    expect(getAnalyticsMeasurementOptions()).toEqual({ country: false, internalTest: false })
+    emit()
+    setAnalyticsMeasurementOptions({ country: true, internalTest: true })
+    emit()
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(upsert.mock.calls[0][0]).toEqual([
+      expect.objectContaining({ country_measurement_opt_in: false, manual_test: false }),
+      expect.objectContaining({
+        country_measurement_opt_in: true,
+        manual_test: true,
+        traffic_class: 'test',
+        is_test_install: true,
+        properties: expect.objectContaining({ game_id: '11111111-1111-4111-8111-111111111111' }),
+      }),
+    ])
+    emit()
+    setAnalyticsMeasurementOptions({ country: false })
+    setAnalyticsMeasurementOptions({ country: true })
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(upsert.mock.calls[1][0]).toEqual([
+      expect.objectContaining({ country_measurement_opt_in: false, manual_test: true }),
+    ])
+    setOptionalPlayerFeature('analytics', false)
+    expect(getAnalyticsMeasurementOptions()).toEqual({ country: false, internalTest: true })
     stop()
   })
 

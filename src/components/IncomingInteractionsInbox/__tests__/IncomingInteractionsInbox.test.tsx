@@ -1,11 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import gameReducer, { createInitialGameState, setPhase } from '../../../store/gameSlice'
 import settingsReducer, { setGameUX } from '../../../store/settingsSlice'
 import socialReducer, {
+  applyScheduledIncomingInteractionDelivery,
   hydrateSocial,
+  closeIncomingInbox,
   openIncomingInbox,
   pushIncomingInteraction,
   replaceRealityDomain,
@@ -28,6 +31,9 @@ import { conversationTimeline } from '../../../live/season/conversationTimeline'
 import { buildLiveSeasonContext } from '../../../live/season/context'
 import { createIncomingInteraction } from '../../../social/incomingInteractionFactory'
 import * as liveClient from '../../../live/season/client'
+import { recordLiveConversationEntry } from '../../../live/season/conversationState'
+import type { LiveSeasonMessage } from '../../../live/season/protocol'
+import { liveConversationMiddleware } from '../../../live/season/liveConversationMiddleware'
 
 const liveRuntime = vi.hoisted(() => ({ enabled: false }))
 vi.mock('../../../live/season/runtime', () => ({
@@ -63,9 +69,43 @@ function makeInboxStoreForGame(game: ReturnType<typeof createInitialGameState>) 
 function renderInbox(store: ReturnType<typeof makeStore>) {
   return render(
     <Provider store={store}>
-      <IncomingInteractionsInbox />
+      <MemoryRouter>
+        <IncomingInteractionsInbox />
+      </MemoryRouter>
     </Provider>
   )
+}
+
+function readyLiveClient(
+  game: ReturnType<typeof createInitialGameState>,
+  messages: LiveSeasonMessage[] = []
+) {
+  vi.spyOn(liveClient, 'useLiveSeasonClient').mockReturnValue({
+    ...liveClient.liveSeasonClient.getSnapshot(),
+    seasonId: game.gameId,
+    day: game.week,
+    session: {
+      seasonId: game.gameId,
+      csrfToken: 'test',
+      available: true,
+      configured: true,
+      verified: true,
+      provider: 'local',
+      model: 'test',
+      messages,
+      limit: {
+        dailyReplies: 30,
+        deliveredReplies: 0,
+        remainingReplies: 30,
+        seasonRequests: 0,
+        seasonRequestLimit: 200,
+        committedMicroEur: 0,
+        seasonLimitMicroEur: 400_000,
+        globalCommittedMicroEur: 0,
+        globalLimitMicroEur: 600_000,
+      },
+    },
+  })
 }
 
 function getNonUserPlayer(store: ReturnType<typeof makeStore>) {
@@ -75,13 +115,121 @@ function getNonUserPlayer(store: ReturnType<typeof makeStore>) {
 }
 
 describe('IncomingInteractionsInbox', () => {
-  it('offers a scripted reply to a required LIVE offer and can open the chat without accepting it', () => {
+  it('delivers an AI Safety huddle into its alliance thread before the player opens it', () => {
+    liveRuntime.enabled = true
+    const game = createInitialGameState({ seed: 33 })
+    game.phase = 'pos_results'
+    game.week = 7
+    game.liveSeason = {
+      enabled: true,
+      version: 1,
+      houseStoryVersion: 2,
+      weekendsEnabled: false,
+      appliedReplyIds: [],
+    }
+    const human = game.players.find(({ isUser }) => isUser)!
+    const [holder, ally, nominee, alternative] = game.players.filter(({ isUser }) => !isUser)
+    game.posWinnerId = holder.id
+    game.nomineeIds = [nominee.id, alternative.id]
+    const store = configureStore({
+      reducer: { game: gameReducer, social: socialReducer, settings: settingsReducer },
+      preloadedState: { game },
+      middleware: (getDefaultMiddleware) =>
+        getDefaultMiddleware().concat(liveConversationMiddleware),
+    })
+    const domain = createInitialRealityDomainState()
+    const audience = [human.id, holder.id, ally.id]
+    createRealityAlliance(domain, {
+      id: 'real-group',
+      kind: 'GROUP',
+      founderIds: audience,
+      memberIds: [],
+      name: 'The Side Room',
+      purpose: 'Compare strategic reads',
+      at: { day: 4, phase: 'social_1' },
+    })
+    store.dispatch(replaceRealityDomain(domain))
+    readyLiveClient(game)
+    const interaction = createIncomingInteraction({
+      id: 'new-safety-huddle',
+      fromId: holder.id,
+      type: 'deal_offer',
+      text: `How do we feel about me saving ${nominee.name}?`,
+      week: 7,
+      phase: 'pos_results',
+      mode: 'drama',
+      payload: {
+        scenarioKey: 'alliance_power_safety_huddle',
+        allianceId: 'real-group',
+        allianceStrategyKind: 'SAFETY',
+        allianceGroupHuddle: true,
+        allianceGroupMemberIds: audience,
+        liveAllianceThread: true,
+        liveAllianceAudienceIds: audience,
+        subjectId: nominee.id,
+        allianceMemberTargetPreferences: { [holder.id]: nominee.id, [ally.id]: alternative.id },
+      },
+    })
+    store.dispatch(
+      applyScheduledIncomingInteractionDelivery({
+        deliveries: [{ interaction, priority: 'high', scheduledAt: 1 }],
+        remainingScheduled: [],
+        week: 7,
+        phase: 'pos_results',
+      })
+    )
+    const entries = store.getState().game.liveSeason?.conversationEntries ?? []
+    expect(entries).toHaveLength(2)
+    expect(entries).toEqual([
+      expect.objectContaining({ allianceId: 'real-group', targetId: holder.id }),
+      expect.objectContaining({
+        allianceId: 'real-group',
+        targetId: ally.id,
+        reply: expect.stringContaining(alternative.name),
+      }),
+    ])
+    expect(conversationTimeline([], entries, holder.id)).toHaveLength(0)
+    store.dispatch(openIncomingInbox())
+    renderInbox(store)
+    fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
+    const chat = screen.getByRole('region', { name: 'LIVE conversation' })
+    expect(within(chat).getByRole('heading', { name: 'The Side Room' })).toBeVisible()
+    expect(within(chat).getByText(interaction.text)).toBeVisible()
+    expect(
+      within(chat).getByText(new RegExp(`My preference would be to save ${alternative.name}`))
+    ).toBeVisible()
+    expect(store.getState().game.liveSeason?.conversationEntries).toHaveLength(2)
+  })
+
+  it('opens and answers a required LIVE offer inside Incoming without accepting it', async () => {
     liveRuntime.enabled = true
     const game = createInitialGameState()
     game.phase = 'social_1'
     game.liveSeason = { enabled: true, version: 1, weekendsEnabled: false, appliedReplyIds: [] }
     const store = makeInboxStoreForGame(game)
     const actor = getNonUserPlayer(store)
+    readyLiveClient(game)
+    const send = vi
+      .spyOn(liveClient.liveSeasonClient, 'send')
+      .mockImplementation(async (context, text, _kind, requestId) => {
+        store.dispatch(
+          recordLiveConversationEntry({
+            seasonId: context.seasonId,
+            entry: {
+              id: requestId!,
+              requestId: requestId!,
+              targetId: context.actor.id,
+              day: context.day,
+              phase: context.phase,
+              createdAt: Date.now(),
+              source: 'ai',
+              userText: text,
+              reply: 'We can talk through it first.',
+              status: 'completed',
+            },
+          })
+        )
+      })
     store.dispatch(
       pushIncomingInteraction({
         id: 'live-current-offer',
@@ -101,12 +249,12 @@ describe('IncomingInteractionsInbox', () => {
     expect(selectRequiredIncomingDecision(store.getState())?.id).toBe('live-current-offer')
     expect(container.querySelector('button[data-response-type="accept"]')).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
-    expect(store.getState().social.incomingInboxOpen).toBe(false)
-    expect(store.getState().social.panelOpen).toBe(true)
-    expect(store.getState().social.panelFocus).toMatchObject({
-      targetId: actor.id,
-      actionId: 'live_chat',
-    })
+    const inbox = within(screen.getByRole('dialog', { name: 'Incoming interactions' }))
+    const chat = within(inbox.getByRole('region', { name: 'LIVE conversation' }))
+    expect(store.getState().social.incomingInboxOpen).toBe(true)
+    expect(store.getState().social.panelOpen).toBe(false)
+    expect(chat.getByText('Can we agree to protect each other?')).toBeVisible()
+    expect(inbox.queryByRole('button', { name: 'Open conversation' })).not.toBeInTheDocument()
     expect(
       store
         .getState()
@@ -124,9 +272,23 @@ describe('IncomingInteractionsInbox', () => {
       targetId: actor.id,
       text: 'Can we agree to protect each other?',
     })
-    act(() => store.dispatch(openIncomingInbox()))
-    expect(screen.queryByRole('button', { name: 'Open conversation' })).not.toBeInTheDocument()
-    expect(store.getState().game.liveSeason?.conversationEntries).toHaveLength(1)
+    fireEvent.change(chat.getByRole('textbox', { name: 'Your message' }), {
+      target: { value: 'What did you have in mind?' },
+    })
+    fireEvent.click(chat.getByRole('button', { name: 'Send' }))
+    expect(await chat.findByText('We can talk through it first.')).toBeVisible()
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ actor: expect.objectContaining({ id: actor.id }) }),
+      'What did you have in mind?',
+      'chat',
+      expect.any(String)
+    )
+    expect(send.mock.calls[0][0].alliance).toBeUndefined()
+    fireEvent.click(inbox.getByRole('button', { name: 'Back to inbox' }))
+    expect(inbox.queryByRole('region', { name: 'LIVE conversation' })).not.toBeInTheDocument()
+    expect(inbox.getByRole('button', { name: 'Close inbox' })).toBeVisible()
+    expect(store.getState().social.incomingInboxOpen).toBe(true)
+    expect(store.getState().game.liveSeason?.conversationEntries).toHaveLength(2)
   })
 
   it('resolves Ignore and adds The Big Eye’s walk-away notice once', () => {
@@ -204,11 +366,46 @@ describe('IncomingInteractionsInbox', () => {
     expect(message.getByRole('button', { name: 'Ignore' })).toBeVisible()
     expect(message.queryByRole('button', { name: 'Leave it for now' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
-    act(() => store.dispatch(openIncomingInbox()))
+    expect(screen.getByRole('region', { name: 'LIVE conversation' })).toHaveTextContent(
+      'You found your feet quickly in here.'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Back to inbox' }))
     expect(screen.queryByText('You found your feet quickly in here.')).not.toBeInTheDocument()
     expect(store.getState().game.liveSeason?.conversationEntries?.[0].reply).toBe(
       'You found your feet quickly in here.'
     )
+  })
+
+  it('keeps a proactive LIVE opener in Incoming and clears the selection when the inbox closes', () => {
+    liveRuntime.enabled = true
+    const game = createInitialGameState()
+    game.phase = 'social_1'
+    game.liveSeason = { enabled: true, version: 1, weekendsEnabled: false, appliedReplyIds: [] }
+    const store = makeInboxStoreForGame(game)
+    const actor = getNonUserPlayer(store)
+    readyLiveClient(game, [
+      {
+        id: 'initiative-1',
+        requestId: 'initiative-1',
+        targetId: actor.id,
+        role: 'assistant',
+        text: 'I thought you should hear this from me.',
+        day: game.week,
+        phase: game.phase,
+        kind: 'initiative',
+      },
+    ])
+    store.dispatch(openIncomingInbox())
+    renderInbox(store)
+    fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
+    expect(screen.getByRole('region', { name: 'LIVE conversation' })).toHaveTextContent(
+      'I thought you should hear this from me.'
+    )
+    expect(store.getState().social.panelOpen).toBe(false)
+    act(() => store.dispatch(closeIncomingInbox()))
+    act(() => store.dispatch(openIncomingInbox()))
+    expect(screen.queryByRole('region', { name: 'LIVE conversation' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open conversation' })).not.toBeInTheDocument()
   })
 
   it('opens a Safety thank-you after the earlier live conversation and remembers it for replies', () => {
@@ -328,10 +525,57 @@ describe('IncomingInteractionsInbox', () => {
     const lines = conversationTimeline([], entries, actor.id)
     expect(lines).toHaveLength(3)
     expect(lines[0]).toMatchObject({ role: 'assistant', text, initiative: true })
-    expect(lines[1]).toMatchObject({ role: 'user', text: label })
+    expect(lines[1]).toMatchObject({ role: 'action', text: label })
     expect(lines[2]).toMatchObject({ role: 'assistant', initiative: false })
     expect(lines[2].text).not.toContain('replies:')
     expect(conversationTimeline([], entries, 'any-other-housemate')).toEqual([])
+  })
+
+  it('records an invitation to talk as an Incoming choice and follows up in character', () => {
+    liveRuntime.enabled = true
+    const game = createInitialGameState({ seed: 33 })
+    game.phase = 'social_1'
+    game.liveSeason = { enabled: true, version: 1, weekendsEnabled: false, appliedReplyIds: [] }
+    const store = makeInboxStoreForGame(game)
+    const actor = getNonUserPlayer(store)
+    const opening = 'I’m still getting used to the Hub. Are you finding it easy to settle in?'
+    store.dispatch(
+      pushIncomingInteraction(
+        createIncomingInteraction({
+          id: 'friendship-quick-choice',
+          fromId: actor.id,
+          type: 'check_in',
+          text: opening,
+          week: game.week,
+          phase: game.phase,
+          mode: 'drama',
+          payload: {
+            scenarioKey: 'relationship_friendship_check_in',
+            relationshipIntent: 'CONNECT',
+          },
+        })
+      )
+    )
+    store.dispatch(openIncomingInbox())
+    renderInbox(store)
+    fireEvent.click(screen.getByRole('button', { name: 'Let them in' }))
+
+    const state = store.getState()
+    const entries = state.game.liveSeason!.conversationEntries!
+    expect(entries[1]).toMatchObject({ incomingChoice: 'Let them in' })
+    expect(entries[1].userText).toBeUndefined()
+    expect(conversationTimeline([], entries, actor.id)).toMatchObject([
+      { role: 'assistant', text: opening, initiative: true },
+      { role: 'action', text: 'Let them in' },
+      { role: 'assistant', initiative: false, text: expect.stringMatching(/\?$/) },
+    ])
+    expect(
+      buildLiveSeasonContext(state, actor.id)?.actor.canonicalConversation?.at(-1)
+    ).toMatchObject({
+      userText: 'Incoming choice: Let them in',
+      speakerId: actor.id,
+    })
+    expect(state.social.commitments).toHaveLength(0)
   })
 
   it('lets Kai answer a quick reassurance live while resolving the protection offer once', async () => {
@@ -380,6 +624,7 @@ describe('IncomingInteractionsInbox', () => {
     expect(voice).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: 'incoming_reply',
+        text: 'Reassure them',
         context: expect.objectContaining({
           actorId: actor.id,
           opening,
@@ -390,12 +635,14 @@ describe('IncomingInteractionsInbox', () => {
     const timeline = () =>
       conversationTimeline([], store.getState().game.liveSeason!.conversationEntries!, actor.id)
     expect(timeline()).toHaveLength(3)
+    expect(timeline()[1]).toMatchObject({ role: 'action', text: 'Reassure them' })
     expect(timeline()[2]).toMatchObject({
       role: 'assistant',
       text: 'My offer still stands. Tell me what support you need.',
     })
     await act(async () => deliver('I’ll stand by my offer. Tell me where you need me.'))
     expect(timeline()).toHaveLength(3)
+    expect(timeline()[1]).toMatchObject({ role: 'action', text: 'Reassure them' })
     expect(timeline()[2]).toMatchObject({
       role: 'assistant',
       text: 'I’ll stand by my offer. Tell me where you need me.',
@@ -586,17 +833,17 @@ describe('IncomingInteractionsInbox', () => {
           screen.getByRole('combobox', { name: 'Alliance to leave for Night Owls' })
         ).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
-        expect(store.getState().social.panelFocus).toMatchObject({
-          targetId: request.proposerId,
-          actionId: 'live_chat',
-        })
+        expect(screen.getByRole('region', { name: 'LIVE conversation' })).toHaveTextContent(
+          `Talk to ${activePlayers.find(({ id }) => id === request.proposerId)?.name}`
+        )
+        expect(store.getState().social.panelOpen).toBe(false)
         expect(store.getState().social.reality.allianceManagement.requests[request.id].status).toBe(
           'CONSENT'
         )
         expect(
           store.getState().social.reality.alliances[currentAlliances[0].id].memberIds
         ).toContain(human.id)
-        act(() => store.dispatch(openIncomingInbox()))
+        fireEvent.click(screen.getByRole('button', { name: 'Back to inbox' }))
       } else {
         expect(screen.queryByRole('button', { name: 'Open conversation' })).not.toBeInTheDocument()
       }
@@ -1224,6 +1471,81 @@ describe('IncomingInteractionsInbox', () => {
       receipt: { kind: 'gameplay' },
     })
     expect(screen.getByText(/now knows you prefer Safety used on Alex/i)).toBeInTheDocument()
+  })
+
+  it.each([
+    {
+      scenario: 'hoh_safety_request',
+      phase: 'loh_results',
+      terms: /keep me off the block at nominations/i,
+      choice: 'Take the deal',
+      outcome: 'accept',
+    },
+    {
+      scenario: 'nominee_veto_pitch',
+      phase: 'pos_results',
+      terms: /use Safety to take me off the block/i,
+      choice: 'Reject the deal',
+      outcome: 'decline',
+    },
+  ] as const)('shows LIVE offer terms in Incoming for $scenario', (testCase) => {
+    liveRuntime.enabled = true
+    const game = createInitialGameState({ seed: 33 })
+    game.phase = testCase.phase
+    game.week = 5
+    game.liveSeason = { enabled: true, version: 1, weekendsEnabled: false, appliedReplyIds: [] }
+    const human = game.players.find(({ isUser }) => isUser)!
+    const sender = game.players.find(({ isUser }) => !isUser)!
+    if (game.phase === 'loh_results') {
+      game.lohId = human.id
+      human.status = 'loh'
+    } else {
+      game.posWinnerId = human.id
+      human.status = 'pos'
+      game.nomineeIds = [sender.id]
+      sender.status = 'nominated'
+    }
+    const store = makeInboxStoreForGame(game)
+    if (game.phase === 'loh_results') readyLiveClient(game)
+    store.dispatch(
+      pushIncomingInteraction(
+        createIncomingInteraction({
+          id: 'live-offer-terms',
+          fromId: sender.id,
+          type: 'deal_offer',
+          text: 'Can we talk about what I can do for you?',
+          week: game.week,
+          phase: game.phase,
+          mode: 'drama',
+          payload: { scenarioKey: testCase.scenario },
+        })
+      )
+    )
+    store.dispatch(openIncomingInbox())
+    renderInbox(store)
+    const inbox = within(screen.getByRole('dialog', { name: 'Incoming interactions' }))
+
+    fireEvent.click(inbox.getByRole('button', { name: 'Ask what they are offering' }))
+
+    const pending = () => store.getState().social.incomingInteractions[0]
+    expect(pending()).toMatchObject({ read: true, resolved: false })
+    expect(store.getState().social.commitments).toHaveLength(0)
+    expect(inbox.getByText(testCase.terms)).toBeVisible()
+    expect(inbox.getByRole('button', { name: testCase.choice })).toBeVisible()
+
+    fireEvent.click(inbox.getByRole('button', { name: 'Continue in LIVE Chat' }))
+    const chat = within(inbox.getByRole('region', { name: 'LIVE conversation' }))
+    expect(chat.getByText(testCase.terms)).toBeVisible()
+    expect(store.getState().social.panelOpen).toBe(false)
+    fireEvent.click(inbox.getByRole('button', { name: 'Back to inbox' }))
+    fireEvent.click(inbox.getByRole('button', { name: 'Close inbox' }))
+    act(() => store.dispatch(openIncomingInbox()))
+
+    const reopened = within(screen.getByRole('dialog', { name: 'Incoming interactions' }))
+    expect(reopened.getByText(testCase.terms)).toBeVisible()
+    fireEvent.click(reopened.getByRole('button', { name: testCase.choice }))
+    expect(pending()).toMatchObject({ resolved: true, resolvedWith: testCase.outcome })
+    expect(store.getState().social.commitments).toHaveLength(testCase.outcome === 'accept' ? 1 : 0)
   })
 
   it.each([

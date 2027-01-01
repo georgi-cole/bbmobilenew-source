@@ -683,6 +683,14 @@
     inset 0 2px 0 rgba(233, 191, 104, 0.62);
 }
 
+.ranking-row--hidden {
+  cursor: default;
+}
+
+.ranking-row--hidden .ranking-row__name {
+  grid-area: name;
+}
+
 .ranking-row--inactive {
   opacity: 0.58;
 }

@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router'
 import {
   ageBandForAge,
   declarePlayerAge,
+  setAnalyticsMeasurementOptions,
   setOptionalPlayerFeature,
 } from '../../safety/playerSafety'
 import { usePlayerSafety } from '../../safety/usePlayerSafety'
@@ -158,6 +159,43 @@ export default function AdvertisingPrivacy() {
               </span>
             </span>
           </label>
+        )}
+        {record?.ageBand === 'adult' && record.optionalFeatures.analytics && getBackendConfig() && (
+          <>
+            <label className="player-safety__check">
+              <input
+                type="checkbox"
+                checked={record.analyticsMeasurement?.country ?? false}
+                onChange={(event) =>
+                  setAnalyticsMeasurementOptions({ country: event.target.checked })
+                }
+                aria-describedby="country-measurement-description"
+              />
+              <span>
+                <strong>Include approximate country</strong>
+                <span id="country-measurement-description">
+                  Let us measure gameplay by country, based on your internet connection. No GPS,
+                  city or IP address is stored in gameplay analytics.
+                </span>
+              </span>
+            </label>
+            <label className="player-safety__check">
+              <input
+                type="checkbox"
+                checked={record.analyticsMeasurement?.internalTest ?? false}
+                onChange={(event) =>
+                  setAnalyticsMeasurementOptions({ internalTest: event.target.checked })
+                }
+                aria-describedby="test-measurement-description"
+              />
+              <span>
+                <strong>Mark this installation as testing</strong>
+                <span id="test-measurement-description">
+                  Keep your future gameplay out of production analytics, even in a store build.
+                </span>
+              </span>
+            </label>
+          </>
         )}
         {notice && <p role="status">{notice}</p>}
         <div className="player-safety__actions">

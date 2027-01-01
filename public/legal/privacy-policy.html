@@ -37,7 +37,7 @@
   <body>
     <main>
       <h1>The Big Eye Privacy Policy</h1>
-      <p class="updated">Last updated: November 27, 2026</p>
+      <p class="updated">Last updated: December 31, 2026</p>
       <p>This policy explains how The Big Eye handles information when you use the mobile game.</p>
       <h2>Information stored on your device</h2>
       <p>
@@ -68,15 +68,21 @@
         backup and display name. Analytics uses a separate anonymous installation identifier.
         Session events also include broad device type and family, operating system, and browser; an
         exact device model is included only when the browser provides it. A full browser user-agent
-        string is not sent. Analytics does not include biographies, conversation text, or location.
-        Events can include the app version, build number and distribution channel, such as
-        TestFlight, an app store, or a browser. With usage measurement on, Google Play installs can
-        also report the install source and campaign labels, and whether a referrer contained an ad
-        click ID. Raw click IDs are not uploaded. Georgi Kolev uses this data to understand gameplay
-        and measure how people find the game. Supabase hosts the event data. Guest events have no
-        profile ID and are grouped by the anonymous installation identifier. Guest history is not
-        retroactively merged into a newly created profile. Activity groups describe records, not a
-        verified count of unique people. Deleting a profile also removes its linked backup and
+        string is not sent. Analytics does not include biographies or conversation text. When you
+        separately enable approximate country measurement, Supabase's network gateway supplies a
+        two-letter country code at upload time. This is connection-based, may be inaccurate (for
+        example when using a VPN), and is not your nationality. GPS, city, and IP addresses are not
+        stored in gameplay analytics. Country measurement is off until enabled and can be turned off
+        independently in Advertising privacy. Previous events are not assigned a country. Events can
+        include the app version, build number and distribution channel, such as TestFlight, an app
+        store, or a browser. Players can also mark an installation as test traffic so its future
+        events are excluded from production reports. With usage measurement on, Google Play installs
+        can also report the install source and campaign labels, and whether a referrer contained an
+        ad click ID. Raw click IDs are not uploaded. Georgi Kolev uses this data to understand
+        gameplay and measure how people find the game. Supabase hosts the event data. Guest events
+        have no profile ID and are grouped by the anonymous installation identifier. Guest history
+        is not retroactively merged into a newly created profile. Activity groups describe records,
+        not a verified count of unique people. Deleting a profile also removes its linked backup and
         analytics rows. Other analytics rows remain until removed by the project owner or in
         response to a deletion request. For access or deletion requests, email
         <a href="mailto:kolequant@gmail.com">kolequant@gmail.com</a>.
@@ -139,12 +145,15 @@
         play, and is not used for advertising or cross-app tracking. The app does not intentionally
         retain coordinates after the request.
       </p>
-      <h2>Diary Room responses</h2>
+      <h2>LIVE Chat and Diary Room</h2>
       <p>
-        The release processes Diary Room responses on your device. Diary Room text is not sent to
-        the developer or an AI provider in this release. Do not submit sensitive personal
-        information. If a future version enables online responses, this policy and the store privacy
-        disclosures will be updated before that version is released.
+        When hosted LIVE Chat is available, the game asks for your permission before your first
+        send. LIVE shares your messages, relevant conversation history, in-game name, and game
+        context with Google Gemini or OpenAI to generate replies. With your permission, LIVE may
+        also generate proactive messages and Diary Room replies. Your choice is saved on this device
+        for the selected profile and carries over to future seasons. You can turn off Live Chat in
+        Settings to stop future sharing. The Diary Room can generate replies on your device when
+        LIVE is off or unavailable.
       </p>
       <h2>Purchases and advertising</h2>
       <p>

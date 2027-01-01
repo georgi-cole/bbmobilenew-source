@@ -33,6 +33,17 @@ export function isCurrentIncomingConversation(
   )
 }
 
+export function isPendingLiveInboxInteraction(
+  state: IncomingDecisionState,
+  interaction: IncomingInteraction
+): boolean {
+  // Reading a clarification acknowledges the message. The decision is still open.
+  return (
+    (!interaction.read || Boolean(interaction.dialogue || interaction.outcomeText)) &&
+    isCurrentIncomingConversation(state, interaction)
+  )
+}
+
 export function isRequiredIncomingDecision(
   state: IncomingDecisionState,
   interaction: IncomingInteraction

@@ -299,6 +299,29 @@ test('Percentage Panic fits the question, all contestants and lock button on tab
   await expect.poll(() => visibleHitPoint(lock)).not.toBeNull()
 })
 
+test('Boxpocalypse keeps the next round reachable on a short tablet', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await page.goto('./#/minigame-lab?game=boxedOut&players=16&skipRules=1&skipCountdown=1&freeze=1')
+  await closeDebugPanelIfOpen(page)
+
+  const arena = page.locator('.boxed-out')
+  await arena.getByRole('button', { name: /^Box A:/ }).click()
+  await clickVisibleCenter(page, arena.getByRole('button', { name: 'Lock my box' }))
+
+  const nextRound = arena.getByRole('button', { name: /^round 2$/i })
+  await expect(nextRound).toBeInViewport({ ratio: 0.99, timeout: 15_000 })
+  await expect.poll(() => visibleHitPoint(nextRound)).not.toBeNull()
+
+  await page.setViewportSize({ width: 1024, height: 548 })
+  await expect(nextRound).toBeInViewport({ ratio: 0.99 })
+  await expect(arena).toHaveCSS('overflow-y', 'auto')
+  await arena.evaluate((element) => element.scrollBy({ top: 340, behavior: 'instant' }))
+  await expect.poll(() => arena.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+  await clickVisibleCenter(page, nextRound)
+  await expect(arena.locator('.boxed-out__round')).toHaveText('ROUND 2 / 10')
+  await expect(arena.getByRole('button', { name: /^Box A:/ })).toBeEnabled()
+})
+
 test('the rules handbook places the broadcast and reference side by side on desktop', async ({
   page,
 }) => {

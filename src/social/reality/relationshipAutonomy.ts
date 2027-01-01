@@ -10,6 +10,8 @@ import type {
 import { appendRealityEvent } from './events'
 import { applyRealityRelationshipChange } from './relationships'
 import { allianceKind, isCurrentAlliance } from './allianceIdentity'
+import { getSocialPersonality } from '../socialPersonalityBank'
+import { compareSocialClock } from './clock'
 
 export interface RelationshipStoryBeat {
   intent: RealityRelationshipIntentKind
@@ -76,8 +78,7 @@ function pruneNemesisEpisodes(domain: RealityDomainState, targetId: string): voi
 }
 
 function clockReached(at: RealityClock, threshold: RealityClock | undefined): boolean {
-  if (!threshold) return true
-  return at.day > threshold.day || (at.day === threshold.day && at.phase >= threshold.phase)
+  return !threshold || compareSocialClock(at, threshold) >= 0
 }
 
 export function hasRelationshipBoundary(
@@ -122,6 +123,8 @@ export function createRelationshipBoundary(
         ['EXPLORE_ROMANCE', 'MAINTAIN_ROMANCE'].includes(intent.kind)) ||
       (input.category === 'NO_ALLIANCE_PITCHES' && intent.kind === 'RECRUIT') ||
       (input.category === 'NO_PERSONAL_CONFIDING' && intent.kind === 'CONFIDE') ||
+      (input.category === 'NO_CONFLICT_DISCUSSION' &&
+        ['CONFRONT', 'SEEK_REASSURANCE', 'REPAIR'].includes(intent.kind)) ||
       (input.category === 'MINIMIZE_CONTACT' && intent.kind !== 'UNDERMINE')
     ) {
       intent.status = 'CLOSED'
@@ -143,11 +146,22 @@ export function reopenRelationshipBoundary(
 function deriveIntent(
   domain: RealityDomainState,
   ownerId: string,
-  targetId: string
+  targetId: string,
+  characterAware: boolean
 ): RealityRelationshipIntentKind | null {
   const edge = domain.relationships[ownerId]?.[targetId]
   if (!edge) return null
-  if (edge.resentment >= 34 || edge.suspicion >= 45) return 'CONFRONT'
+  const personality = characterAware ? getSocialPersonality(ownerId, true) : undefined
+  if (edge.resentment >= 34 || edge.suspicion >= 45) {
+    if (
+      personality &&
+      personality.publicConflictComfort < 0.5 &&
+      edge.suspicion > edge.resentment
+    ) {
+      return 'SEEK_REASSURANCE'
+    }
+    return 'CONFRONT'
+  }
   if (
     edge.attraction >= 28 &&
     !hasRelationshipBoundary(domain, targetId, ownerId, 'NO_ROMANTIC_PURSUIT')
@@ -156,6 +170,14 @@ function deriveIntent(
   }
   if (edge.perceivedLabel === 'ALLY' || edge.perceivedLabel === 'CORE_ALLY')
     return 'MAINTAIN_COMMITMENT'
+  if (
+    personality &&
+    personality.warmth >= 0.66 &&
+    edge.intimacy >= 24 &&
+    edge.trust >= 24 &&
+    edge.warmth >= 25
+  )
+    return 'CONFIDE'
   if (edge.strategicValue >= 28 && edge.trust >= 5) return 'RECRUIT'
   if (edge.trust >= 28 && edge.warmth >= 25) return 'CONFIDE'
   if (edge.warmth >= 12 || edge.familiarity >= 8) return 'DEEPEN_BOND'
@@ -222,7 +244,13 @@ function storyBeatFor(intent: RealityRelationshipIntent): RelationshipStoryBeat 
 /** Returns a legal, non-spammy story beat without mutating the domain. */
 export function planRelationshipStoryBeat(
   domain: RealityDomainState,
-  input: { ownerId: string; targetId: string; at: RealityClock; romanceEnabled?: boolean }
+  input: {
+    ownerId: string
+    targetId: string
+    at: RealityClock
+    romanceEnabled?: boolean
+    characterAware?: boolean
+  }
 ): RelationshipStoryBeat | null {
   if (hasRelationshipBoundary(domain, input.targetId, input.ownerId, 'MINIMIZE_CONTACT'))
     return null
@@ -246,14 +274,31 @@ export function planRelationshipStoryBeat(
       (left, right) =>
         right.continuationPressure - left.continuationPressure || left.id.localeCompare(right.id)
     )[0]
-  const kind = active?.kind ?? deriveIntent(domain, input.ownerId, input.targetId)
+  const kind =
+    active?.kind ??
+    deriveIntent(domain, input.ownerId, input.targetId, input.characterAware === true)
   if (!kind) return null
   if (
-    input.romanceEnabled === false &&
-    (kind === 'EXPLORE_ROMANCE' || kind === 'MAINTAIN_ROMANCE')
+    (kind === 'EXPLORE_ROMANCE' || kind === 'MAINTAIN_ROMANCE') &&
+    (input.romanceEnabled === false ||
+      hasRelationshipBoundary(domain, input.targetId, input.ownerId, 'NO_ROMANTIC_PURSUIT'))
   ) {
     return null
   }
+  if (
+    input.characterAware &&
+    !active &&
+    Object.values(domain.relationshipAutonomy.intents).some(
+      (intent) =>
+        intent.ownerId === input.ownerId &&
+        intent.targetId === input.targetId &&
+        intent.kind === kind &&
+        intent.status === 'ACTIVE' &&
+        !clockReached(input.at, intent.nextEligibleAt)
+    )
+  )
+    return null
+
   const candidate = active ?? {
     kind,
     stage: 'SPARK' as const,
@@ -266,6 +311,11 @@ export function planRelationshipStoryBeat(
   if (
     kind === 'CONFIDE' &&
     hasRelationshipBoundary(domain, input.targetId, input.ownerId, 'NO_PERSONAL_CONFIDING')
+  )
+    return null
+  if (
+    ['CONFRONT', 'SEEK_REASSURANCE', 'REPAIR'].includes(kind) &&
+    hasRelationshipBoundary(domain, input.targetId, input.ownerId, 'NO_CONFLICT_DISCUSSION')
   )
     return null
   return storyBeatFor(candidate as RealityRelationshipIntent)
@@ -726,7 +776,8 @@ function upsertFalloutThread(
   }
 ): void {
   const id = threadIdFor(input.type, input.idParts)
-  const existing = domain.threads[id]
+  const previous = domain.threads[id]
+  const existing = previous?.status === 'OPEN' ? previous : undefined
   domain.threads[id] = {
     id,
     type: input.type,
@@ -949,7 +1000,7 @@ function evidenceFamily(
 ): RealityRelationshipEvidence['family'] {
   if (kind === 'RECRUIT' || kind === 'MAINTAIN_COMMITMENT') return 'STRATEGY'
   if (kind === 'EXPLORE_ROMANCE' || kind === 'MAINTAIN_ROMANCE') return 'ROMANCE'
-  if (kind === 'CONFRONT' || kind === 'UNDERMINE') return 'CONFLICT'
+  if (kind === 'CONFRONT' || kind === 'SEEK_REASSURANCE' || kind === 'UNDERMINE') return 'CONFLICT'
   if (kind === 'REPAIR') return 'REPAIR'
   if (kind === 'CONFIDE') return 'TRUST'
   return 'BOND'
@@ -966,6 +1017,7 @@ export function resolveRelationshipStoryResponse(
     responseType: string
     eventId: string
     at: RealityClock
+    liveFollowUp?: { opening: string; threadId?: string; threadEventId?: string }
   }
 ): boolean {
   if (
@@ -977,6 +1029,51 @@ export function resolveRelationshipStoryResponse(
   const kind = input.intent as RealityRelationshipIntentKind
   const accepted = input.responseType === 'accept' || input.responseType === 'positive'
   const deferred = input.responseType === 'neutral'
+  if (input.liveFollowUp && (accepted || deferred)) {
+    const candidate = input.liveFollowUp.threadId
+      ? domain.threads[input.liveFollowUp.threadId]
+      : undefined
+    const thread =
+      candidate?.triggerEventId === input.liveFollowUp.threadEventId ? candidate : undefined
+    const jealousy = thread?.type === 'JEALOUSY' && thread.jealousObserverId === input.ownerId
+    const romantic = kind === 'EXPLORE_ROMANCE' || kind === 'MAINTAIN_ROMANCE'
+    const event = appendRealityEvent(domain, {
+      ...input.at,
+      type: 'LIVE_PERSONAL_CONVERSATION',
+      interactionId: input.eventId,
+      actorId: input.ownerId,
+      targetIds: [input.targetId],
+      participantIds: [input.ownerId, input.targetId],
+      witnessIds: [],
+      visibility: 'PAIR_ONLY',
+      outcome: accepted ? 'SUCCESS' : 'PARTIAL',
+      reason: input.liveFollowUp.opening,
+      tags: ['PERSONAL_CONVERSATION'],
+      relatedFactIds: [],
+      relatedPromiseIds: [],
+      relatedThreadIds: thread ? [thread.id] : [],
+      publicEligible: false,
+      juryEligible: false,
+    })
+    if (accepted) {
+      applyRealityRelationshipChange(domain, {
+        ...input.at,
+        sourceId: input.ownerId,
+        targetId: input.targetId,
+        eventId: event.id,
+        deltas: jealousy
+          ? { trust: 3, suspicion: -5 }
+          : romantic
+            ? { intimacy: 4, attraction: 3 }
+            : { intimacy: kind === 'CONFIDE' ? 5 : 2, trust: 2 },
+        ...(kind !== 'CONNECT' ? { anchor: 'positive' } : {}),
+      })
+      if (thread && jealousy) {
+        thread.status = 'RESOLVED'
+        thread.stage = 'TALKED_THROUGH'
+      }
+    }
+  }
   advanceRelationshipAutonomy(domain, {
     ownerId: input.ownerId,
     targetId: input.targetId,
@@ -1012,7 +1109,7 @@ export function resolveRelationshipStoryResponse(
           ? 'NO_ALLIANCE_PITCHES'
           : kind === 'CONFIDE'
             ? 'NO_PERSONAL_CONFIDING'
-            : kind === 'CONFRONT'
+            : kind === 'CONFRONT' || kind === 'SEEK_REASSURANCE' || kind === 'REPAIR'
               ? 'NO_CONFLICT_DISCUSSION'
               : null
     if (category) {

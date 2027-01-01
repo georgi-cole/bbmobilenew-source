@@ -1500,6 +1500,7 @@ export default function MinigameHost({
           launchedGame.reactComponentKey === 'TimingBar' ||
           launchedGame.reactComponentKey === 'Capitalization' ||
           launchedGame.reactComponentKey === 'HouseOfCards' ||
+          launchedGame.reactComponentKey === 'BoxedOut' ||
           launchedGame.reactComponentKey === 'VaultVerdict' ||
           launchedGame.reactComponentKey === 'BatteryLow' ||
           launchedGame.reactComponentKey === 'PercentagePanic' ||

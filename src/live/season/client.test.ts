@@ -81,7 +81,221 @@ function pendingStore() {
   }
 }
 
+describe('hosted sharing consent', () => {
+  it('blocks AI traffic before consent, after revocation and for a different profile', async () => {
+    let activeProfile = 'alex'
+    let consentingProfile: string | null = null
+    const requests: string[] = []
+    const fetchImpl = vi.fn(async (path: string) => {
+      if (path.startsWith('/live-season/session?')) return response(status())
+      requests.push(path)
+      return response({ status: 'ok', chat: status() })
+    })
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true, requiresConsent: true })
+    const scope = (profileId: string) => ({
+      profileId,
+      allowsSharing: () => activeProfile === profileId && consentingProfile === profileId,
+    })
+    client.setScope('season-1', 2, 4, scope('alex'))
+    await client.refresh()
+    await expect(client.send(context(), 'Hello')).rejects.toThrow('live_chat_consent_required')
+    await expect(client.send(context(), '', 'initiative')).rejects.toThrow(
+      'live_chat_consent_required'
+    )
+    await expect(client.checkReply()).rejects.toThrow('live_chat_consent_required')
+    expect(
+      await client.sendConfessional({
+        context: { seasonId: 'season-1', day: 2 },
+      } as LiveSeasonConfessionalRequest)
+    ).toBeNull()
+    expect(requests).toEqual([])
+    expect(client.getSnapshot().pending).toBeNull()
+
+    consentingProfile = 'alex'
+    await client.send(context(), 'Hello')
+    expect(requests).toEqual(['/live-season/chat'])
+    activeProfile = 'blair'
+    await expect(client.send(context(), 'Hi again')).rejects.toThrow('live_chat_consent_required')
+    client.setScope('season-1', 2, 4, scope('blair'))
+    await client.refresh()
+    await expect(client.send(context(), 'Hello')).rejects.toThrow('live_chat_consent_required')
+    activeProfile = 'alex'
+    consentingProfile = null
+    client.setScope('season-1', 2, 4, scope('alex'))
+    await expect(client.send(context(), 'Still off')).rejects.toThrow('live_chat_consent_required')
+    expect(requests).toEqual(['/live-season/chat'])
+  })
+
+  it('checks consent again after an asynchronous transport step', async () => {
+    let allowsSharing = true
+    let resume!: () => void
+    const auth = new Promise<void>((resolve) => {
+      resume = resolve
+    })
+    const sentToProvider = vi.fn()
+    const client = new LiveSeasonClient({
+      enabled: () => true,
+      requiresConsent: true,
+      fetchImpl: async (path, _init, beforeSend) => {
+        if (path.startsWith('/live-season/session?')) return response(status())
+        await auth
+        beforeSend?.()
+        sentToProvider()
+        return response({ status: 'ok', chat: status() })
+      },
+    })
+    client.setScope('season-1', 2, 4, { profileId: 'alex', allowsSharing: () => allowsSharing })
+    await client.refresh()
+    const send = client.send(context(), 'Hello')
+    allowsSharing = false
+    resume()
+    await expect(send).rejects.toThrow('live_chat_consent_required')
+    expect(sentToProvider).not.toHaveBeenCalled()
+    expect(client.getSnapshot().pending).toBeNull()
+  })
+})
+
 describe('full-season local AI client', () => {
+  it.each([
+    {
+      rules: { format: 'vox', finalFour: false, immunityId: 'lia' },
+      supported: false,
+      sends: false,
+    },
+    { rules: { format: 'cupid', pairs: [['human', 'lia']] }, supported: false, sends: false },
+    { rules: { format: 'cupid_broken' }, supported: false, sends: true },
+    { rules: { format: 'vox', finalFour: false, immunityId: 'lia' }, supported: true, sends: true },
+    { rules: { format: 'cupid', pairs: [['human', 'lia']] }, supported: true, sends: true },
+    { rules: { format: 'cupid_broken' }, supported: true, sends: true },
+  ] satisfies Array<{
+    rules: NonNullable<LiveSeasonContext['expansionRules']>
+    supported: boolean
+    sends: boolean
+  }>)(
+    'negotiates $rules.format rules with gateway support $supported',
+    async ({ rules, supported, sends }) => {
+      const snapshot: LiveSeasonStatus = {
+        ...status(),
+        ...(supported ? { expansionRulesVersion: 1 } : {}),
+      }
+      const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+        if (String(url).startsWith('/live-season/session')) return response(snapshot)
+        const request = JSON.parse(String(init?.body)) as LiveSeasonChatRequest
+        expect(request.context.expansionRules).toEqual(supported ? rules : undefined)
+        expect(parseLiveSeasonChatRequest(request)).toEqual(request)
+        return response({ status: 'ok', chat: snapshot })
+      })
+      const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+      client.setScope('season-1', 2, 4)
+      await client.refresh()
+      const send = client.send(
+        {
+          ...context(),
+          ...(rules.format === 'vox' ? { lohId: null } : {}),
+          expansionRules: rules,
+        },
+        'Who can vote?',
+        'chat',
+        'expansion-rule'
+      )
+      if (sends) await expect(send).resolves.toBeUndefined()
+      else await expect(send).rejects.toThrow('expansion_rules_unavailable')
+      expect(fetchImpl).toHaveBeenCalledTimes(sends ? 2 : 1)
+    }
+  )
+
+  it.each([false, true])(
+    'negotiates published results with the gateway (%s)',
+    async (supported) => {
+      const snapshot: LiveSeasonStatus = {
+        ...status(),
+        ...(supported ? { publishedResultsVersion: 1 } : {}),
+      }
+      const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+        if (String(url).startsWith('/live-season/session')) return response(snapshot)
+        const request = JSON.parse(String(init?.body)) as LiveSeasonChatRequest
+        expect(request.context.publishedResults?.[0]?.id).toBe(supported ? 'win:2' : undefined)
+        expect(request.context.housemateMood).toBe(supported ? 'excited' : undefined)
+        return response({ status: 'ok', chat: snapshot })
+      })
+      const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+      client.setScope('season-1', 2, 4)
+      await client.refresh()
+      await client.send(
+        {
+          ...context(),
+          housemateMood: 'excited',
+          publishedResults: [
+            {
+              id: 'win:2',
+              day: 2,
+              phase: 'loh_results',
+              kind: 'loh',
+              actorIds: ['lia'],
+              targetIds: [],
+            },
+          ],
+        },
+        'Кой спечели?',
+        'chat',
+        'latest-result'
+      )
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it.each([false, true])(
+    'sends directed-move fields only to a gateway that supports them: %s',
+    async (supported) => {
+      const snapshot: LiveSeasonStatus = {
+        ...status(),
+        ...(supported ? { directedConversationMoves: true } : {}),
+      }
+      const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
+        if (String(url).startsWith('/live-season/session')) return response(snapshot)
+        const request = JSON.parse(String(init?.body)) as LiveSeasonChatRequest
+        expect(request.requestId).toBe('incoming-follow-up')
+        expect(request.context.moves?.confirmAllianceLeave).toBe(supported ? true : undefined)
+        expect(request.context.moves?.nominationLobbyContacts).toEqual(
+          supported ? ['lia'] : undefined
+        )
+        expect(request.context.actor.incomingTopic?.scenarioKey).toBe(
+          supported ? 'targeted_snark' : undefined
+        )
+        expect(request.context.actor.incomingTopic?.text).toBe('I gave you a heads up.')
+        return response({ status: 'ok', chat: snapshot })
+      })
+      const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+      client.setScope('season-1', 2, 4)
+      await client.refresh()
+      const chat = context()
+      chat.moves = {
+        social: {},
+        alliances: {},
+        pact: false,
+        found: false,
+        voteTargets: [],
+        investigationContacts: ['lia'],
+        reportContacts: [],
+        nominationLobbyContacts: ['lia'],
+        confirmAllianceLeave: true,
+      }
+      chat.actor.incomingTopic = {
+        requestId: 'live-incoming:heads-up',
+        day: 2,
+        phase: 'social_1',
+        kind: 'warning',
+        text: 'I gave you a heads up.',
+        status: 'open',
+        purpose: 'warning',
+        scenarioKey: 'targeted_snark',
+      }
+      await client.send(chat, 'What did you mean?', 'chat', 'incoming-follow-up')
+      expect(chat.moves.confirmAllianceLeave).toBe(true)
+      expect(chat.actor.incomingTopic.scenarioKey).toBe('targeted_snark')
+    }
+  )
+
   it('keeps sending compatible requests to the existing shared gateway', async () => {
     const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
       if (String(url).startsWith('/live-season/session')) {
@@ -142,6 +356,28 @@ describe('full-season local AI client', () => {
     await client.refresh()
     expect(client.getSnapshot().error).toBeNull()
     expect(client.getSnapshot().session?.limit.vipReplies).toBeUndefined()
+  })
+
+  it('reads Live access again when VIP was verified during an in-flight status request', async () => {
+    let finishPreviousRequest!: (result: Response) => void
+    const previousRequest = new Promise<Response>((resolve) => {
+      finishPreviousRequest = resolve
+    })
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(previousRequest)
+      .mockResolvedValueOnce(response(status()))
+    const client = new LiveSeasonClient({ fetchImpl, enabled: () => true })
+    client.setScope('season-1', 2)
+
+    const previousRefresh = client.refresh()
+    const vipRefresh = client.refresh({ afterVipVerification: true })
+    expect(fetchImpl).toHaveBeenCalledOnce()
+    finishPreviousRequest(response({ ...status(), available: false, reason: 'vip_required' }))
+    await Promise.all([previousRefresh, vipRefresh])
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(client.getSnapshot().session?.available).toBe(true)
   })
 
   it('refreshes Confessional Power after a reply and skips generation once depleted', async () => {

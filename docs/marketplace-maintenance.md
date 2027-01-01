@@ -48,6 +48,31 @@ store listings or change configured prices.
   and responsive menu are available on the Home Hub to all players. The
   current Marketplace offer, prices, and entitlements still apply.
 
+- 2026-12-30 reviewed LIVE competition awareness, character reactions and
+  private AI conversations. The game simulates background exchanges locally
+  within its existing social budgets. Player replies use the current LIVE
+  allowances and the existing Marketplace offer.
+
+- 2026-12-29 reviewed autonomous housemate planning, nomination negotiations,
+  and Public Mode standings. They use the existing game roles, VIP offer,
+  prices, and LIVE conversation limits.
+
+- 2026-12-28 reviewed LIVE results, Incoming follow-ups, alliance decisions,
+  nomination commitments, and campaign requests. These fixes use the existing
+  game authority, VIP offer, prices, and conversation limits.
+
+- 2026-12-27 reviewed the Hub stories, alliance fallout, and LIVE conversation
+  changes. Story and conversation responses use the existing game roles,
+  permissions, and reply limits. The VIP offer and pricing stay the same.
+
+- 2026-12-27 reviewed Live Chat follow-ups about nominations and Safety.
+  Housemates use the recorded game decision and their previous answer.
+  The existing VIP offer and Live Chat reply limits apply.
+
+- 2026-12-26 reviewed the VIP verification prompt in Live Chat. The prompt
+  acknowledges an active Marketplace purchase and lets the player retry Live
+  access verification. The existing VIP offer and reply limits apply.
+
 - 2026-12-22 reviewed the VIP Live reply allowances and optional ad recharge.
   The included game-day allowance follows the remaining cast, with a 90-reply
   UTC ceiling. After five free Social turns, Live Social replies cost one Energy.
@@ -942,3 +967,23 @@ store listings or change configured prices.
   including the Twin Shock introduction and Tribunal. The layout uses the
   measured game frame and preserves the existing scenes and game decisions.
   The Marketplace continues using the existing product and access rules.
+
+- 2027-01-01. Reviewed Boxpocalypse's scrollable arena and pinned round
+  controls. The minigame host applies the scrolling change to Boxpocalypse.
+  The competition uses its existing scoring, eligibility, and access rules.
+
+- 2026-12-29. Reviewed Public Mode replacement eligibility, LIVE chat nomination
+  explanations, and Down Memory Lane question labels. The changes apply within
+  existing gameplay and use the same marketplace offers and entitlements.
+
+- 2026-12-31. Reviewed the LIVE social progression, alliance conversations, and
+  optional Safety effort offers. The existing VIP offer and reply limits apply.
+- 2026-12-31. Reviewed the first-send consent and opt-out for hosted Live Chat.
+  The existing VIP offer and reply limits apply.
+- 2026-12-31. Reviewed LIVE Chat for Vox Populi and Cupid’s Arrow. Both formats
+  use the existing LIVE access and allowance rules. Marketplace offers and
+  purchase terms continue to apply.
+
+- 2026-12-31: Reviewed the voluntary country measurement and test-installation
+  controls in Advertising privacy. These affect gameplay analytics only; ad
+  treatment, purchase eligibility, prices, rewards and VIP benefits are unchanged.

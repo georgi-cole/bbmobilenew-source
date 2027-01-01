@@ -182,6 +182,10 @@
   -webkit-overflow-scrolling: touch;
 }
 
+.inbox-panel [hidden] {
+  display: none;
+}
+
 .inbox-sections,
 .inbox-section,
 .inbox-section__list,

@@ -138,19 +138,27 @@ describe('PublicSaveReveal', () => {
   })
 
   it('preserves the original timing and saved-player treatment', () => {
+    const onReveal = vi.fn()
     const onDone = vi.fn()
     render(
       <PublicSaveReveal
         nominees={nominees}
         approvals={{ ...rawApprovals }}
         savedId="p3"
+        onReveal={onReveal}
         onDone={onDone}
       />
     )
 
     act(() => {
-      vi.advanceTimersByTime(7600)
+      vi.advanceTimersByTime(7599)
     })
+    expect(onReveal).not.toHaveBeenCalled()
+    expect(screen.getByRole('status')).toHaveAccessibleName('Public Save')
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(onReveal).toHaveBeenCalledTimes(1)
     expect(document.querySelector('.psr__nominee--saved')).toBeTruthy()
 
     act(() => {
@@ -162,6 +170,7 @@ describe('PublicSaveReveal', () => {
       vi.advanceTimersByTime(1)
     })
     expect(onDone).toHaveBeenCalledTimes(1)
+    expect(onReveal).toHaveBeenCalledTimes(1)
   })
 
   it('hands the existing result flow vote shares that total exactly 100%', () => {

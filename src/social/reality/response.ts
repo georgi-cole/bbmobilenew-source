@@ -6,6 +6,8 @@ import {
 import type { RealityContext, RealityDomainState, RealityResponseResolution } from './types'
 import { isSafetyProtectionOffer } from '../protectionOffer'
 import { getCurrentPact } from './allianceIdentity'
+import { getSocialPersonality } from '../socialPersonalityBank'
+import { CAMPAIGN_VOTE_PROMISE } from './campaignVotePromises'
 
 export type { RealityResponseKind, RealityResponseResolution } from './types'
 
@@ -28,6 +30,7 @@ export function resolveRealityTargetResponse(input: {
   repetition?: RealityResponseRepetition
   /** The promisor's current plan contradicts the protection promise. */
   promiseContradicted?: boolean
+  backgroundSubjectId?: string
 }): RealityResponseResolution {
   const edge = input.reality.relationships[input.targetId]?.[input.actorId]
   const trust = edge?.trust ?? 0
@@ -36,9 +39,28 @@ export function resolveRealityTargetResponse(input: {
   const suspicion = edge?.suspicion ?? 0
   const resentment = edge?.resentment ?? 0
   const threat = edge?.perceivedThreat ?? 0
+  if (
+    input.backgroundSubjectId &&
+    input.action.id === 'rally_votes_against' &&
+    Object.values(input.reality.promises).some(
+      (promise) =>
+        promise.kind === CAMPAIGN_VOTE_PROMISE &&
+        promise.promisorId === input.targetId &&
+        promise.status === 'ACTIVE' &&
+        promise.deadline?.day === input.context?.day &&
+        promise.scope.targetId !== input.backgroundSubjectId
+    )
+  )
+    return {
+      kind: 'REJECT',
+      utility: -0.5,
+      reason: 'voter_has_a_conflicting_commitment',
+      accepted: false,
+    }
   // A direct vote request by an allied LOH usually lands. Competing commitments,
   // distrust and infiltrator status still leave room for refusal or false loyalty.
   if (
+    !input.backgroundSubjectId &&
     input.action.id === 'rally_votes_against' &&
     input.context?.rolesByActor?.[input.actorId]?.some((role) => role.split('+').includes('loh'))
   ) {
@@ -123,6 +145,17 @@ export function resolveRealityTargetResponse(input: {
     loyalty / 420 -
     suspicion / 250 -
     resentment / 300
+  if (input.backgroundSubjectId) {
+    const personality = getSocialPersonality(input.targetId, true)
+    if (['pitch_target', 'suggest_replacement', 'rally_votes_against'].includes(input.action.id)) {
+      const subject = input.reality.relationships[input.targetId]?.[input.backgroundSubjectId]
+      acceptance +=
+        ((subject?.perceivedThreat ?? 0) + (subject?.resentment ?? 0) * 0.6) / 270 -
+        (((subject?.loyalty ?? 0) + (subject?.warmth ?? 0) * 0.45) * personality.loyalty) / 190
+    } else if (input.action.id === 'ask_player_opinion') {
+      acceptance -= personality.deceptionComfort * 0.24
+    }
+  }
   if (input.repetition) {
     const chance = Math.max(0.02, Math.min(0.98, acceptance) * input.repetition.factor)
     if (input.draw < chance) {

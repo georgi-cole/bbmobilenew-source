@@ -9,16 +9,22 @@ import { setLiveReplyLike } from './conversationState'
 import { conversationTimeline } from './conversationTimeline'
 import LiveSeasonConversation from './LiveSeasonConversation'
 import LiveSeasonSettings from './LiveSeasonSettings'
+import { translate } from '../../i18n/messages'
+import type { AppLanguage } from '../../i18n/languages'
+import profilesReducer from '../../store/profilesSlice'
 
 const mocked = vi.hoisted(() => ({
   state: {} as RootState,
   client: {} as LiveSeasonClientState,
   language: 'bg-BG',
   local: true,
+  pilotOrigin: null as string | null,
   send: vi.fn(),
   configure: vi.fn(),
   retry: vi.fn(),
   refresh: vi.fn(),
+  getVipProof: vi.fn(),
+  syncVip: vi.fn(),
   moves: vi.fn(),
   dispatch: vi.fn(),
   reportFrom: vi.fn(),
@@ -27,12 +33,21 @@ const mocked = vi.hoisted(() => ({
 
 vi.mock('../../store/hooks', () => ({
   useAppSelector: (selector: (state: RootState) => unknown) => selector(mocked.state),
+  useAppDispatch: () => mocked.dispatch,
 }))
 vi.mock('react-redux', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-redux')>()),
   useStore: () => ({ getState: () => mocked.state, dispatch: mocked.dispatch }),
 }))
-vi.mock('../../i18n', () => ({ useI18n: () => ({ language: mocked.language }) }))
+vi.mock('../../i18n', () => ({
+  useI18n: () => ({
+    language: mocked.language,
+    t: (key: Parameters<typeof translate>[1]) => translate(mocked.language as AppLanguage, key),
+  }),
+}))
+vi.mock('../../safety/usePlayerSafety', () => ({
+  usePlayerSafety: () => ({ ageBand: 'adult' }),
+}))
 vi.mock('../../services/backend/supabaseTransport', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/backend/supabaseTransport')>()
   return {
@@ -53,7 +68,21 @@ vi.mock('./runtime', () => ({
     return mocked.local
   },
 }))
-vi.mock('./commands', () => ({ getLiveConversationMoves: mocked.moves }))
+vi.mock('../../vip/vipPurchaseService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../vip/vipPurchaseService')>()),
+  getLiveVipPurchaseProof: mocked.getVipProof,
+}))
+vi.mock('./pilotTransport', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./pilotTransport')>()),
+  get liveSeasonPilotOrigin() {
+    return mocked.pilotOrigin
+  },
+  syncLiveSeasonVip: mocked.syncVip,
+}))
+vi.mock('./commands', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./commands')>()),
+  getLiveConversationMoves: mocked.moves,
+}))
 vi.mock('./context', () => ({
   buildLiveSeasonContext: (
     state: RootState,
@@ -115,12 +144,16 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocked.language = 'bg-BG'
   mocked.local = true
+  mocked.pilotOrigin = null
+  mocked.dispatch.mockReset()
   mocked.reportFrom.mockReturnValue({ insert: mocked.reportInsert })
   mocked.reportInsert.mockResolvedValue({ error: null })
   mocked.send.mockResolvedValue(undefined)
   mocked.configure.mockResolvedValue(undefined)
   mocked.retry.mockResolvedValue(undefined)
   mocked.refresh.mockResolvedValue(undefined)
+  mocked.getVipProof.mockReset().mockResolvedValue(null)
+  mocked.syncVip.mockReset()
   mocked.moves.mockReturnValue({
     social: {},
     alliances: {},
@@ -201,6 +234,67 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
+describe('hosted LIVE consent', () => {
+  beforeEach(() => {
+    mocked.language = 'en-US'
+    mocked.pilotOrigin = 'https://live.example.test'
+    mocked.state.profiles = {
+      activeProfileId: 'player',
+      isGuest: false,
+      profiles: [{ id: 'player', name: 'You', avatar: '', createdAt: '2026-12-01' }],
+    }
+    mocked.dispatch.mockImplementation((action) => {
+      mocked.state.profiles = profilesReducer(mocked.state.profiles, action)
+    })
+  })
+
+  it.each([false, true])(
+    'asks on the first send and preserves a dismissed draft (privateOnly %s)',
+    async (privateOnly) => {
+      const { rerender } = render(<LiveSeasonConversation target={lia} privateOnly={privateOnly} />)
+      const input = screen.getByRole('textbox', { name: 'Your message' })
+      expect(screen.queryByText(/Google Gemini or OpenAI/)).not.toBeInTheDocument()
+      fireEvent.change(input, { target: { value: 'Will you work with me?' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+      expect(screen.getByText(/Google Gemini or OpenAI/)).toBeVisible()
+      expect(mocked.send).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
+      expect(input).toHaveValue('Will you work with me?')
+      expect(mocked.dispatch).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Allow and send' }))
+      expect(mocked.state.profiles.profiles[0].liveChatConsent).toBe('allowed')
+      expect(mocked.send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ seasonId: 'live-run' }),
+        'Will you work with me?',
+        'chat',
+        expect.any(String)
+      )
+      await waitFor(() => expect(input).toHaveValue(''))
+      rerender(<LiveSeasonConversation target={lia} privateOnly={privateOnly} />)
+      await waitFor(() => expect(input).toBeEnabled())
+      fireEvent.change(input, { target: { value: 'Who can we ask?' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+      expect(mocked.send).toHaveBeenCalledTimes(2)
+      expect(screen.queryByText(/Google Gemini or OpenAI/)).not.toBeInTheDocument()
+    }
+  )
+
+  it('keeps chat visible while off and asks before sharing after re-enabling', () => {
+    mocked.state.profiles.profiles[0].liveChatConsent = 'off'
+    mocked.client.session = null
+    const { rerender } = render(<LiveSeasonConversation target={lia} />)
+    expect(screen.getByText('Live Chat is off.')).toBeVisible()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Live Chat' }))
+    rerender(<LiveSeasonConversation target={lia} />)
+    expect(mocked.state.profiles.profiles[0].liveChatConsent).toBeUndefined()
+    expect(screen.queryByText(/Google Gemini or OpenAI/)).not.toBeInTheDocument()
+    expect(mocked.send).not.toHaveBeenCalled()
+  })
+})
+
 describe('LIVE conversation within the normal Social panel', () => {
   it('unfolds a private thread opened from Incoming even while viewing an alliance', () => {
     mocked.language = 'en-US'
@@ -243,6 +337,54 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(opener).toBeVisible()
     expect(within(opener.closest('article')!).getByText('Lia')).toBeVisible()
   })
+
+  it.each([false, true])(
+    'labels saved Incoming choices separately from typed chat (legacy %s)',
+    (legacy) => {
+      mocked.language = 'en-US'
+      const requestId = 'live-incoming:friendship:response'
+      mocked.state.game.liveSeason!.conversationEntries = [
+        {
+          id: requestId,
+          requestId,
+          targetId: lia.id,
+          day: mocked.state.game.week,
+          phase: mocked.state.game.phase,
+          createdAt: 1,
+          ...(legacy
+            ? { source: 'ai', userText: 'Let them in' }
+            : { source: 'incoming', incomingChoice: 'Let them in' }),
+          reply: 'Want to sit with me for a bit?',
+          replySpeaker: 'housemate',
+          status: 'completed',
+        },
+        {
+          id: 'real-chat',
+          requestId: 'real-chat',
+          targetId: lia.id,
+          day: mocked.state.game.week,
+          phase: mocked.state.game.phase,
+          createdAt: 2,
+          source: 'ai',
+          userText: 'I’d like that.',
+          reply: 'Come over when you’re ready.',
+          status: 'completed',
+        },
+      ]
+      render(<LiveSeasonConversation target={lia} />)
+
+      const chat = within(screen.getByRole('log'))
+      const chosen = chat.getByText('Let them in').closest('article')!
+      expect(chosen).toHaveClass('live-season-chat__message--action')
+      expect(within(chosen).getByText('Incoming choice')).toBeVisible()
+      expect(chat.getByText('Want to sit with me for a bit?').closest('article')).toHaveTextContent(
+        'Lia'
+      )
+      expect(chat.getByText('I’d like that.').closest('article')).toHaveClass(
+        'live-season-chat__message--user'
+      )
+    }
+  )
 
   it('lets players double-tap or use the heart button on housemate replies', () => {
     mocked.language = 'en-US'
@@ -757,6 +899,36 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(screen.getByRole('textbox', { name: 'Your message' })).toHaveValue('Our next move')
   })
 
+  it('offers confirmation in the original group thread after a player announces they are leaving', () => {
+    mocked.language = 'en-US'
+    addSharedAlliance()
+    mocked.state.game.liveSeason!.conversationEntries = [
+      {
+        id: 'exit-message',
+        requestId: 'exit-message',
+        targetId: 'finn',
+        allianceId: 'watch',
+        audienceIds: ['human', 'finn', 'lia'],
+        day: 7,
+        phase: 'social_1',
+        createdAt: 8_000_001,
+        source: 'ai',
+        userText: 'I am leaving the alliance',
+        reply: 'Confirm when you’re ready to make it official.',
+        status: 'pending',
+        replySpeaker: 'housemate',
+        intent: { kind: 'alliance', actionId: 'leave', allianceId: 'watch' },
+        confirmAllianceLeave: true,
+      },
+    ]
+    const { rerender } = render(<LiveSeasonConversation preferredAllianceId="watch" />)
+    expect(screen.getByRole('button', { name: 'Leave The Watch' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible()
+    expect(mocked.state.social.reality.alliances.watch.memberIds).toContain('human')
+    rerender(<LiveSeasonConversation target={lia} />)
+    expect(screen.queryByRole('button', { name: 'Leave The Watch' })).toBeNull()
+  })
+
   it('keeps alliance and private histories separate and makes one rotating group reply request', async () => {
     mocked.language = 'en-US'
     addSharedAlliance()
@@ -871,6 +1043,47 @@ describe('LIVE conversation within the normal Social panel', () => {
     expect(history.compareDocumentPosition(gate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(gate).getByRole('button', { name: 'Already VIP?' })).toBeVisible()
     expect(screen.queryByRole('textbox', { name: 'Your message' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the owned VIP purchase visible and retries Live verification after a failed sync', async () => {
+    mocked.language = 'en-US'
+    mocked.state.vip = { ...mocked.state.vip, isActive: true }
+    mocked.client.session!.available = false
+    mocked.client.session!.reason = 'vip_required'
+    const proof = { platform: 'ios', productId: 'vip', proof: 'store-proof' }
+    mocked.getVipProof.mockResolvedValue(proof)
+    mocked.syncVip
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ active: true }))
+    render(<LiveSeasonConversation target={lia} />)
+
+    const gate = within(screen.getByRole('region', { name: 'Live Chat pauses here' }))
+    expect(gate.getByText('VIP is active in the Marketplace.')).toBeVisible()
+    expect(await gate.findByText(/could not verify your VIP access/)).toBeVisible()
+    expect(gate.queryByRole('link', { name: 'Explore VIP' })).not.toBeInTheDocument()
+    expect(gate.queryByText(/restore purchases/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Your message' })).not.toBeInTheDocument()
+    expect(mocked.refresh).not.toHaveBeenCalled()
+
+    fireEvent.click(gate.getByRole('button', { name: 'Check again' }))
+    await waitFor(() =>
+      expect(mocked.refresh).toHaveBeenCalledExactlyOnceWith({ afterVipVerification: true })
+    )
+    expect(mocked.syncVip).toHaveBeenNthCalledWith(2, proof, expect.any(AbortSignal))
+    expect(gate.queryByText(/could not verify your VIP access/)).not.toBeInTheDocument()
+  })
+
+  it('offers purchase recovery when the Marketplace has no active VIP and no proof is found', async () => {
+    mocked.language = 'en-US'
+    mocked.client.session!.available = false
+    mocked.client.session!.reason = 'vip_required'
+    render(<LiveSeasonConversation target={lia} />)
+
+    const gate = within(screen.getByRole('region', { name: 'Live Chat pauses here' }))
+    fireEvent.click(gate.getByRole('button', { name: 'Already VIP?' }))
+    expect(await gate.findByText(/restore purchases in the Marketplace/i)).toBeVisible()
+    expect(gate.getByRole('link', { name: 'Explore VIP' })).toBeVisible()
+    expect(mocked.syncVip).not.toHaveBeenCalled()
   })
 
   it('offers only the exact pending request for recovery', async () => {

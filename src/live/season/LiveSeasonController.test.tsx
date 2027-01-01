@@ -191,6 +191,34 @@ it('refreshes the gateway entitlement from the Confessional route', async () => 
 })
 
 describe('normal-season LIVE controller', () => {
+  it('schedules hosted housemate initiatives only after profile consent', async () => {
+    mocked.pilotOrigin = 'https://live.example.test'
+    mocked.state.profiles = {
+      activeProfileId: 'player',
+      isGuest: false,
+      profiles: [{ id: 'player', name: 'You', avatar: '', createdAt: '2026-12-01' }],
+    }
+    const { rerender } = render(<LiveSeasonController />)
+    await act(async () => vi.advanceTimersByTimeAsync(5000))
+    expect(mocked.refresh).toHaveBeenCalledOnce()
+    expect(mocked.send).not.toHaveBeenCalled()
+    mocked.state.profiles.profiles[0].liveChatConsent = 'allowed'
+    rerender(<LiveSeasonController />)
+    await act(async () => vi.advanceTimersByTimeAsync(5000))
+    expect(mocked.send).toHaveBeenCalledOnce()
+    mocked.state.profiles.profiles[0].liveChatConsent = 'off'
+    mocked.state.game.week = 3
+    rerender(<LiveSeasonController />)
+    await act(async () => vi.advanceTimersByTimeAsync(5000))
+    expect(mocked.setScope).toHaveBeenLastCalledWith(
+      null,
+      3,
+      2,
+      expect.objectContaining({ profileId: 'player' })
+    )
+    expect(mocked.send).toHaveBeenCalledOnce()
+  })
+
   it('can attach the desktop chat to an in-progress Classic run without resetting it', () => {
     mocked.state.game.liveSeason = undefined
     render(<LiveSeasonController />)
@@ -371,6 +399,20 @@ describe('normal-season LIVE controller', () => {
       id: 'initiative-2',
       text: 'Имам предложение.',
     })
+  })
+
+  it('runs the house-story pilot without generating an automatic greeting even with chat configured', () => {
+    mocked.state.game.liveSeason = {
+      version: 1,
+      enabled: true,
+      weekendsEnabled: false,
+      houseStoryVersion: 1,
+      appliedReplyIds: [],
+    }
+    render(<LiveSeasonController />)
+    act(() => vi.advanceTimersByTime(2 * LIVE_INITIATIVE_IDLE_MS))
+    expect(mocked.send).not.toHaveBeenCalled()
+    expect(mocked.storeListeners.size).toBe(0)
   })
 
   it('does not start provider work in ordinary seasons, off the game screen, or after elimination', () => {

@@ -22,6 +22,8 @@ export interface AiEvictionVoteCandidateRead {
   } | null
   allianceRead: StrategicAllianceDecisionRead
   knownJealousy: NominationJealousyRead
+  plannedPressure?: number
+  knowsOpportunityToCutAlly?: boolean
 }
 
 /** Adapters supply canonical, actor-visible reads; this is not a save-file or request parser. */
@@ -127,8 +129,15 @@ export function chooseAiEvictionVoteFromRead(input: AiEvictionVoteRead): AiEvict
     // still matter to the voter.
     const campaignPledge = campaignTargets.includes(nomineeId) ? 32 : 0
     factors.campaignPledge = campaignPledge
+    const plannedPressure = nominee.plannedPressure ?? 0
+    const plannedCut =
+      nominee.knowsOpportunityToCutAlly === true && allianceRead.sharedAllianceCount > 0
+    if (plannedPressure) factors.plannedEviction = plannedPressure
+    if (plannedCut) factors.alliedThreatOpportunity = 28
     let score =
       campaignPledge +
+      plannedPressure +
+      (plannedCut ? 28 : 0) +
       threat * 8 -
       affinity +
       randomDraw * 4 +
@@ -174,6 +183,7 @@ export function chooseAiEvictionVoteFromRead(input: AiEvictionVoteRead): AiEvict
         competitionPressure +
         strategicRomancePressure +
         endgamePressure +
+        (plannedCut ? 0.28 : 0) +
         knownJealousy.contribution / 110
     )
     factors.loyaltyConflictPressure = motivePressure
@@ -186,6 +196,7 @@ export function chooseAiEvictionVoteFromRead(input: AiEvictionVoteRead): AiEvict
         ...(strategicRomancePressure > 0.1 ? ['strategic romance'] : []),
         ...(endgamePressure > 0 ? ['endgame ambition'] : []),
         ...(allianceRead.actorInfiltrator ? ['secondary allegiance'] : []),
+        ...(plannedCut ? ['an exposed ally and support for the vote'] : []),
       ].join(', ') || 'no significant loyalty conflict'
     let backstabRoll: number | null = null
     let backstabChance: number | null = null
@@ -226,7 +237,7 @@ export function chooseAiEvictionVoteFromRead(input: AiEvictionVoteRead): AiEvict
         const allianceProtection =
           (-(25 + Math.min(1.2, allianceRead.sharedProtection) * 95) -
             allianceIdentityBias(voterIdentity) * Math.min(1, allianceRead.sharedProtection)) *
-          (backstabRoll < backstabChance ? 1 - motivePressure * 0.65 : 1)
+          (plannedCut ? 0.55 : backstabRoll < backstabChance ? 1 - motivePressure * 0.65 : 1)
         score += allianceProtection
         factors.allianceProtection = allianceProtection
         if (backstabRoll < backstabChance) {

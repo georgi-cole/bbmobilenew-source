@@ -317,6 +317,36 @@ describe('durable Detox playback', () => {
 })
 
 describe('delivery settings and ambient programming', () => {
+  it('airs a public Hub exposé and keeps private drama in the log', () => {
+    const store = makeStore({ phase: 'nomination_results' })
+    const publicText = 'HUB EXPOSED: Multiple private pitches named Aria as the next move.'
+    const privateText = 'An alliance discussed what to do about the leak.'
+    store.dispatch(
+      addTvEvent({
+        text: publicText,
+        type: 'social',
+        source: 'system',
+        channels: ['tv', 'mainLog'],
+        meta: { dramaEvent: true, week: 6 },
+      })
+    )
+    store.dispatch(
+      addTvEvent({
+        text: privateText,
+        type: 'social',
+        channels: ['mainLog'],
+        meta: { dramaEvent: true, week: 6 },
+      })
+    )
+    const game = store.getState().game
+    expect(game.tvFeed.filter(isVisibleInMainLog).map((event) => event.text)).toEqual(
+      expect.arrayContaining([publicText, privateText])
+    )
+    expect(game.broadcastQueue).toHaveLength(1)
+    show(store)
+    expect(nowText()).toContain(publicText)
+  })
+
   it('applies an unchecked opening card before the first render of a fresh season', () => {
     const store = makeStore()
     store.dispatch(

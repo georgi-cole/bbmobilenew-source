@@ -29,6 +29,11 @@ export async function openProfileCreationForm(page: Page): Promise<void> {
     .getByRole('button', { name: 'Profile', exact: true })
     .click()
   await page.getByRole('button', { name: 'Play without signing in', exact: true }).click()
+  await chooseProfileCreationLook(page)
+}
+
+export async function chooseProfileCreationLook(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Choose your look', level: 1 })).toBeVisible()
   await page.getByRole('button', { name: 'Choose this look', exact: true }).click()
   const reveal = page.getByRole('dialog', { name: /^Look \d+$/ })
   const continueButton = reveal.getByRole('button', { name: 'Continue', exact: true })

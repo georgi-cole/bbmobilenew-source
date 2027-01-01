@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useI18n } from '../../i18n'
+import { houseStoryBeatText, visibleHouseStories } from '../../live/season/houseStoryCopy'
 import type { Player, PulseChronicle, WeekendInterludeState } from '../../types'
 import { composePulseChronicle, getPulseChronicleIdentity } from '../../social/pulseChronicle'
 import {
@@ -25,6 +27,7 @@ import {
 } from '../../social/socialCommitments'
 import RealityLedger from '../RealityLedger/RealityLedger'
 import GameBackButton from '../ui/GameBackButton/GameBackButton'
+import HousePulseStories from './HousePulseStories'
 import './HousePulse.css'
 
 type PulseTab = 'today' | 'stream' | 'stories' | 'intel' | 'commitments' | 'ledger'
@@ -133,6 +136,8 @@ export default function HousePulse({
   onOpenIncoming,
   onOpenAlliances,
 }: HousePulseProps) {
+  const { language } = useI18n()
+  const bg = language.startsWith('bg')
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<PulseTab>('today')
   const [earlierOpen, setEarlierOpen] = useState(false)
@@ -185,6 +190,13 @@ export default function HousePulse({
     (id: string) => players.find((player) => player.id === id)?.name ?? 'Unknown',
     [players]
   )
+  const liveStories = useMemo(
+    () => (reality ? visibleHouseStories(reality, gameId, humanId) : []),
+    [reality, gameId, humanId]
+  )
+  const latestLiveScene = liveStories
+    .map(({ latest }) => latest)
+    .sort((left, right) => right.day - left.day)[0]
 
   const knownArcs = useMemo(
     () =>
@@ -511,6 +523,7 @@ export default function HousePulse({
                   </button>
                 </article>
               )}
+              <HousePulseStories stories={liveStories} name={playerName} bg={bg} />
               {reality && dayChronicle ? (
                 <>
                   {dayChronicle.sourceEventIds.length ? (
@@ -809,9 +822,11 @@ export default function HousePulse({
               ? `${pendingActionCount} alliance decision${pendingActionCount === 1 ? '' : 's'} need your attention.`
               : pendingPromiseCount > 0
                 ? `${pendingPromiseCount} commitment${pendingPromiseCount === 1 ? '' : 's'} need your attention.`
-                : normalizePulseStoryTerminology(
-                    dayChronicle?.title ?? 'Your story in the Hub is unfolding.'
-                  )
+                : latestLiveScene?.day === currentWeek
+                  ? houseStoryBeatText(latestLiveScene, playerName, bg)
+                  : normalizePulseStoryTerminology(
+                      dayChronicle?.title ?? 'Your story in the Hub is unfolding.'
+                    )
             : (latest?.text ?? 'The Hub is still reading the room.')}
         </em>
         <b>{reality ? 'Open My Pulse' : 'Open My Game'}</b>

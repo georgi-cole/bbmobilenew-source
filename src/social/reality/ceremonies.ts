@@ -1,4 +1,5 @@
 import { CAMPAIGN_VOTE_PROMISE } from './campaignVotePromises'
+import { LIVE_NOMINATION_PROMISE } from './nominationPromises'
 import { isRealityPromiseOutcomeKnownTo } from './promiseKnowledge'
 import { addRealityFact, learnRealityFact } from './knowledge'
 import { compareRealityClock, resolveRealityPromise } from './commitments'
@@ -14,11 +15,12 @@ import { reconcileNemesisWithVoluntarySafety } from './relationshipAutonomy'
 import { evaluateRelationshipViolation } from '../relationshipViolation'
 import { getActiveFacadeAgreement } from './facadeAgreements'
 import { getDecisionRelationshipTags } from './decisionRelationships'
-import { getRealityProtectionAlliances } from './relationshipFacts'
+import { getRealityProtectionAlliances, openRealityAllianceBreaches } from './relationshipFacts'
 import { allianceKind, isCurrentAlliance } from './allianceIdentity'
 import {
   adjustRealityAllianceCommitment,
   captureRealityReentryProfile,
+  createRealityGrievance,
   recordRealityAllianceBetrayal,
   recordRealityAlliancePlanDefiance,
   removeRealityAllianceMembers,
@@ -31,6 +33,7 @@ import type {
   RealitySocialEvent,
   RealityVoteIntent,
 } from './types'
+import { getSocialPersonality } from '../socialPersonalityBank'
 
 const clamp = (value: number, minimum = -100, maximum = 100) =>
   Math.max(minimum, Math.min(maximum, Number.isFinite(value) ? value : 0))
@@ -39,6 +42,7 @@ const clamp01 = (value: number) => Math.max(0, Math.min(1, value))
 
 export type RealityCeremonyKind =
   | 'POWER_WON'
+  | 'PUBLIC_SAVE'
   | 'NOMINATIONS_LOCKED'
   | 'SAFETY_USED'
   | 'SAFETY_DECLINED'
@@ -53,6 +57,7 @@ export interface RealityCeremonyInput extends RealityClock {
   targetIds: string[]
   participantIds?: string[]
   witnessIds: string[]
+  humanActorIds?: readonly string[]
   reason?: string
   tags?: string[]
   /** Complete legal alternatives at decision time, when the host has them. */
@@ -65,12 +70,55 @@ export interface RealityCeremonyInput extends RealityClock {
   /** Nominees the holder could save at this decision, including a possible self-save. */
   safetyEligibleTargetIds?: string[]
   safetyDecisionComplete?: boolean
+  /** Matched to the actual recipient after the ceremony executes. */
+  safetySaveChoices?: readonly import('../../ai/safetyDecision').SafetySaveReason[]
+  characterReactions?: boolean
   publicEligible: boolean
 }
 
 function contestant(state: RealityDomainState, actorId: string) {
   state.contestants[actorId] ??= createRealityContestantState(actorId)
   return state.contestants[actorId]
+}
+
+function appraisePublishedCompetition(
+  state: RealityDomainState,
+  event: RealitySocialEvent,
+  humanActorIds: readonly string[]
+): void {
+  const winnerId = event.actorId
+  if (!winnerId) return
+  for (const id of event.witnessIds) {
+    if (humanActorIds.includes(id)) continue
+    const actor = contestant(state, id)
+    const profile = getSocialPersonality(id, true)
+    const reaction = 0.65 + profile.emotionalReactivity * 0.7
+    if (id === winnerId) {
+      actor.mood.control = clamp(actor.mood.control + 15, -100, 100)
+      actor.stress = clamp(actor.stress - Math.round(7 * reaction), 0, 100)
+      continue
+    }
+
+    const edge = state.relationships[id]?.[winnerId]
+    if (!edge) continue
+    const confidenceInWinner = clamp01((edge.trust * 0.65 + edge.loyalty * 0.35) / 100)
+    const personalBond = clamp01((edge.warmth + edge.intimacy) / 120)
+    const danger = clamp01((edge.perceivedThreat + edge.suspicion + Math.max(0, -edge.trust)) / 140)
+    if (confidenceInWinner > 0.35 && personalBond > 0.25) {
+      const relief = Math.round((4 + 8 * confidenceInWinner) * reaction)
+      actor.emotions.joy = clamp(
+        actor.emotions.joy + Math.round(18 * personalBond * reaction),
+        0,
+        100
+      )
+      actor.stress = clamp(actor.stress - relief, 0, 100)
+      actor.emotions.fear = clamp(actor.emotions.fear - Math.round(relief / 2), 0, 100)
+    } else if (danger > 0.38) {
+      actor.stress = clamp(actor.stress + Math.round(15 * danger * reaction), 0, 100)
+      actor.emotions.fear = clamp(actor.emotions.fear + Math.round(16 * danger * reaction), 0, 100)
+      actor.mood.control = clamp(actor.mood.control - Math.round(8 * danger), -100, 100)
+    }
+  }
 }
 
 function perception(state: RealityDomainState, actorId: string): RealityPerception {
@@ -211,7 +259,64 @@ function resolveCeremonyPromises(
 
   if (kind === 'NOMINATIONS_LOCKED' && event.actorId) {
     for (const promise of activePromises()) {
-      if (promise.promisorId !== event.actorId || promise.kind !== 'protect') continue
+      if (promise.promisorId !== event.actorId) continue
+      if (promise.kind === LIVE_NOMINATION_PROMISE) {
+        if (promise.deadline?.day !== event.day || input.nominationStage === 'REPLACEMENT') continue
+        const target = promise.scope.targetId
+        const status =
+          typeof target !== 'string' || input.automaticTargetIds?.includes(target)
+            ? 'VOID'
+            : event.targetIds.includes(target)
+              ? 'KEPT'
+              : input.eligibleAlternativeIds?.includes(target)
+                ? 'BROKEN'
+                : 'VOID'
+        resolveAndAttach(promise.id, status)
+        if (status === 'BROKEN') {
+          const incident = appendRealityEvent(state, {
+            day: event.day,
+            phase: event.phase,
+            type: 'LIVE_NOMINATION_PROMISE_BROKEN',
+            actorId: promise.promisorId,
+            targetIds: promise.beneficiaryIds,
+            subjectId: typeof target === 'string' ? target : undefined,
+            participantIds: [promise.promisorId, ...promise.beneficiaryIds],
+            witnessIds: promise.witnessIds,
+            visibility: promise.visibility ?? 'PAIR_ONLY',
+            reason: event.id,
+            outcome: 'FAILURE',
+            tags: ['COMMITMENT', 'NOMINATION'],
+            relatedFactIds: [],
+            relatedPromiseIds: [promise.id],
+            relatedThreadIds: [],
+            publicEligible: false,
+            juryEligible: false,
+          })
+          for (const beneficiaryId of promise.beneficiaryIds) {
+            applyRealityRelationshipChange(state, {
+              sourceId: beneficiaryId,
+              targetId: promise.promisorId,
+              eventId: incident.id,
+              day: event.day,
+              phase: event.phase,
+              anchor: 'negative',
+              deltas: { trust: -12, suspicion: 8, resentment: 6 },
+            })
+            createRealityGrievance(state, {
+              id: 'nomination-promise-grievance:' + promise.id,
+              holderId: beneficiaryId,
+              againstId: promise.promisorId,
+              causeEventId: incident.id,
+              severity: 34,
+              at: { day: event.day, phase: event.phase },
+            })
+          }
+        }
+        continue
+      }
+      if (promise.kind !== 'protect') continue
+      if (promise.scope.actionId === 'lobby_nomination' && input.nominationStage === 'REPLACEMENT')
+        continue
       const beneficiaryId = promise.beneficiaryIds[0]
       if (!beneficiaryId) continue
       if (
@@ -343,6 +448,50 @@ function applyAllianceSafetyCommitment(
       ) {
         continue
       }
+      const breach =
+        kind === 'SAFETY_USED'
+          ? openRealityAllianceBreaches(state, alliance.id).find(
+              (entry) =>
+                entry.actorId === targetId &&
+                entry.targetIds.some((id) => alliance.memberIds.includes(id))
+            )
+          : undefined
+      if (breach && alliance.memberIds.length >= 3) {
+        const safetySaveChoices = event.safetySaveChoices?.filter(
+          (choice) => choice.targetId === targetId
+        )
+        const earlierPosition = (alliance.history ?? state.events).find(
+          (entry) =>
+            entry.allianceBreachEventId === breach.id &&
+            entry.type === 'ALLIANCE_BETRAYAL_REACTION' &&
+            entry.actorId === actorId &&
+            entry.tags.includes('SUPPORTS_TARGET')
+        )
+        appendRealityEvent(state, {
+          day: event.day,
+          phase: event.phase,
+          type: 'ALLIANCE_SAFETY_FALLOUT',
+          allianceId: alliance.id,
+          allianceBreachEventId: breach.id,
+          actorId,
+          targetIds: [targetId],
+          participantIds: [...alliance.memberIds],
+          witnessIds: [],
+          visibility: 'GROUP_VISIBLE',
+          outcome: 'SYSTEM',
+          reason: event.id,
+          ...(safetySaveChoices?.length ? { safetySaveChoices } : {}),
+          tags: ['ALLIANCE', 'SAFETY', ...(earlierPosition ? ['PREVIOUSLY_OBJECTED'] : [])],
+          relatedFactIds: [],
+          relatedPromiseIds: [],
+          relatedThreadIds: [],
+          publicEligible: false,
+          juryEligible: true,
+        })
+        // The successful rescue creates personal gratitude, while shared trust
+        // follows the group's discussion and its existing commitments.
+        continue
+      }
       const targets = affectedByAlliance.get(alliance.id) ?? new Set<string>()
       targets.add(targetId)
       affectedByAlliance.set(alliance.id, targets)
@@ -410,6 +559,7 @@ function applyDecisionFallout(
   targetId: string,
   kind: 'NOMINATION' | 'SAFETY_ABANDON' | 'VOTE',
   violation: ReturnType<typeof evaluateRelationshipViolation>,
+  humanActorIds?: readonly string[],
   voluntaryAlliedNomination = false
 ): void {
   if (!event.actorId || violation.classification === 'NONE') return
@@ -421,6 +571,7 @@ function applyDecisionFallout(
       at: { day: event.day, phase: event.phase },
       sourceEventId: event.id,
       voluntaryAlliedNomination,
+      humanActorIds,
     })
     // The pact handler owns both commitment and relationship fallout. Romance
     // and promises without a shared pact still need one relationship consequence.
@@ -447,6 +598,57 @@ function applyDecisionFallout(
   })
 }
 
+/** A prior breach can remove formal protection while both players still share a group. */
+function linkNominationToAllianceDispute(
+  state: RealityDomainState,
+  event: RealitySocialEvent,
+  actorId: string,
+  nomineeId: string
+): void {
+  for (const alliance of Object.values(state.alliances)) {
+    if (
+      alliance.status === 'DISSOLVED' ||
+      !alliance.memberIds.includes(actorId) ||
+      !alliance.memberIds.includes(nomineeId)
+    )
+      continue
+    const history = alliance.history ?? state.events
+    if (
+      history.some(
+        (entry) =>
+          entry.type === 'ALLIANCE_NOMINATION_FALLOUT' &&
+          entry.reason === event.id &&
+          entry.targetIds.includes(nomineeId)
+      )
+    )
+      continue
+    const earlier = openRealityAllianceBreaches(state, alliance.id).find(
+      (entry) => entry.actorId === nomineeId && entry.targetIds.includes(actorId)
+    )
+    if (!earlier) continue
+    appendRealityEvent(state, {
+      day: event.day,
+      phase: event.phase,
+      type: 'ALLIANCE_NOMINATION_FALLOUT',
+      allianceId: alliance.id,
+      allianceBreachEventId: earlier.id,
+      actorId,
+      targetIds: [nomineeId],
+      participantIds: [...alliance.memberIds],
+      witnessIds: [],
+      visibility: 'GROUP_VISIBLE',
+      outcome: 'SYSTEM',
+      reason: event.id,
+      tags: ['ALLIANCE', 'NOMINATION'],
+      relatedFactIds: [],
+      relatedPromiseIds: [],
+      relatedThreadIds: [],
+      publicEligible: false,
+      juryEligible: true,
+    })
+  }
+}
+
 function applyCeremonyAftermath(
   state: RealityDomainState,
   event: RealitySocialEvent,
@@ -459,6 +661,9 @@ function applyCeremonyAftermath(
     winner.confidence = clamp(winner.confidence + 14)
     winner.emotions.joy = clamp(winner.emotions.joy + 18, 0, 100)
     winner.primaryGoalId = 'USE_POWER_WITHOUT_CREATING_UNNECESSARY_ENEMIES'
+    if (input.characterReactions) {
+      appraisePublishedCompetition(state, event, input.humanActorIds ?? [])
+    }
     if (event.publicEligible) {
       for (const witnessId of event.witnessIds) {
         if (witnessId === actorId) continue
@@ -471,6 +676,21 @@ function applyCeremonyAftermath(
           deltas: { respect: 5 },
         })
       }
+    }
+  }
+
+  if (kind === 'PUBLIC_SAVE' && input.characterReactions) {
+    for (const targetId of event.targetIds) {
+      if (input.humanActorIds?.includes(targetId)) continue
+      const saved = contestant(state, targetId)
+      const { emotionalReactivity } = getSocialPersonality(targetId, true)
+      saved.stress = clamp(saved.stress - 16, 0, 100)
+      saved.emotions.fear = clamp(saved.emotions.fear - 12, 0, 100)
+      saved.emotions.joy = clamp(
+        saved.emotions.joy + Math.round(19 + emotionalReactivity * 10),
+        0,
+        100
+      )
     }
   }
 
@@ -545,8 +765,11 @@ function applyCeremonyAftermath(
         targetId,
         'NOMINATION',
         violation,
+        input.humanActorIds,
         hasOutsiderChoice && groupAllies.has(targetId) && !violation.forcedChoice
       )
+      if (!violation.consentProtected)
+        linkNominationToAllianceDispute(state, event, actorId, targetId)
     }
   }
 
@@ -634,7 +857,7 @@ function applyCeremonyAftermath(
           hasAcceptedProtectionPromise(state, actorId, targetId, ['hold_safety']),
       })
       if (violation.consentProtected) event.tags.push(`consented_safety:${targetId}`)
-      applyDecisionFallout(state, event, targetId, 'SAFETY_ABANDON', violation)
+      applyDecisionFallout(state, event, targetId, 'SAFETY_ABANDON', violation, input.humanActorIds)
     }
   }
 
@@ -673,6 +896,10 @@ export function recordRealityCeremonyOutcome(
 ): RealitySocialEvent {
   const expectedType = `CEREMONY_${input.kind}`
   const targetKey = [...new Set(input.targetIds)].sort().join('|')
+  const competitionTag = (tags: readonly string[]) =>
+    tags.find((tag) => tag === 'loh' || tag === 'safety' || tag === 'immunity')
+  const publishedContest = (tags: readonly string[]) =>
+    tags.find((tag) => tag.startsWith('competition:'))
   const duplicate = [...state.events]
     .reverse()
     .find(
@@ -680,6 +907,11 @@ export function recordRealityCeremonyOutcome(
         event.day === input.day &&
         event.type === expectedType &&
         event.actorId === input.actorId &&
+        (input.kind !== 'POWER_WON' ||
+          (competitionTag(event.tags) === competitionTag(input.tags ?? []) &&
+            (!publishedContest(event.tags) ||
+              !publishedContest(input.tags ?? []) ||
+              publishedContest(event.tags) === publishedContest(input.tags ?? [])))) &&
         (input.kind !== 'NOMINATIONS_LOCKED' ||
           (event.tags.find((tag) => tag.startsWith('nomination_stage:')) ??
             'nomination_stage:INITIAL_NOMINATION') ===
@@ -691,6 +923,10 @@ export function recordRealityCeremonyOutcome(
         [...event.targetIds].sort().join('|') === targetKey
     )
   if (duplicate) return duplicate
+  const safetySaveChoices =
+    input.kind === 'SAFETY_USED' && input.actorId
+      ? input.safetySaveChoices?.filter((choice) => input.targetIds.includes(choice.targetId))
+      : undefined
   const sequence = state.nextSequence
   const eventId = `reality-event-${sequence}`
   const factId = `fact:ceremony:${sequence}`
@@ -710,6 +946,9 @@ export function recordRealityCeremonyOutcome(
     visibility: 'CEREMONY_PUBLIC',
     outcome: 'SYSTEM',
     reason: input.reason ?? input.kind.toLowerCase().replaceAll('_', ' '),
+    ...(safetySaveChoices?.length
+      ? { safetySaveChoices: safetySaveChoices.map((choice) => ({ ...choice })) }
+      : {}),
     tags: [
       ...(input.tags ?? []),
       'ceremony',

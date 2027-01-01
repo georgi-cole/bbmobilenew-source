@@ -125,6 +125,7 @@ export default function ActionCard({
     <div
       className={classNames}
       role="button"
+      data-press-feedback="accent"
       tabIndex={isDisabled ? -1 : 0}
       aria-disabled={isDisabled}
       aria-label={premiumLocked ? `${title}. VIP Reality action` : undefined}

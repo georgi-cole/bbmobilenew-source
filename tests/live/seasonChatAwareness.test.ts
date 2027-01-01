@@ -2,9 +2,12 @@ import { Buffer } from 'node:buffer'
 import { describe, expect, it } from 'vitest'
 import {
   buildLiveSeasonChatInput,
+  getGroundedLiveDialogueText,
   prepareLiveSeasonReply,
 } from '../../server/live/seasonChatContext'
 import type { LiveSeasonChatRequest, LiveSeasonContext } from '../../src/live/season/protocol'
+import { getLiveSeasonContextKey } from '../../src/live/season/protocol'
+import { parseLiveSeasonChatRequest } from '../../src/live/season/chatRequest'
 
 const cast = [
   { id: 'human', name: 'Alex', status: 'nominated', isHuman: true },
@@ -177,6 +180,7 @@ describe('recorded alliance decisions in chat', () => {
     turn.context.moves = {
       social: { consult_alliance: null, pitch_target: ['rae', 'mimi'] },
       alliances: { watch: { leave: null, dissolve: null, remove: ['dex'], admit: ['mimi'] } },
+      confirmAllianceLeave: true,
       pact: false,
       found: false,
       voteTargets: [],
@@ -191,6 +195,8 @@ describe('recorded alliance decisions in chat', () => {
     ['Evict Dex from The Watch', 'remove', 'dex'],
     ['Please dissolve The Watch', 'dissolve', undefined],
     ['I want to leave the alliance', 'leave', undefined],
+    ['I am leaving the alliance', 'leave', undefined],
+    ['Напускам съюза', 'leave', undefined],
     ['Break away from The Watch', 'leave', undefined],
     ['Can you add Mimi to our alliance?', 'admit', 'mimi'],
   ])(
@@ -325,5 +331,348 @@ describe('recorded alliance decisions in chat', () => {
       text: 'That alliance broke up. If we want to work together again, we need a new agreement.',
       effect,
     })
+  })
+})
+
+describe('official results in LIVE conversations', () => {
+  const proposal = {
+    text: 'I won Safety, that’s the official result.',
+    effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
+  }
+
+  it('uses the Vox authority at the final vote and corrects invented leadership claims', () => {
+    const turn = request('rae')
+    turn.context.lohId = null
+    turn.context.expansionRules = { format: 'vox', finalFour: false, immunityId: 'dex' }
+    turn.text = 'How are you feeling after the competition?'
+    expect(prepareLiveSeasonReply(turn, { ...proposal, text: 'I won LOH.' }).text).toBe(
+      'There’s no LOH in Vox Populi. Dex has immunity.'
+    )
+    turn.context.expansionRules.finaleStage = 'final_vote'
+    turn.context.publishedResults = [
+      {
+        id: 'win:4',
+        day: 4,
+        phase: 'final3_decision',
+        kind: 'immunity',
+        contestPart: 3,
+        actorIds: ['dex'],
+        targetIds: [],
+      },
+    ]
+    turn.text = 'Who decides the winner?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe(
+      'The audience chooses the season winner in the final public vote.'
+    )
+    turn.text = 'Кой решава кой печели?'
+    turn.context.language = 'bg'
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/Публиката избира победителя/)
+  })
+
+  it('knows the automatic nominee while the rest of the Vox block is still pending', () => {
+    const turn = request('rae')
+    turn.context.phase = 'nomination_results'
+    turn.context.lohId = null
+    turn.context.nomineeIds = []
+    turn.context.expansionRules = { format: 'vox', finalFour: false, automaticNomineeId: 'human' }
+    turn.text = 'Who is on the block?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('The current block is Alex.')
+    turn.text = 'Why am I nominated?'
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/because you finished last/)
+  })
+
+  it('does not carry current Cupid pairs forward after the spell breaks', () => {
+    const turn = request('rae')
+    turn.text = 'Who is my partner?'
+    turn.context.expansionRules = { format: 'cupid', pairs: [['human', 'rae']] }
+    const paired = getLiveSeasonContextKey(turn.context)
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Alex and Rae are a Cupid pair.')
+    turn.context.expansionRules = { format: 'cupid_broken' }
+    expect(getLiveSeasonContextKey(turn.context)).not.toBe(paired)
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/playing individually/)
+    turn.text = 'Who votes in the finale?'
+    expect(getGroundedLiveDialogueText(turn, [])).toMatch(/The Tribunal/)
+  })
+
+  it('reads an announced badge while the competition phase and role are still settling', () => {
+    const turn = request('rae')
+    turn.context.phase = 'pos_comp'
+    turn.context.safetyWinnerId = null
+    turn.text = 'who just won?'
+    const before = getLiveSeasonContextKey(turn.context)
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Dex won the leadership.')
+    turn.context.publishedResults = [
+      {
+        id: 'win:4',
+        day: 4,
+        phase: 'pos_results',
+        kind: 'safety',
+        actorIds: ['mimi'],
+        targetIds: [],
+      },
+    ]
+    expect(parseLiveSeasonChatRequest(turn)).toEqual(turn)
+    expect(getLiveSeasonContextKey(turn.context)).not.toBe(before)
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Mimi won Safety.')
+    turn.context.language = 'bg'
+    turn.text = 'Кой спечели?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Mimi спечели Силата за спасение.')
+  })
+
+  it('distinguishes audience rescue, Safety use and a valid later replacement', () => {
+    const turn = request('rae')
+    turn.context.publicVote = true
+    turn.context.nominationRules = { publicSavedId: 'human' }
+    turn.context.phase = 'social_2'
+    turn.context.publishedResults = [
+      {
+        id: 'public:4',
+        day: 4,
+        phase: 'pre_veto_public_save',
+        kind: 'public_save',
+        actorIds: [],
+        targetIds: ['human'],
+      },
+      {
+        id: 'safety:4',
+        day: 4,
+        phase: 'pos_ceremony_results',
+        kind: 'safety_used',
+        actorIds: ['finn'],
+        targetIds: ['rae'],
+      },
+      {
+        id: 'replacement:4',
+        day: 4,
+        phase: 'pos_ceremony_results',
+        kind: 'replacement',
+        actorIds: ['dex'],
+        targetIds: ['human'],
+      },
+    ]
+    turn.text = 'Who did the public save?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('The public saved Alex.')
+    turn.text = 'Who got saved?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe(
+      'The public saved Alex. Safety was used to save Rae.'
+    )
+    turn.text = 'Who is on the block?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('The current block is Alex and Mimi.')
+  })
+
+  it('answers the gameplay implication and corrects a false third-person winner', () => {
+    const turn = request('rae')
+    turn.context.phase = 'pos_results'
+    turn.text = 'Who won Safety and what does that mean for us?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe(
+      'Finn won Safety. If Safety comes into play, it can change who stays on the block.'
+    )
+    turn.text = 'What’s the mood in here?'
+    expect(prepareLiveSeasonReply(turn, { ...proposal, text: 'Mimi won Safety.' }).text).toBe(
+      'Finn won Safety.'
+    )
+  })
+
+  it('distinguishes a shared power from the winner and identifies an earlier Final Three round', () => {
+    const turn = request('rae')
+    turn.context.phase = 'loh_results'
+    turn.context.publishedResults = [
+      {
+        id: 'loh:4',
+        day: 4,
+        phase: 'loh_results',
+        kind: 'loh',
+        actorIds: ['dex'],
+        holderIds: ['dex', 'mimi'],
+        targetIds: [],
+      },
+    ]
+    turn.text = 'Who just won?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe(
+      'Dex won the leadership. Dex and Mimi share the power.'
+    )
+    turn.text = 'Who is the Leader?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Dex and Mimi share the leadership.')
+    turn.context.phase = 'final3_comp3'
+    turn.context.publishedResults.push(
+      {
+        id: 'round:1',
+        day: 4,
+        phase: 'final3_comp2',
+        kind: 'competition',
+        actorIds: ['mimi'],
+        targetIds: [],
+        contestPart: 1,
+      },
+      {
+        id: 'round:2',
+        day: 4,
+        phase: 'final3_comp3',
+        kind: 'competition',
+        actorIds: ['rae'],
+        targetIds: [],
+        contestPart: 2,
+      }
+    )
+    turn.text = 'Who won round 1?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Mimi won Final Three round 1.')
+    turn.text = 'Who just won?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('I won Final Three round 2.')
+  })
+
+  it.each([
+    ['pos_results', 'rae', 'human', 'umm who won the safety?', 'You won Safety.'],
+    [
+      'pos_results',
+      'rae',
+      'human',
+      'r u delusional u did not win the safety comp',
+      'You won Safety.',
+    ],
+    ['pos_ceremony', 'rae', 'human', 'baby I won the safety u didnt', 'You won Safety.'],
+    ['social_2', 'rae', 'finn', 'Who got the veto?', 'Finn won Safety.'],
+    ['live_vote', 'finn', 'finn', 'Who was the Safety winner?', 'I won Safety.'],
+    ['social_1', 'dex', null, 'Who won the veto?', 'The result hasn’t been announced yet.'],
+  ])('grounds %s / %s / %s / %s', (phase, actor, holder, message, expected) => {
+    const turn = request(actor)
+    turn.context.phase = phase
+    turn.context.safetyWinnerId = holder
+    turn.text = message
+    expect(getGroundedLiveDialogueText(turn, [])).toBe(expected)
+    expect(prepareLiveSeasonReply(turn, proposal)).toEqual({
+      text: expected,
+      effect: proposal.effect,
+    })
+  })
+
+  it('continues a recorded Safety result across phases in the same round and audience', () => {
+    const turn = request('rae', {
+      canonicalConversation: [
+        {
+          requestId: 'earlier-result',
+          day: 4,
+          phase: 'pos_results',
+          userText: 'Who won Safety?',
+          reply: 'You won Safety.',
+          speakerId: 'rae',
+          status: 'completed',
+        },
+      ],
+    })
+    turn.context.safetyWinnerId = 'human'
+    turn.text = 'what???'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('You won Safety.')
+    turn.context.day += 1
+    expect(getGroundedLiveDialogueText(turn, [])).toBeUndefined()
+  })
+
+  it('reports the current co-leaders, published block and actual Safety use in order', () => {
+    const turn = request('rae', {
+      events: [
+        {
+          day: 4,
+          phase: 'pos_ceremony_results',
+          kind: 'CEREMONY_SAFETY_USED',
+          outcome: 'SYSTEM',
+          actorId: 'finn',
+          targetIds: ['rae'],
+        },
+      ],
+    })
+    turn.context.coLohIds = ['human', 'dex']
+    turn.text = 'Who is the Leader?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Alex and Dex share the leadership.')
+    turn.text = 'Who is on the block?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('The current block is Alex and Mimi.')
+    turn.text = 'Who got saved?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Safety was used to save Rae.')
+    turn.text = 'Кой спечели ветото?'
+    turn.context.language = 'bg'
+    expect(getGroundedLiveDialogueText(turn, [])).toBe('Finn спечели Силата за спасение.')
+  })
+
+  it('corrects an unsolicited false win claim while leaving a private Safety plan and past result alone', () => {
+    const turn = request('rae')
+    turn.text = 'How are you feeling about the challenge?'
+    expect(prepareLiveSeasonReply(turn, proposal).text).toBe('Finn won Safety.')
+    turn.text = 'Who won Safety yesterday?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBeUndefined()
+    turn.context.phase = 'pos_results'
+    turn.text = 'Who do you want Finn to save with Safety?'
+    expect(getGroundedLiveDialogueText(turn, [])).toBeUndefined()
+  })
+})
+
+describe('directed requests and the housemate who acts', () => {
+  const unrelated = {
+    text: 'I heard you.',
+    effect: { warmth: 0, trust: 0, respect: 0, suspicion: 0 },
+    intent: { kind: 'social' as const, actionId: 'protect' },
+  }
+
+  it.each([
+    ['rae', 'together', 'will u protect me from Dex'],
+    ['mimi', 'earlier', 'Can you back me against Rae?'],
+    ['finn', 'together', 'можеш ли да ме пазиш'],
+  ])('does not make the player give protection when asking %s for it', (actor, phase, message) => {
+    const turn = request(actor)
+    turn.context.phase = phase === 'earlier' ? 'social_1' : 'social_2'
+    turn.text = message
+    expect(prepareLiveSeasonReply(turn, unrelated).intent).toBeUndefined()
+  })
+
+  it('routes a specific Safety plea to the holder with the player as beneficiary', () => {
+    const turn = request('finn')
+    turn.context.phase = 'pos_results'
+    turn.text = 'Please use Safety on me.'
+    expect(prepareLiveSeasonReply(turn, unrelated).intent).toEqual({
+      kind: 'social',
+      actionId: 'ask_use_safety',
+      subjectId: 'human',
+    })
+    turn.context.actor.id = 'rae'
+    expect(prepareLiveSeasonReply(turn, unrelated).intent).toBeUndefined()
+  })
+
+  it('preserves the contact, beneficiary and open phase for an explicit delegated nomination request', () => {
+    const turn = request('rae')
+    turn.context.phase = 'social_1'
+    turn.context.moves = {
+      social: { whisper: null, share_intel: null },
+      alliances: {},
+      pact: false,
+      found: false,
+      voteTargets: [],
+      investigationContacts: ['dex'],
+      reportContacts: [],
+      nominationLobbyContacts: ['dex'],
+    }
+    turn.text = 'i need u to tell Dex not to nominate me'
+    expect(prepareLiveSeasonReply(turn, unrelated).intent).toEqual({
+      kind: 'investigate',
+      actionId: 'lobby_nomination',
+      subjectId: 'dex',
+    })
+    delete turn.context.moves.nominationLobbyContacts
+    expect(prepareLiveSeasonReply(turn, unrelated).intent).toBeUndefined()
+    turn.context.phase = 'social_2'
+    expect(prepareLiveSeasonReply(turn, unrelated).intent).toBeUndefined()
+  })
+
+  it.each([
+    ['mimi', 'finn', 'i want mimi out', 'social_2', undefined],
+    ['mimi', 'rae', 'u need to vote mimi out', 'live_vote', 'rally_votes_against'],
+    ['mimi', 'finn', 'please vote Mimi out', 'social_1', undefined],
+    ['dex', 'rae', 'искам Dex да отпадне', 'social_2', undefined],
+  ])('addresses eviction of %s with %s in %s', (subject, actor, message, phase, action) => {
+    const turn = request(actor)
+    turn.context.phase = phase
+    turn.text = message
+    const reply = prepareLiveSeasonReply(turn, {
+      ...unrelated,
+      intent: { kind: 'social', actionId: 'ask_player_opinion', subjectId: subject },
+    })
+    expect(reply.intent?.actionId).toBe(action)
+    expect(reply.text).toContain(cast.find(({ id }) => id === subject)!.name)
   })
 })

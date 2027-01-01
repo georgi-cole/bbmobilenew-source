@@ -20,6 +20,8 @@ import type { IncomingInteraction, ScheduledIncomingInteraction } from './types'
 import type { RealityDomainState } from './reality/types'
 import { getCurrentPact } from './reality/allianceIdentity'
 import { hasActiveCampaignVotePromise } from './reality/campaignVotePromises'
+import { matchesLiveAllianceAudience } from '../live/season/groupScope'
+import { LIVE_SAFETY_EFFORT_OFFER } from './liveSafetyEffort'
 import {
   arePlayersEligibleForCurrentUse,
   isRealityFactEligibleForCurrentUse,
@@ -114,6 +116,7 @@ const ALLIANCE_STRATEGY_SCENARIOS = new Set([
   'alliance_vote_pitch',
   'alliance_power_nomination_huddle',
   'alliance_power_safety_huddle',
+  'live_alliance_check_in',
 ])
 
 const NOMINATION_BLOCK_BOUND_SCENARIOS = new Set([
@@ -211,11 +214,30 @@ function violatesRealityAllianceContext(
   const alliance = reality.alliances[allianceId]
   if (
     !alliance ||
-    (alliance.status !== 'ACTIVE' && alliance.status !== 'PROBATIONARY') ||
+    (alliance.status !== 'ACTIVE' &&
+      alliance.status !== 'PROBATIONARY' &&
+      !(
+        alliance.status === 'FRACTURED' && getScenarioKey(interaction) === 'live_alliance_check_in'
+      )) ||
     !alliance.memberIds.includes(interaction.fromId) ||
     !alliance.memberIds.includes(human.id)
   ) {
     return true
+  }
+
+  if (interaction.payload?.liveAllianceThread === true) {
+    const audience = alliance.memberIds.filter((id) => {
+      const member = getPlayer(game, id)
+      return member && !isEvictedOrGone(member)
+    })
+    if (
+      !matchesLiveAllianceAudience(audience, interaction.payload.liveAllianceAudienceIds) ||
+      audience.some((id) => {
+        const known = alliance.rosterKnowledgeByActor?.[id]?.memberIds
+        return known && audience.some((memberId) => !known.includes(memberId))
+      })
+    )
+      return true
   }
 
   const subjectIds = [
@@ -662,6 +684,17 @@ export function isIncomingInteractionInvalidated(
   if (game.mode === 'survival') return true
   const sender = getPlayer(game, interaction.fromId)
   const human = humanPlayer(game)
+  if (
+    getScenarioKey(interaction) === LIVE_SAFETY_EFFORT_OFFER &&
+    (!human ||
+      !sender ||
+      isNominee(game, sender.id) ||
+      !isNominee(game, human.id) ||
+      game.voxPopuli?.status === 'active' ||
+      game.cupidArrow?.status === 'active' ||
+      (reality && !isProtectedSocialAlly(reality, undefined, sender.id, human.id)))
+  )
+    return true
   const activePlayers = (game.players ?? []).filter((player) => !isEvictedOrGone(player))
   const temporaryReunionGuest = isFinaleReunionGuestMessage(interaction, game, sender)
   const linkedId = interaction.payload?.realityInteractionId

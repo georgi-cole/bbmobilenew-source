@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { advance, hydrateGame } from '../../store/gameSlice'
-import { replaceRealityDomain } from '../../social/socialSlice'
+import { recordSocialInquiry, replaceRealityDomain } from '../../social/socialSlice'
 import { createRealityAlliance } from '../../social/reality/relationshipForms'
 import { executeAllianceManagementCommand } from '../../social/allianceManagementActions'
 import { currentAllianceCounts } from '../../social/reality/allianceIdentity'
@@ -537,6 +537,22 @@ describe('group-scoped LIVE actions', () => {
   it('shares one strategy recap and reports an unchanged decision without charging again', () => {
     const fixture = createConversationFixture()
     seedAgreement(fixture, { members: ['human', 'dex', 'finn', 'lia'] })
+    fixture.dispatch(
+      recordSocialInquiry({
+        id: 'private-nomination-advice',
+        askerId: 'human',
+        respondentId: 'dex',
+        kind: 'NOMINATION_ADVICE',
+        topicKey: 'nomination:2',
+        day: 2,
+        phase: 'social_1',
+        answerTargetIds: ['nico'],
+        answerText: 'I would name Nico. Keep this conversation between us.',
+        tone: 'CANDID',
+        hardRefused: false,
+        infoAwarded: true,
+      })
+    )
     const scope = getLiveAllianceScope(fixture.state(), 'watch', 'dex')!
     const intent = { kind: 'social' as const, actionId: 'consult_alliance', allianceId: 'watch' }
     const first = fixture.dispatch(
@@ -547,6 +563,25 @@ describe('group-scoped LIVE actions', () => {
     expect(first.status, first.reply).toBe('completed')
     expect(first.audienceIds).toEqual(scope.memberIds)
     expect(first.replySpeaker).toBe('system')
+    expect(first.reply).not.toContain('between us')
+    const meeting = fixture
+      .state()
+      .social.reality.events.find((event) => event.type === 'ALLIANCE_STRATEGY_MEETING')!
+    expect(meeting).toMatchObject({
+      participantIds: expect.arrayContaining(scope.memberIds),
+      allianceStrategy: {
+        agenda: 'nominations',
+        targetIds: expect.any(Array),
+        fallbackTargetIds: expect.any(Array),
+        recommendations: expect.arrayContaining([
+          { advisorId: 'dex', targetIds: ['nico'] },
+          { advisorId: 'finn', targetIds: expect.any(Array) },
+          { advisorId: 'lia', targetIds: expect.any(Array) },
+        ]),
+      },
+    })
+    expect(meeting.allianceConsultationSummary).not.toContain('between us')
+    expect(meeting.allianceStrategy?.targetIds).toHaveLength(2)
     const remaining = fixture.state().social.energyBank.human
     expect(remaining).toBeLessThan(20)
     const second = fixture.dispatch(

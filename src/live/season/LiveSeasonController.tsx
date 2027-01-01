@@ -6,8 +6,10 @@ import { getStatus as getSocialDriverStatus } from '../../social/socialAIDriver'
 import { isCurrentIncomingConversation } from '../../social/incomingDecisions'
 import { getIncomingInteractionResponsePolicy } from '../../social/socialRuntimeConfig'
 import { useAppSelector } from '../../store/hooks'
+import { selectLiveChatConsent } from '../../store/profilesSlice'
 import type { AppDispatch, RootState } from '../../store/store'
 import { configureClassicLiveChat } from '../../store/gameSlice'
+import { getEffectiveSocialMode } from '../../social/socialMode'
 import { canEnableClassicLiveChat } from './classicHybrid'
 import { liveSeasonClient, liveSeasonFallbackReason, useLiveSeasonClient } from './client'
 import { buildLiveSeasonContext, getLiveSeasonContextKey } from './context'
@@ -16,6 +18,7 @@ import { scheduleSettledLiveInitiative } from './initiativeScheduling'
 import { buildLivePromises, livePromiseFollowUpPriority } from './agreements'
 import { selectUnreadLiveIncoming } from './incoming'
 import { isLiveSeasonRuntime } from './runtime'
+import { isLiveConsentPreview, usesLiveChatConsent } from './chatConsentRuntime'
 import { fetchLiveSeasonPilot, liveSeasonPilotOrigin, syncLiveSeasonVip } from './pilotTransport'
 import { liveAccessScope, retryLiveAccess, setLiveAccessStatus, useLiveAccess } from './accessState'
 import { subscribeBackendAuth } from '../../services/backend/supabaseTransport'
@@ -36,12 +39,21 @@ export default function LiveSeasonController({
   )
   const seasonId = useAppSelector((state) => state.game.gameId)
   const game = useAppSelector((state) => state.game)
+  const houseStories = useAppSelector(
+    (state) =>
+      state.game.liveSeason?.houseStoryVersion !== undefined &&
+      getEffectiveSocialMode(state) === 'drama'
+  )
   const canEnableHybrid = isLiveSeasonRuntime && canEnableClassicLiveChat(game)
   const adultAgeConfirmed = usePlayerSafety()?.ageBand === 'adult'
   const profileId = useAppSelector((state) =>
     state.profiles?.isGuest ? null : state.profiles?.activeProfileId
   )
-  const enabled = configured && (!liveSeasonPilotOrigin || Boolean(profileId && adultAgeConfirmed))
+  const consent = useAppSelector(selectLiveChatConsent)
+  const enabled =
+    configured &&
+    (!usesLiveChatConsent() ||
+      (consent !== 'off' && (!liveSeasonPilotOrigin || Boolean(profileId && adultAgeConfirmed))))
   const sessionActive = active || confessionalActive
   const day = useAppSelector((state) => state.game.week)
   const phase = useAppSelector((state) => state.game.phase)
@@ -136,11 +148,22 @@ export default function LiveSeasonController({
   }, [canEnableHybrid])
 
   useEffect(() => {
-    if (liveSeasonPilotOrigin)
-      liveSeasonClient.setScope(enabled ? seasonId : null, day, activeHousemates)
+    if (usesLiveChatConsent())
+      liveSeasonClient.setScope(enabled ? seasonId : null, day, activeHousemates, {
+        profileId: profileId ?? null,
+        allowsSharing: () => {
+          const current = appStore.getState()
+          return (
+            Boolean(profileId) &&
+            current.profiles.activeProfileId === profileId &&
+            selectLiveChatConsent(current) === 'allowed' &&
+            (isLiveConsentPreview || canUseAdultServices())
+          )
+        },
+      })
     else liveSeasonClient.setScope(enabled ? seasonId : null, day)
     if (enabled && sessionActive) void liveSeasonClient.refresh()
-  }, [enabled, sessionActive, seasonId, day, phase, activeHousemates])
+  }, [enabled, sessionActive, seasonId, day, phase, activeHousemates, profileId, appStore])
 
   useEffect(() => {
     if (!enabled || !sessionActive || !needsVipVerification) return
@@ -149,7 +172,8 @@ export default function LiveSeasonController({
       .then(async (proof) => {
         if (!proof || request.signal.aborted) return
         const response = await syncLiveSeasonVip(proof, request.signal)
-        if (response.ok && !request.signal.aborted) await liveSeasonClient.refresh()
+        if (response.ok && !request.signal.aborted)
+          await liveSeasonClient.refresh({ afterVipVerification: true })
       })
       .catch(() => undefined)
     return () => request.abort()
@@ -197,7 +221,8 @@ export default function LiveSeasonController({
           appStore.dispatch as AppDispatch,
           () => appStore.getState(),
           receipt,
-          request?.text
+          request?.text,
+          request?.context
         )
       }),
     [appStore]
@@ -206,8 +231,10 @@ export default function LiveSeasonController({
   useEffect(() => {
     if (
       !enabled ||
+      (usesLiveChatConsent() && consent !== 'allowed') ||
       !active ||
       !canParticipate ||
+      houseStories ||
       phase !== 'social_1' ||
       client.loading ||
       client.busy ||
@@ -237,6 +264,9 @@ export default function LiveSeasonController({
         const currentClient = liveSeasonClient.getSnapshot()
         if (
           !state.game.liveSeason?.enabled ||
+          (usesLiveChatConsent() && selectLiveChatConsent(state) !== 'allowed') ||
+          (state.game.liveSeason.houseStoryVersion !== undefined &&
+            getEffectiveSocialMode(state) === 'drama') ||
           state.game.gameId !== seasonId ||
           state.game.week !== day ||
           state.game.phase !== 'social_1' ||
@@ -313,7 +343,19 @@ export default function LiveSeasonController({
         void liveSeasonClient.send(context, '', 'initiative', requestId).catch(() => undefined)
       },
     })
-  }, [enabled, active, canParticipate, seasonId, day, phase, client, appStore, incoming])
+  }, [
+    enabled,
+    consent,
+    active,
+    canParticipate,
+    houseStories,
+    seasonId,
+    day,
+    phase,
+    client,
+    appStore,
+    incoming,
+  ])
 
   return null
 }

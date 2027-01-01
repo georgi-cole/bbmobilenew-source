@@ -48,7 +48,7 @@ import { buildPreNominationLohRead } from './allianceConsultationIntel'
 import { formatLohNominationPlanCopy, getLohEliminationPriorityIds } from '../lohNominationPlanCopy'
 import { formatVagueLohPlan, isBeforeInitialNominations } from '../lohConsultationCopy'
 import { formatLohSafetyConsultation } from '../lohSafetyConsultation'
-import type { RealityAlliance } from './types'
+import type { RealityAlliance, RealityAllianceStrategy } from './types'
 import { getRealityModeAdapter } from './modeAdapters'
 import { applyRealityRelationshipChange, projectRealityAffinity } from './relationships'
 import type { RealityContext, RealityResponseKind, RealitySocialEvent } from './types'
@@ -761,6 +761,9 @@ interface AllianceConsultationPlan {
   planIds: string[]
   agenda: string
   summary: string
+  sharedSummary?: string
+  recommendations?: RealityAllianceStrategy['recommendations']
+  safety?: RealityAllianceStrategy['safety']
   excusedAbsentIds: string[]
   memberPlanBeliefs: Record<string, string[]>
 }
@@ -803,6 +806,7 @@ function summarizeAlliancePreferences(
   fallbackTargetIds: string[]
   hasConsensus: boolean
   preferenceByAdvisor: Record<string, string>
+  recommendations: RealityAllianceStrategy['recommendations']
 } {
   const counts = new Map<string, { votes: number; score: number }>()
   for (const preference of preferences) {
@@ -860,6 +864,10 @@ function summarizeAlliancePreferences(
     fallbackTargetIds: fallbackId ? [fallbackId] : [],
     hasConsensus,
     preferenceByAdvisor,
+    recommendations: preferences.map(({ advisorId, targetId }) => ({
+      advisorId,
+      targetIds: [targetId],
+    })),
   }
 }
 
@@ -873,6 +881,7 @@ function summarizeAllianceSlate(
   targetIds: string[]
   fallbackTargetIds: string[]
   preferenceByAdvisor: Record<string, string>
+  recommendations: RealityAllianceStrategy['recommendations']
 } {
   const counts = new Map<string, { votes: number; score: number }>()
   for (const preference of preferences) {
@@ -904,10 +913,14 @@ function summarizeAllianceSlate(
     if (!recommendations.includes(preference.targetId)) recommendations.push(preference.targetId)
     recommendationsByAdvisor.set(preference.advisorId, recommendations)
   }
-  const recommendationLines = [...recommendationsByAdvisor.entries()]
+  const recommendations = [...recommendationsByAdvisor.entries()].map(([advisorId, targetIds]) => ({
+    advisorId,
+    targetIds,
+  }))
+  const recommendationLines = recommendations
     .slice(0, 4)
     .map(
-      ([advisorId, targetIds]) =>
+      ({ advisorId, targetIds }) =>
         `${playerName(state, advisorId)} recommends ${formatPlayerNames(targetIds.map((id) => playerName(state, id)))}`
     )
     .join('; ')
@@ -921,6 +934,7 @@ function summarizeAllianceSlate(
     targetIds,
     fallbackTargetIds,
     preferenceByAdvisor,
+    recommendations,
   }
 }
 
@@ -1185,6 +1199,7 @@ export function buildAllianceConsultationPlan(
       planIds: targetId ? [`${isForecast ? 'fallback' : 'replacement'}:${targetId}`] : [],
       agenda,
       summary,
+      recommendations: read.recommendations,
       excusedAbsentIds,
       memberPlanBeliefs: buildConsultationMemberPlanBeliefs(attendeeIds, actorId, read),
     }
@@ -1377,6 +1392,8 @@ export function buildAllianceConsultationPlan(
       ],
       agenda: 'nominations',
       summary: consistentSummary,
+      sharedSummary: summary,
+      recommendations: read.recommendations,
       excusedAbsentIds,
       memberPlanBeliefs: buildConsultationSlateBeliefs(attendeeIds, actorId, read),
     }
@@ -1405,6 +1422,20 @@ export function buildAllianceConsultationPlan(
         Boolean(entry)
       )
     const read = summarizeAlliancePreferences(state, preferences, 'Safety preference')
+    const holderId = state.game.posWinnerId
+    if (!holderId) return null
+    const saveAdvice = preferences
+      .map(
+        ({ advisorId, targetId }) =>
+          playerName(state, advisorId) + ' recommends saving ' + playerName(state, targetId) + '.'
+      )
+      .join(' ')
+    const authority =
+      holderId === actorId
+        ? 'You decide whether to use Safety.'
+        : agenda === 'safety_contingency'
+          ? playerName(state, holderId) + ' holds Safety and has not disclosed a decision here.'
+          : playerName(state, holderId) + ' decides whether to use Safety.'
     if (vox) {
       const saveId = read.targetIds[0]
       const minimum = state.game.doubleEviction?.weekActive ? 3 : 2
@@ -1415,11 +1446,18 @@ export function buildAllianceConsultationPlan(
         fallbackTargetIds: [],
         planIds: saveId ? [`save:${saveId}`] : [],
         agenda,
-        summary: `${read.summary} ${
+        summary: `${saveAdvice} ${authority} ${
           nominees.length - 1 >= minimum
             ? 'If Safety is used, the remaining nominees face the audience.'
             : 'If Safety opens a seat, the next eligible secret-ballot total supplies the backup.'
         }`,
+        safety: {
+          holderId,
+          advice: preferences.map(({ advisorId, targetId }) => ({
+            advisorId,
+            saveTargetId: targetId,
+          })),
+        },
         excusedAbsentIds,
         memberPlanBeliefs: Object.fromEntries(
           attendeeIds.map((id) => {
@@ -1429,7 +1467,12 @@ export function buildAllianceConsultationPlan(
         ),
       }
     }
-    const replacements = getEligibleReplacementNominees(state.game).filter(
+    const replacementOwnerId = ['diamond', 'coup'].includes(
+      state.game.specialVeto?.activeType ?? ''
+    )
+      ? holderId
+      : (state.game.coLohReplacementOwnerId ?? state.game.lohId)
+    const replacements = getEligibleReplacementNominees(state.game, replacementOwnerId).filter(
       (candidate) => !isAllianceProtectedGameUnit(state, alliance, candidate.id)
     )
     const replacementPreferences = advisors
@@ -1475,7 +1518,7 @@ export function buildAllianceConsultationPlan(
     const replacementRead = summarizeAlliancePreferences(
       state,
       replacementPreferences,
-      'Replacement consensus'
+      'Conditional replacement advice'
     )
     const replacement = replacementRead.targetIds[0] ?? null
     const fallbackTargetIds = replacement ? [replacement] : [...alliance.fallbackTargetIds]
@@ -1519,7 +1562,41 @@ export function buildAllianceConsultationPlan(
       fallbackTargetIds,
       planIds,
       agenda,
-      summary: `${agenda === 'safety_contingency' ? `${playerName(state, state.game.posWinnerId)} holds Safety outside this huddle and has not disclosed a decision here. If they use it, the LOH will need a backup nominee. ` : ''}${read.summary} ${replacementRead.summary} Safety has not been used yet; the final block and eviction vote are still open.`,
+      summary: [
+        saveAdvice,
+        authority,
+        ...replacementPreferences.map(
+          ({ advisorId, targetId }) =>
+            playerName(state, advisorId) +
+            ' suggests ' +
+            playerName(state, targetId) +
+            ' if a replacement seat opens.'
+        ),
+        ...(replacementOwnerId && replacementPreferences.length
+          ? [
+              (replacementOwnerId === actorId
+                ? 'You make'
+                : playerName(state, replacementOwnerId) + ' makes') +
+                ' the replacement choice if Safety opens a seat.',
+            ]
+          : []),
+        'Safety has not been used yet; the final block and eviction vote are still open.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+      safety: {
+        holderId,
+        ...(replacementOwnerId && replacementPreferences.length ? { replacementOwnerId } : {}),
+        advice: advisors.map((advisorId) => ({
+          advisorId,
+          ...(read.preferenceByAdvisor[advisorId]
+            ? { saveTargetId: read.preferenceByAdvisor[advisorId] }
+            : {}),
+          ...(replacementRead.preferenceByAdvisor[advisorId]
+            ? { replacementTargetId: replacementRead.preferenceByAdvisor[advisorId] }
+            : {}),
+        })),
+      },
       excusedAbsentIds,
       memberPlanBeliefs,
     }
@@ -1636,6 +1713,7 @@ export function buildAllianceConsultationPlan(
       ]
         .filter(Boolean)
         .join(' '),
+      recommendations: read.recommendations,
       excusedAbsentIds,
       memberPlanBeliefs: isDoubleElimination
         ? buildConsultationSlateBeliefs(attendeeIds, actorId, read)
@@ -1681,6 +1759,7 @@ export function buildAllianceConsultationPlan(
     ],
     agenda: 'strategy',
     summary: read.summary,
+    recommendations: read.recommendations,
     excusedAbsentIds,
     memberPlanBeliefs: buildConsultationMemberPlanBeliefs(attendeeIds, actorId, read),
   }
@@ -2693,14 +2772,19 @@ function performHumanRealityAction(input: HumanRealityActionInput) {
           fallbackTargetIds: consultationPlan.fallbackTargetIds,
           planIds: consultationPlan.planIds,
           agenda: consultationPlan.agenda,
-          consultationSummary: consultationPlan.summary,
+          consultationSummary: consultationPlan.sharedSummary ?? consultationPlan.summary,
+          recommendations: consultationPlan.recommendations,
+          safety: consultationPlan.safety,
           at: { day: state.game.week, phase: state.game.phase },
           sourceEventId: orchestration.event.id,
           excusedAbsentIds: consultationPlan.excusedAbsentIds,
           memberPlanBeliefs: consultationPlan.memberPlanBeliefs,
         })
       }
-      allianceConsultationSummary = consultationPlan.summary
+      allianceConsultationSummary =
+        input.consultationScope === 'alliance'
+          ? (consultationPlan.sharedSummary ?? consultationPlan.summary)
+          : consultationPlan.summary
     }
     const dangerWarningDiscovered =
       resolvedAsSuccess &&

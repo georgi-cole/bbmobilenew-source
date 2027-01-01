@@ -1,3 +1,4 @@
+import { playDecisionHaptic } from '../../platform/interactionFeedback'
 import { runtimeCompetitionProfile } from '../../ai/competition/seasonAiDifficulty'
 import { SeasonAiContext } from '../../ai/competition/SeasonAiContext'
 import { LEGACY_QUICK_TAP_AI_TUNING } from '../../ai/competition/quickTapAiTuning'
@@ -83,6 +84,7 @@ import {
   usePresentationOwner,
 } from '../../services/presentation/presentationOwnership'
 import FloatingActionBar from '../../components/FloatingActionBar/FloatingActionBar'
+import { useHouseStoryLog } from '../../components/TVLog/useHouseStoryLog'
 import { getSpotlightLeader, shouldRenderGameControlDock } from './gameScreenUiGuards'
 import WeekendPartyAtmosphere from '../../components/WeekendPartyAtmosphere/WeekendPartyAtmosphere'
 import { resolveWeekendVisualTheme } from '../../utils/weekendVisualTheme'
@@ -278,6 +280,7 @@ export default function GameScreen() {
 }
 
 function FullGameScreen() {
+  const storyEntries = useHouseStoryLog()
   const vipPresentationActive = useVipPresentation()
   const location = useLocation()
   const [searchParams] = useSearchParams()
@@ -1002,6 +1005,7 @@ function FullGameScreen() {
     publicSaveTieBreakUsed,
     publicSaveResultAnnouncement,
     showPublicSaveCeremony,
+    handlePublicSaveReveal,
     handlePublicSaveDone,
     handlePublicSaveResultDismiss,
     handlePublicSaveCeremonyDone,
@@ -1677,6 +1681,7 @@ function FullGameScreen() {
               tieBreakUsed: publicSaveTieBreakUsed,
               pairs: isCupidArrowActive(game) ? game.cupidArrow?.pairs : undefined,
             }}
+            onPublicSaveReveal={handlePublicSaveReveal}
             onPublicSaveDone={handlePublicSaveDone}
             priorityAnnouncement={confessionalTvAnnouncement}
             onPriorityAnnouncementDismiss={dismissConfessionalTvPrompt}
@@ -2172,7 +2177,13 @@ function FullGameScreen() {
               showFinal4PublicVote ? (
                 <Final4PublicVotePanel
                   nominees={final4Options}
-                  onSelect={(id) => dispatch(finalizeFinal4Eviction(id))}
+                  onSelect={(id) => {
+                    const before = store.getState().game
+                    dispatch(finalizeFinal4Eviction(id))
+                    if (store.getState().game !== before) {
+                      playDecisionHaptic(store.getState().settings.gameUX.useHaptics)
+                    }
+                  }}
                 />
               ) : undefined
             }
@@ -3073,6 +3084,7 @@ function FullGameScreen() {
         />
         <TVLog
           entries={game.tvFeed}
+          storyEntries={storyEntries}
           launcherSuppressed
           forceOpen={rosterLogOpen}
           onLogOpenChange={setRosterLogOpen}

@@ -3,7 +3,8 @@ import { useStore } from 'react-redux'
 import PlayerAvatar from '../../components/PlayerAvatar/PlayerAvatar'
 import { useI18n } from '../../i18n'
 import { useAppSelector } from '../../store/hooks'
-import type { RootState } from '../../store/store'
+import { selectLiveChatConsent, setLiveChatConsent } from '../../store/profilesSlice'
+import type { AppDispatch, RootState } from '../../store/store'
 import type { Player } from '../../types'
 import { allianceKind, isCurrentAlliance } from '../../social/reality/allianceIdentity'
 import type { SocialPanelFocus } from '../../social/types'
@@ -17,15 +18,17 @@ import {
   useLiveSeasonClient,
 } from './client'
 import { buildLiveSeasonContext } from './context'
-import { getLiveConversationMoves } from './commands'
+import { confirmLiveAllianceDeparture, getLiveConversationMoves } from './commands'
 import { setLiveReplyLike } from './conversationState'
 import { conversationTimeline } from './conversationTimeline'
 import type { LiveConversationEntry } from './conversationTypes'
 import { getLiveAllianceScope } from './groupScope'
+import { getLiveSafetyHuddle, recordLiveSafetyPosition } from './allianceSafetyAdvice'
 import { LivePowerMeter, LOW_LIVE_POWER } from './LivePowerMeter'
 import { isLiveSeasonChatPhase, LIVE_SEASON_TEST_POLICY } from './protocol'
 import { isLiveSeasonRuntime } from './runtime'
 import { liveSeasonPilotOrigin, syncLiveSeasonVip } from './pilotTransport'
+import { isLiveConsentPreview, usesLiveChatConsent } from './chatConsentRuntime'
 import LiveVipGate from '../../vip/LiveVipGate'
 import LiveChatRecharge from './LiveChatRecharge'
 import { usePlayerSafety } from '../../safety/usePlayerSafety'
@@ -70,25 +73,35 @@ export default function LiveSeasonConversation({
   target: privateTarget,
   preferredAllianceId,
   privateConversationRequest,
+  privateOnly = false,
   ref,
 }: {
   target?: Player | null
   preferredAllianceId?: string | null
   privateConversationRequest?: SocialPanelFocus
+  privateOnly?: boolean
   ref?: Ref<HTMLElement>
 }) {
   const appStore = useStore<RootState>()
   const game = useAppSelector((state) => state.game)
   const social = useAppSelector((state) => state.social)
   const complete = useAppSelector((state) => state.finale?.isComplete === true)
-  const { language } = useI18n()
+  const { language, t } = useI18n()
   const bg = language.startsWith('bg')
+  const incomingChoiceLabel = bg
+    ? 'Избор от входящите'
+    : language.startsWith('fr')
+      ? 'Choix dans les messages reçus'
+      : 'Incoming choice'
   const id = useId()
   const client = useLiveSeasonClient()
   const safety = usePlayerSafety()
   const profileId = useAppSelector((state) =>
     state.profiles?.isGuest ? null : (state.profiles?.activeProfileId ?? null)
   )
+  const consent = useAppSelector(selectLiveChatConsent)
+  const liveOff = usesLiveChatConsent() && consent === 'off'
+  const [consentPrompt, setConsentPrompt] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [threadSelections, setThreadSelections] = useState<Record<string, string>>({})
   const [speakerSelections, setSpeakerSelections] = useState<Record<string, string>>({})
@@ -118,17 +131,20 @@ export default function LiveSeasonConversation({
     y: number
   } | null>(null)
   const human = game.players.find((player) => player.isUser)
-  const activeGroups = Object.values(social?.reality?.alliances ?? {}).filter(
-    (alliance) =>
-      human &&
-      isCurrentAlliance(alliance) &&
-      allianceKind(alliance) === 'GROUP' &&
-      alliance.memberIds.includes(human.id) &&
-      alliance.memberIds.some((memberId) =>
-        Boolean(getLiveAllianceScope({ game, social }, alliance.id, memberId))
+  const activeGroups = privateOnly
+    ? []
+    : Object.values(social?.reality?.alliances ?? {}).filter(
+        (alliance) =>
+          human &&
+          isCurrentAlliance(alliance) &&
+          allianceKind(alliance) === 'GROUP' &&
+          alliance.memberIds.includes(human.id) &&
+          alliance.memberIds.some((memberId) =>
+            Boolean(getLiveAllianceScope({ game, social }, alliance.id, memberId))
+          )
       )
-  )
-  const privateKey = `${game.gameId}:${privateTarget?.id ?? ''}`
+  const conversationScope = usesLiveChatConsent() ? `${profileId}:${game.gameId}` : game.gameId
+  const privateKey = `${conversationScope}:${privateTarget?.id ?? ''}`
   const threadSelectionKey = `${privateKey}:${preferredAllianceId ?? ''}`
   const [handledPrivateRequest, setHandledPrivateRequest] = useState<SocialPanelFocus>()
   if (privateConversationRequest !== handledPrivateRequest) {
@@ -201,7 +217,12 @@ export default function LiveSeasonConversation({
   const lastSpeakerId = groupMessages
     .filter((message) => message.role === 'assistant' && !message.initiative)
     .at(-1)?.targetId
+  const latestGroupTurn = groupMessages.at(-1)
+  const initiatingSpeaker = latestGroupTurn?.initiative
+    ? activeMembers.find(({ id }) => id === latestGroupTurn.targetId)
+    : undefined
   const nextSpeaker =
+    initiatingSpeaker ??
     activeMembers[
       (activeMembers.findIndex((member) => member.id === lastSpeakerId) + 1) %
         Math.max(1, activeMembers.length)
@@ -226,7 +247,11 @@ export default function LiveSeasonConversation({
         human?.id,
         settledRequestIds
       )
-  const key = selectedAlliance ? `${game.gameId}:alliance:${selectedAlliance.id}` : privateKey
+  const key = selectedAlliance ? `${conversationScope}:alliance:${selectedAlliance.id}` : privateKey
+  const consentKey = `${key}:${target?.id}:${game.week}:${game.phase}`
+  const askingConsent = Boolean(
+    usesLiveChatConsent() && consent === undefined && consentPrompt === consentKey
+  )
   const inThreadTurn = presentingTurn?.key === key ? presentingTurn : null
   const pending = client.pending
   const recoveringTurn =
@@ -250,6 +275,8 @@ export default function LiveSeasonConversation({
   const waiting = Boolean(presentingTurn) || client.busy || client.loading
   const canSend = Boolean(
     targetActive &&
+    (!isLiveConsentPreview || profileId) &&
+    !liveOff &&
     phaseOpen &&
     !fallbackReason &&
     !needsSocialEnergy &&
@@ -317,6 +344,22 @@ export default function LiveSeasonConversation({
     }
     return records.slice(-8)
   })()
+  const safetyHuddle =
+    selectedGroupScope && target
+      ? getLiveSafetyHuddle(appStore.getState(), selectedGroupScope.id, target.id)
+      : undefined
+  const safetyPosition = safetyHuddle?.advice.positions?.[safetyHuddle.human.id]
+  const setSafetyPosition = (position: Parameters<typeof recordLiveSafetyPosition>[3]) => {
+    if (safetyHuddle && target)
+      (appStore.dispatch as AppDispatch)(
+        recordLiveSafetyPosition(
+          safetyHuddle.audience.id,
+          target.id,
+          safetyHuddle.event.id,
+          position
+        )
+      )
+  }
   const latestId = thinking?.requestId ?? visibleMessages.at(-1)?.id
   const latestText = thinking?.text ?? visibleMessages.at(-1)?.text
   const serviceReason =
@@ -358,16 +401,37 @@ export default function LiveSeasonConversation({
     privateConversationRequest,
   ])
 
-  async function send() {
+  async function send(allowSharing = false) {
+    const state = appStore.getState()
     if (
       !canSend ||
       resourceShortfall ||
       !draft.trim() ||
       !target ||
-      !canConverse(appStore.getState(), target.id, selectedAlliance?.id)
+      !canConverse(state, target.id, selectedAlliance?.id)
     )
       return
-    const state = appStore.getState()
+    if (usesLiveChatConsent()) {
+      if (
+        !profileId ||
+        state.profiles.isGuest ||
+        state.profiles.activeProfileId !== profileId ||
+        state.game.gameId !== game.gameId ||
+        state.game.week !== game.week ||
+        state.game.phase !== game.phase
+      )
+        return
+      const currentConsent = selectLiveChatConsent(state)
+      if (currentConsent === 'off') return
+      if (currentConsent !== 'allowed') {
+        if (!allowSharing || !askingConsent) {
+          setConsentPrompt(consentKey)
+          return
+        }
+        appStore.dispatch(setLiveChatConsent({ profileId, choice: 'allowed' }))
+        setConsentPrompt(null)
+      }
+    }
     const context = buildLiveSeasonContext(state, target.id, draft, selectedAlliance?.id)
     if (
       !context ||
@@ -396,6 +460,7 @@ export default function LiveSeasonConversation({
         setThreadNotice({ key, text: receipt.reply, requiredResources: receipt.requiredResources })
         return
       }
+      if (receipt?.status === 'stale') return
       if (context.alliance && !getLiveAllianceScope(current, context.alliance.id, target.id)) {
         if (receipt) setThreadNotice({ key: privateKey, text: receipt.reply })
       }
@@ -434,6 +499,12 @@ export default function LiveSeasonConversation({
           text: receipt.reply,
           requiredResources: receipt.requiredResources,
         })
+        setDrafts((previous) =>
+          previous[pendingKey] ? previous : { ...previous, [pendingKey]: pending.text }
+        )
+        return
+      }
+      if (receipt?.status === 'stale') {
         setDrafts((previous) =>
           previous[pendingKey] ? previous : { ...previous, [pendingKey]: pending.text }
         )
@@ -479,6 +550,22 @@ export default function LiveSeasonConversation({
       </p>
     ) : null
 
+  if (liveOff)
+    return (
+      <section ref={ref} className="live-season-chat" aria-label="Live Chat">
+        <p className="live-season-chat__notice">{t('liveChat.off')}</p>
+        <button
+          type="button"
+          className="live-season-chat__send"
+          onClick={() => {
+            if (profileId) appStore.dispatch(setLiveChatConsent({ profileId }))
+          }}
+        >
+          {t('liveChat.enable')}
+        </button>
+      </section>
+    )
+
   if (
     liveSeasonPilotOrigin &&
     privateTarget &&
@@ -491,8 +578,13 @@ export default function LiveSeasonConversation({
         profileId={profileId}
         targetName={privateTarget.name}
         requiresSignIn={client.error === 'tester_access_required'}
-        onOpenAccount={() =>
-          appStore.dispatch(openSocialPanel({ targetId: privateTarget.id, actionId: 'live_chat' }))
+        onOpenAccount={
+          privateOnly
+            ? undefined
+            : () =>
+                appStore.dispatch(
+                  openSocialPanel({ targetId: privateTarget.id, actionId: 'live_chat' })
+                )
         }
         onRetry={() => void liveSeasonClient.refresh()}
       />
@@ -511,7 +603,13 @@ export default function LiveSeasonConversation({
     >
       <header className="live-season-chat__heading">
         <div>
-          <span className="live-season-chat__mode">LIVE</span>
+          <span className="live-season-chat__mode">
+            {session?.provider === 'local'
+              ? bg
+                ? 'LIVE · Локален AI'
+                : 'LIVE · Local AI'
+              : 'LIVE'}
+          </span>
           <h3 id={`${id}-title`}>
             {selectedAlliance
               ? selectedAlliance.name || (bg ? 'Разговор на съюза' : 'Alliance conversation')
@@ -687,6 +785,21 @@ export default function LiveSeasonConversation({
           >
             {visibleMessages.map((message) => {
               const actorName = game.players.find((player) => player.id === message.targetId)?.name
+              const pendingDeparture =
+                message.role === 'assistant'
+                  ? game.liveSeason?.conversationEntries?.find(
+                      (entry) => entry.requestId === message.requestId && entry.confirmAllianceLeave
+                    )
+                  : undefined
+              const departureGroup = pendingDeparture?.intent?.allianceId
+                ? social.reality.alliances[pendingDeparture.intent.allianceId]
+                : undefined
+              const decideDeparture = (confirm: boolean) => {
+                const reply = (appStore.dispatch as AppDispatch)(
+                  confirmLiveAllianceDeparture(message.requestId, confirm, bg)
+                )
+                if (reply && confirm) setThreadNotice({ key: privateKey, text: reply })
+              }
               const canLike =
                 message.role === 'assistant' &&
                 message.source === 'ai' &&
@@ -747,13 +860,15 @@ export default function LiveSeasonConversation({
                 >
                   <header>
                     <span>
-                      {message.role === 'user'
-                        ? bg
-                          ? 'Ти'
-                          : 'You'
-                        : message.role === 'system'
-                          ? hostName
-                          : actorName}
+                      {message.role === 'action'
+                        ? incomingChoiceLabel
+                        : message.role === 'user'
+                          ? bg
+                            ? 'Ти'
+                            : 'You'
+                          : message.role === 'system'
+                            ? hostName
+                            : actorName}
                     </span>
                     <small>
                       {bg ? 'Ден' : 'Day'} {message.day}
@@ -816,6 +931,17 @@ export default function LiveSeasonConversation({
                       </p>
                     )}
                   <p>{message.text}</p>
+                  {departureGroup && isCurrentAlliance(departureGroup) && (
+                    <div className="live-season-chat__responders">
+                      <button type="button" onClick={() => decideDeparture(true)}>
+                        {bg ? 'Напусни ' : 'Leave '}
+                        {departureGroup.name ?? (bg ? 'съюза' : 'alliance')}
+                      </button>
+                      <button type="button" onClick={() => decideDeparture(false)}>
+                        {bg ? 'Отказ' : 'Cancel'}
+                      </button>
+                    </div>
+                  )}
                   {message.role === 'user' && message.likedByHousemate && actorName && (
                     <small className="live-season-chat__liked-by">
                       <span aria-hidden="true">♥</span>
@@ -876,7 +1002,7 @@ export default function LiveSeasonConversation({
             locale={bg ? 'bg' : 'en'}
             href="#/store?product=vip"
             sync={syncLiveSeasonVip}
-            onVerified={() => void liveSeasonClient.refresh()}
+            onVerified={() => void liveSeasonClient.refresh({ afterVipVerification: true })}
           />
         )}
         {!fallbackReason && !phaseOpen && (
@@ -899,10 +1025,70 @@ export default function LiveSeasonConversation({
             <strong>{hostName}</strong> {liveSeasonPlayerNotice(serviceReason, bg)}
           </p>
         )}
+        {safetyHuddle && phaseOpen && (
+          <div className="live-season-chat__responders">
+            {safetyHuddle.save.length > 0 && (
+              <select
+                aria-label={bg ? 'Твоето предложение за Силата' : 'Your Safety recommendation'}
+                value={
+                  safetyPosition?.saveTargetId === null
+                    ? 'hold'
+                    : (safetyPosition?.saveTargetId ?? '')
+                }
+                onChange={(event) =>
+                  setSafetyPosition({
+                    saveTargetId:
+                      event.currentTarget.value === 'hold' ? null : event.currentTarget.value,
+                  })
+                }
+              >
+                <option value="" disabled>
+                  {bg ? 'Предложи решение за Силата' : 'Recommend a Safety choice'}
+                </option>
+                <option value="hold">{bg ? 'Запази Силата' : 'Hold Safety'}</option>
+                {safetyHuddle.save.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {bg ? 'Спаси ' : 'Save '}
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {safetyHuddle.replacement.length > 0 && (
+              <select
+                aria-label={
+                  bg
+                    ? 'Твоето предложение за заместник'
+                    : 'Your conditional replacement recommendation'
+                }
+                value={safetyPosition?.replacementTargetId ?? ''}
+                onChange={(event) =>
+                  setSafetyPosition({ replacementTargetId: event.currentTarget.value })
+                }
+              >
+                <option value="" disabled>
+                  {bg
+                    ? 'Предложи заместник при свободно място'
+                    : 'Suggest a backup if a seat opens'}
+                </option>
+                {safetyHuddle.replacement.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
         {!fallbackReason && checkLiveStatus}
         {client.notice === 'reply_recovered' && !requiredResources && (
           <p className="live-season-chat__notice" role="status">
             {liveSeasonReason(client.notice, bg)}
+          </p>
+        )}
+        {isLiveConsentPreview && !profileId && (
+          <p className="live-season-chat__notice">
+            {bg ? 'Избери профил, за да тестваш съгласието.' : 'Select a profile to test consent.'}
           </p>
         )}
         {(!fallbackReason || ((canRecheck || allowanceReached) && draft)) && (
@@ -913,6 +1099,36 @@ export default function LiveSeasonConversation({
               void send()
             }}
           >
+            {askingConsent && (
+              <div
+                className="live-season-chat__consent"
+                role="group"
+                aria-labelledby={`${id}-consent`}
+              >
+                <p id={`${id}-consent`}>
+                  {isLiveConsentPreview
+                    ? bg
+                      ? 'Този преглед използва локални тестови отговори.'
+                      : 'This preview uses local test replies. Your messages stay on this device.'
+                    : t('liveChat.disclosure')}
+                </p>
+                <button
+                  type="button"
+                  className="live-season-chat__send"
+                  disabled={!canSend || Boolean(resourceShortfall) || !draft.trim()}
+                  onClick={() => void send(true)}
+                >
+                  {t('liveChat.allowAndSend')}
+                </button>
+                <button
+                  type="button"
+                  className="live-season-chat__send"
+                  onClick={() => setConsentPrompt(null)}
+                >
+                  {t('liveChat.notNow')}
+                </button>
+              </div>
+            )}
             {selectedAlliance && activeMembers.length > 0 && (
               <div
                 className="live-season-chat__responders"

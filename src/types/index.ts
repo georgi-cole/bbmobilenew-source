@@ -14,6 +14,7 @@ import type { AiGameIdentity } from '../ai/aiGameIdentity'
 import type { PregnancyStoryState } from '../social/reality/pregnancy'
 import type { SeasonContestant } from '../appearance/seasonContestant'
 import type { PlayerStatus } from './playerStatus'
+import type { PublishedResult } from './publishedResult'
 import type { Phase, CupidArrowStatus, VoxPopuliStatus } from './gameLifecycle'
 
 export type { PlayerStatus } from './playerStatus'
@@ -863,10 +864,17 @@ export interface GameState {
     /** Same command ledger for generated dialogue and guided conversation. */
     commandIds?: string[]
     conversationEntries?: import('../live/season/conversationTypes').LiveConversationEntry[]
+    /** The Inbox opener last selected for each private conversation. */
+    incomingOpenerByActor?: Record<string, string>
+    /** Last private player turn when the opener was selected, including an explicit reopen. */
+    incomingOpenerAfterTurnByActor?: Record<string, string>
     /** Likes on replies are kept with the season and keyed by their stable request ID. */
     likedLiveReplies?: string[]
     tasks?: import('../live/season/conversationTypes').LiveConversationTask[]
-  } & ({ classicHybrid?: never; weekendsEnabled: false } | { classicHybrid: true })
+  } & (
+    | { classicHybrid?: never; weekendsEnabled: false; houseStoryVersion?: 1 | 2 }
+    | { classicHybrid: true; houseStoryVersion?: 2 }
+  )
   /** Optional experimental juror presentation; does not change season rules. */
   tribunalViewingMode?: 'highlights' | 'full'
   /** Onboarding belongs to this season, independently of earlier profile tours. */
@@ -1063,6 +1071,8 @@ export interface GameState {
    * Cleared after the replacement nominee is confirmed.
    */
   povSavedId?: string | null
+  /** Holder-only rationale captured by the Safety decision, before relationships are updated. */
+  safetySaveChoices?: import('../ai/safetyDecision').SafetySaveChoice[]
   /** Nominees actually added after the Safety ceremony this week. This is
    * distinct from the original nomination block and powers truthful social
    * follow-ups about replacement nominations. */
@@ -1205,6 +1215,8 @@ export interface GameState {
   minigameResult?: MinigameResult | null
   /** Last terminal competition record; retained for mission/audit consumers. */
   lastCompetitionResolution?: CompetitionResolution | null
+  /** Settled and publicly announced outcomes. Never contains pending challenge or ballot results. */
+  publishedResults?: PublishedResult[]
   /**
    * Winner of Final 3 Part 1 — advances directly to Part 3 (skips Part 2).
    * Set during `final3_comp1` advance.
@@ -1468,6 +1480,8 @@ export interface GameState {
    * fake-deal and lifecycle state without owning a second alliance model.
    */
   strategicAlliances?: StrategicAllianceSnapshot[]
+  /** Persisted, observer-specific intentions for the next few decisions. */
+  npcPlanning?: import('../ai/npcSeasonPlan').NpcPlanningSnapshot
   /** Tracks whether the optional second-mission 50% roll has already been resolved. */
   /** Runtime bridge used to keep premium social strategy out of Normal Mode. */
   dramaSocialMode?: boolean

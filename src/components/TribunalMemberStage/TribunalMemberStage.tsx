@@ -105,6 +105,7 @@ function TribunalOpening({
                 key={finalist.id}
                 type="button"
                 className="tms-vote-choice"
+                data-press-feedback="accent"
                 aria-label={`Cast Tribunal vote for ${finalist.name}`}
                 onClick={() => onCastVote(finalist.id)}
               >

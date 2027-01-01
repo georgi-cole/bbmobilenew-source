@@ -114,3 +114,29 @@ export function runtimeCompetitionProfile(
     return runtime?.profiles[playerId]?.base ?? fallback
   return runtime?.profiles[playerId]?.effective ?? fallback
 }
+
+/** Some minigames simulate effort inside their engine instead of using seeded scores. */
+export function withReducedCompetitionEffort(
+  runtime: SeasonAiRuntime | undefined,
+  actorIds: ReadonlySet<string>
+): SeasonAiRuntime | undefined {
+  if (!runtime || actorIds.size === 0) return runtime
+  const reduceEffort = (profile: CompetitionSkillProfile) => {
+    const result = { ...profile }
+    for (const key of skillKeys) {
+      if (result[key] !== undefined) result[key] = bounded(result[key] * 0.62)
+    }
+    return result
+  }
+  const profiles = { ...runtime.profiles }
+  for (const id of actorIds) {
+    const profile = profiles[id]
+    if (profile) {
+      profiles[id] = {
+        base: reduceEffort(profile.base),
+        effective: reduceEffort(profile.effective),
+      }
+    }
+  }
+  return { ...runtime, profiles }
+}

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLiveSeasonChat, createLiveTesterAuth } from '../../server/live/seasonChat'
+import { localSeasonModelRequest } from '../../server/live/localSeasonDialogue'
 import { createLivePlayerAuth } from '../../server/live/testerAuth'
 import { liveChatSafetyParams } from '../../server/live/liveChatSafety'
 import {
@@ -107,6 +108,26 @@ function confessional(requestId = 'diary-turn'): LiveSeasonConfessionalRequest {
   }
 }
 
+function sponsorshipTurns() {
+  const c = context({
+    language: 'en',
+    moves: {
+      social: {},
+      alliances: {},
+      pact: true,
+      found: true,
+      sponsorGroup: true,
+      voteTargets: [],
+      investigationContacts: [],
+      reportContacts: [],
+    },
+  })
+  return [
+    command('sponsor-query', c, 'Why not turn it into an alliance, you me and Finn?'),
+    command('sponsor-confirm', c, 'i want in'),
+  ] as const
+}
+
 function providerResponse(
   output = JSON.stringify({ reply: 'Ще обмисля риска.', effect: ZERO }),
   inputTokens = 100,
@@ -126,7 +147,8 @@ function service(
   fetchImpl = vi.fn<typeof fetch>(async () => providerResponse()),
   timeoutMs = 1000,
   credentialProtection?: Parameters<typeof createLiveSeasonChat>[0]['credentialProtection'],
-  localRecovery?: Parameters<typeof createLiveSeasonChat>[0]['localRecovery']
+  localRecovery?: Parameters<typeof createLiveSeasonChat>[0]['localRecovery'],
+  localModel?: Parameters<typeof createLiveSeasonChat>[0]['localModel']
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'live-season-chat-'))
   const databasePath = join(directory, 'chat.sqlite')
@@ -136,6 +158,7 @@ function service(
     timeoutMs,
     credentialProtection,
     localRecovery,
+    localModel,
   })
   let cookie = ''
   let csrfToken = ''
@@ -259,6 +282,184 @@ describe('hosted Supabase LIVE pilot', () => {
       body: JSON.stringify(body),
     })
 
+  it.each(['legacy', 'current'] as const)(
+    'delivers three Day 1 replies and recovers a sent reply for the %s app',
+    async (version) => {
+      const fetchProvider = vi.fn<typeof fetch>(async () =>
+        providerResponse(
+          JSON.stringify({ reply: 'I would like to get to know you better.', effect: ZERO })
+        )
+      )
+      const hosted = createHostedSeasonChat({
+        store: hostedStore(),
+        authenticateTester,
+        geminiKey: TEST_KEY,
+        fetchProvider,
+      })
+      const c = context({ language: 'en', lohId: null, immuneIds: [] })
+      const rules = { opening: { slots: 2, allChoicesRequired: false } }
+      if (version === 'current') c.nominationRules = rules
+      // Keep the installed app's array format independent of the server helper.
+      const fields = [
+        c.seasonId,
+        c.day,
+        c.phase,
+        c.humanId,
+        true,
+        false,
+        c.actor.id,
+        c.activeIds,
+        null,
+        [],
+        ...(version === 'current' ? [rules] : []),
+        null,
+        null,
+        [],
+        [],
+        [],
+        true,
+        false,
+        [],
+        null,
+        false,
+        true,
+        JSON.stringify(c.actor),
+        null,
+      ]
+      const expectedKey = JSON.stringify(fields)
+      const prompts = [
+        'I enjoyed the way you handled yourself in there.',
+        'I have been watching your game and I am honestly impressed.',
+        'Do u mind if we got to know each other better?',
+      ]
+      for (const [index, text] of prompts.entries()) {
+        const turn = command(`same-phase-${index}`, c, text)
+        const result = await (await hosted(post('chat', turn))).json()
+        expect(result).toMatchObject({
+          status: 'ok',
+          receipt: {
+            requestId: turn.requestId,
+            day: 1,
+            phase: 'social_1',
+            contextKey: expectedKey,
+          },
+        })
+        clock += 45_000
+        const recovered = await (await hosted(post('check-reply', turn))).json()
+        expect(recovered).toMatchObject({ status: 'ok', receipt: result.receipt })
+      }
+      expect(fetchProvider).toHaveBeenCalledTimes(3)
+    }
+  )
+
+  it('repairs a cached reply created during the incompatible rollout without serving it to a different turn', async () => {
+    const store = hostedStore()
+    const commit = store.commit.bind(store)
+    const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+    const turn = command('sent-during-deploy', { lohId: null })
+    store.commit = async (owner, season, revision, global, state) => {
+      const row = state.requests.find(({ id }) => id === turn.requestId)
+      if (row?.outcome && 'receipt' in row.outcome) {
+        const originalScope = JSON.parse(row.outcome.receipt.contextKey) as unknown[]
+        originalScope.splice(10, 0, null)
+        row.outcome.receipt.contextKey = JSON.stringify(originalScope)
+      }
+      return commit(owner, season, revision, global, state)
+    }
+    const hosted = createHostedSeasonChat({
+      store,
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const first = await (await hosted(post('chat', turn))).json()
+    expect(first).toMatchObject({ status: 'ok' })
+    const cached = (await store.read('tester', turn.context.seasonId, 1))?.season?.requests[0]
+      .outcome
+    expect(cached).toMatchObject({
+      status: 'ok',
+      receipt: { contextKey: getLiveSeasonContextKey(turn.context, true) },
+    })
+    const replay = await (await hosted(post('check-reply', turn))).json()
+    expect(replay).toMatchObject({
+      status: 'ok',
+      receipt: { contextKey: getLiveSeasonContextKey(turn.context) },
+    })
+    const modified = await (
+      await hosted(
+        post('check-reply', {
+          ...turn,
+          context: { ...turn.context, phase: 'social_2' },
+        })
+      )
+    ).json()
+    expect(modified).toMatchObject({ status: 'rejected', reason: 'idempotency_conflict' })
+    expect(fetchProvider).toHaveBeenCalledOnce()
+  })
+
+  it.each([true, false])(
+    'replays Aria’s Day 3 follow-ups without model calls (decision markers: %s)',
+    async (markers) => {
+      const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+      const hosted = createHostedSeasonChat({
+        store: hostedStore(),
+        authenticateTester,
+        geminiKey: TEST_KEY,
+        fetchProvider,
+      })
+      const c = context({ day: 3, phase: 'loh_results', lohId: 'aria', language: 'en' })
+      if (markers) c.nominationStage = 'opening'
+      c.actor = { ...c.actor, id: 'aria', canonicalConversation: [] }
+      const texts = [
+        'Grats baby well deserved',
+        "Any idea who's going up",
+        'i know no one is nommed yet thats why i am asking',
+        'eh?',
+        'Noms are litteraly in the next phase',
+      ]
+      const disclosure = 'Lux is the name I am willing to give you for my opening nominations.'
+      const replies = []
+      for (const [index, text] of texts.entries()) {
+        const request = command(`aria-replay-${index}`, c, text)
+        const result = (await (
+          await hosted(post('chat', request))
+        ).json()) as LiveSeasonChatResponse
+        expect(result.receipt).toBeDefined()
+        const receipt = result.receipt!
+        const inquiry = index === 1 || (!markers && index > 1)
+        expect(receipt.intent?.actionId).toBe(inquiry ? 'ask_loh_target' : undefined)
+        // The game applies the typed inquiry. The next request carries the answer
+        // shown to the player alongside the server’s provisional transcript.
+        c.actor.canonicalConversation!.push({
+          requestId: receipt.requestId,
+          day: c.day,
+          phase: c.phase,
+          userText: text,
+          reply: inquiry ? disclosure : receipt.text,
+          speakerId: 'aria',
+          status: 'completed',
+          ...(index === 1 && markers
+            ? { powerDecision: { kind: 'nomination', current: true } }
+            : {}),
+        })
+        expect(result.chat.limit.committedMicroEur).toBe(0)
+        replies.push(c.actor.canonicalConversation!.at(-1)?.reply)
+      }
+      expect(replies).toEqual([
+        'Thanks! I’m glad I pulled it off.',
+        disclosure,
+        ...(markers
+          ? [
+              `I’m making the opening nominations. ${disclosure}`,
+              `Here’s what I meant. ${disclosure}`,
+              'The ceremony is still ahead. I’m making the opening nominations, and my answer from earlier still stands.',
+            ]
+          : [disclosure, disclosure, disclosure]),
+      ])
+      expect(fetchProvider).not.toHaveBeenCalled()
+    }
+  )
+
   it('answers the selected alliance leader from the game plan even if Gemini truncates its reply', async () => {
     const fetchProvider = vi.fn<typeof fetch>(async () => {
       const { candidates, usageMetadata } = await providerResponse('{"reply":').json()
@@ -280,6 +481,79 @@ describe('hosted Supabase LIVE pilot', () => {
     })
     expect(result.receipt.intent).toBeUndefined()
     expect(fetchProvider).toHaveBeenCalledOnce()
+  })
+
+  it('moderates and stores both sponsorship turns without contacting the provider', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+    const moderated: string[] = []
+    const handle = createHostedSeasonChat({
+      store: {
+        ...hostedStore(),
+        async moderate(_owner, turn) {
+          if (turn) moderated.push(turn.text)
+          return 0
+        },
+      },
+      authenticateTester,
+      geminiKey: TEST_KEY,
+      fetchProvider,
+    })
+    const [question, answer] = sponsorshipTurns()
+    const first = (await (await handle(post('chat', question))).json()) as LiveSeasonChatResponse
+    expect(first.receipt?.text).toContain('ask finn')
+    expect(first.receipt?.intent).toBeUndefined()
+    const second = (await (await handle(post('chat', answer))).json()) as LiveSeasonChatResponse
+    expect(second.receipt?.intent).toEqual({
+      kind: 'alliance',
+      actionId: 'sponsor_group',
+      subjectId: 'finn',
+    })
+    expect(second.chat.messages).toHaveLength(4)
+    expect(second.chat.limit.committedMicroEur).toBe(0)
+    expect(moderated).toEqual([question.text, answer.text])
+    expect(fetchProvider).not.toHaveBeenCalled()
+  })
+
+  it('settles a grounded Inbox follow-up once without a provider request', async () => {
+    const fetchProvider = vi.fn<typeof fetch>(async () => providerResponse())
+    const handle = createHostedSeasonChat({
+      store: hostedStore(),
+      authenticateTester,
+      fetchProvider,
+      geminiKey: TEST_KEY,
+      now: () => clock,
+    })
+    const base = context({ language: 'en' })
+    const turn = command(
+      'inbox-heat',
+      {
+        ...base,
+        actor: {
+          ...base.actor,
+          incomingTopic: {
+            requestId: 'live-incoming:protection',
+            day: 1,
+            phase: 'social_1',
+            kind: 'deal_offer',
+            text: 'Your name has heat on it. I wanted to talk.',
+            status: 'open',
+            purpose: 'protection',
+            subjectId: 'human',
+            basis: 'risk_read',
+          },
+        },
+      },
+      'Who is putting that heat on me?'
+    )
+    const sent = (await (await handle(post('chat', turn))).json()) as LiveSeasonChatResponse
+    expect(sent.status).toBe('ok')
+    expect(sent.receipt?.text).toContain('my read of the room')
+    expect(sent.chat.limit.deliveredReplies).toBe(1)
+    expect(sent.chat.limit.committedMicroEur).toBe(0)
+    const replay = (await (await handle(post('chat', turn))).json()) as LiveSeasonChatResponse
+    expect(replay.receipt).toEqual(sent.receipt)
+    expect(replay.chat.limit.deliveredReplies).toBe(1)
+    expect(fetchProvider).not.toHaveBeenCalled()
   })
 
   it('blocks moderated messages and suspends the account across seasons before provider calls', async () => {
@@ -1617,6 +1891,42 @@ describe('free-text alliance invitations', () => {
       })
     }
   )
+  it('uses the immediate private proposal instead of a misread pact or invented sponsor', () => {
+    const [question, answer] = sponsorshipTurns()
+    const model = {
+      text: 'We already have a pact.',
+      effect: ZERO,
+      intent: { kind: 'alliance', actionId: 'pact' } as const,
+    }
+    const history: LiveSeasonMessage = {
+      id: `${question.requestId}:user`,
+      requestId: question.requestId,
+      day: question.context.day,
+      phase: question.context.phase,
+      targetId: question.context.actor.id,
+      text: question.text,
+      role: 'user',
+      kind: 'chat',
+    }
+    expect(prepareLiveSeasonReply(question, model).intent).toBeUndefined()
+    expect(prepareLiveSeasonReply(answer, model, [history]).intent).toEqual({
+      kind: 'alliance',
+      actionId: 'sponsor_group',
+      subjectId: 'finn',
+    })
+    const invented = {
+      ...model,
+      intent: { kind: 'alliance', actionId: 'sponsor_group', subjectId: 'finn' } as const,
+    }
+    for (const other of [
+      { ...history, targetId: 'nova' },
+      { ...history, allianceId: 'group-chat' },
+      { ...history, day: 2 },
+      { ...history, phase: 'social_2' },
+      { ...history, text: 'Who is in your personal pact?' },
+    ])
+      expect(prepareLiveSeasonReply(answer, invented, [other]).intent).toBeUndefined()
+  })
 
   it('grounds a private invitation in the named group without extra terms', async () => {
     const app = await connected(
@@ -1681,6 +1991,91 @@ describe('free-text alliance invitations', () => {
 })
 
 describe('full-season local LIVE chat service', () => {
+  it('gives the compact local model shareable pact facts without revealing confidential partners', () => {
+    const c = context({ language: 'en' })
+    c.actor.ownPacts = [
+      { partnerId: 'finn', knownToListener: true },
+      { partnerId: 'mimi', knownToListener: false },
+    ]
+    const turn = command('pact-prompt', c, 'What can you tell me about your personal pacts?')
+    const { init } = localSeasonModelRequest(
+      { name: 'local', port: 18182 },
+      turn,
+      buildLiveSeasonChatInput(turn, [])
+    )
+    expect(JSON.parse(JSON.parse(init.body).messages[1].content).personalPacts).toEqual({
+      partnerNames: ['finn'],
+      openlyDiscussesPacts: false,
+    })
+  })
+
+  it('settles a direct pact status question from game knowledge without asking the local model', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        choices: [
+          { finish_reason: 'stop', message: { content: 'I definitely do not have a pact.' } },
+        ],
+      })
+    )
+    const app = service(fetchImpl, 1000, undefined, undefined, { name: 'local-test', port: 18182 })
+    await app.get()
+    const c = context({ language: 'en' })
+    c.cast = c.cast.map((person) => (person.id === 'finn' ? { ...person, name: 'Zed' } : person))
+    c.actor.ownPacts = [{ partnerId: 'finn', knownToListener: true }]
+    const shared = await app.chat(command('pact-known', c, 'r u in a pact with Zed?'))
+    expect(shared.receipt?.text).toBe('Yes, I have a personal pact with Zed.')
+    expect(shared.receipt?.intent).toBeUndefined()
+
+    c.actor.ownPacts[0].knownToListener = false
+    const confidential = await app.chat(command('pact-secret', c, 'r u in a pact with Zed?'))
+    c.actor.ownPacts = []
+    const absence = await app.chat(command('pact-unknown', c, 'r u in a pact with Zed?'))
+    expect(confidential.receipt?.text).toBe(absence.receipt?.text)
+    expect(confidential.receipt?.text).not.toContain('Zed')
+    expect(absence.chat.limit.committedMicroEur).toBe(0)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('sponsors a group from the stored private exchange without token usage', async () => {
+    const app = await connected()
+    const callsBefore = app.fetchImpl.mock.calls.length
+    const [question, answer] = sponsorshipTurns()
+    const first = await app.chat(question)
+    expect(first.receipt?.text).toContain('ask finn')
+    expect(first.receipt?.intent).toBeUndefined()
+    const second = await app.chat(answer)
+    expect(second.receipt?.intent).toEqual({
+      kind: 'alliance',
+      actionId: 'sponsor_group',
+      subjectId: 'finn',
+    })
+    expect(second.chat.messages).toHaveLength(4)
+    expect(second.chat.limit.committedMicroEur).toBe(0)
+    expect(app.fetchImpl).toHaveBeenCalledTimes(callsBefore)
+  })
+
+  it('uses loopback chat without credentials or money and answers greetings without inference', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: 'Това ми звучи рисковано.' } }],
+      })
+    )
+    const app = service(fetchImpl, 1000, undefined, undefined, { name: 'local-test', port: 18182 })
+    const session = await app.get()
+    expect(session).toMatchObject({ provider: 'local', configured: true, available: true })
+    const greeting = await app.chat(command('hello', {}, 'Здрасти'))
+    expect(greeting).toMatchObject({ status: 'ok', receipt: { text: 'Здрасти.' } })
+    expect(fetchImpl).not.toHaveBeenCalled()
+    const result = await app.chat(command('local-1', { twinsPublic: false }))
+    expect(result).toMatchObject({ status: 'ok', receipt: { text: 'Това ми звучи рисковано.' } })
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+      'http://127.0.0.1:18182/v1/chat/completions',
+      expect.objectContaining({ redirect: 'error' })
+    )
+    expect(fetchImpl.mock.calls[0][1]?.body).not.toContain('identical twin sisters')
+    expect(result.chat.limit.committedMicroEur).toBe(0)
+    expect((await app.configure()).status).toBe(404)
+  })
   it('lets The Big Eye answer privately using the connected provider and the same allowance', async () => {
     const reply = 'I have seen quiet players change a room. Who makes it easiest for you to speak?'
     const fetchImpl = vi.fn<typeof fetch>(async () => providerResponse(JSON.stringify({ reply })))
@@ -2051,7 +2446,7 @@ describe('full-season local LIVE chat service', () => {
       status: 'ACTIVE',
     }))
     const result = await app.chat(request)
-    expect(result.status).toBe('ok')
+    expect(result.status, 'reason' in result ? result.reason : undefined).toBe('ok')
     const wire = JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))
     expect(
       Buffer.byteLength(
@@ -3164,7 +3559,11 @@ describe('unified LIVE conversation contract', () => {
     const intent = { kind: 'social' as const, actionId: 'rally_votes_against', subjectId: 'rae' }
     expect(
       prepareLiveSeasonReply(
-        { ...request, text: "I'm nervous, please vote Rae out." },
+        {
+          ...request,
+          text: "I'm nervous, please vote Rae out.",
+          context: { ...request.context, phase: 'social_2', nomineeIds: ['rae', 'ali'] },
+        },
         { text: 'I can consider it.', effect: ZERO, intent }
       ).intent
     ).toEqual(intent)
@@ -3216,6 +3615,99 @@ describe('unified LIVE conversation contract', () => {
         response
       ).intent
     ).toBeUndefined()
+  })
+
+  it('scopes follow-ups to the live decision, its holder, and its audience', () => {
+    const c = context({ day: 3, phase: 'loh_results', language: 'en' })
+    c.nominationStage = 'opening'
+    c.actor.canonicalConversation = [
+      {
+        requestId: 'opening',
+        day: 3,
+        phase: 'loh_results',
+        userText: 'Any idea who is going up?',
+        speakerId: 'lia',
+        status: 'completed',
+        reply: 'I am willing to tell you about Mimi.',
+        powerDecision: { kind: 'nomination', current: true },
+      },
+    ]
+    const model = { text: 'I heard you.', effect: ZERO }
+    const ask = (text: string) => prepareLiveSeasonReply(command('follow-up', c, text), model)
+    c.phase = 'social_1'
+    expect(ask('who exactly?').text).toContain('Mimi')
+    expect(ask('You told me about Mimi for nominations. Do you still mean that?').text).toContain(
+      'I am willing to tell you about Mimi.'
+    )
+    const earlier = c.actor.canonicalConversation[0]
+    earlier.powerDecision!.current = false
+    expect(ask('eh?').text).toBe('That was my earlier answer. The decision has changed since then.')
+    expect(ask('Who are you putting up now?').intent?.actionId).toBe('ask_loh_target')
+
+    c.phase = 'pos_ceremony_results'
+    c.nominationStage = 'replacement'
+    c.safetyWinnerId = 'rae'
+    c.nomineeIds = ['nova']
+    expect(ask('eh?').text).toBe('The block right now is nova.')
+    expect(ask('Who takes their place?').intent?.actionId).toBe('ask_loh_target')
+    c.specialSafety = 'diamond'
+    expect(ask('Who takes their place?').text).toBe(
+      'Safety gives rae the replacement decision this time.'
+    )
+    c.actor.id = 'rae'
+    expect(ask('Who takes their place?').text).toBe(
+      'Safety gives me the replacement decision this time.'
+    )
+    c.actor.id = 'lia'
+    c.specialSafety = null
+    c.nominationStage = 'locked'
+    c.nomineeIds = ['nova', 'ali']
+    expect(ask('Who takes their place?').text).toBe('The block right now is nova and ali.')
+    expect(ask('Who takes their place?').intent).toBeUndefined()
+
+    c.phase = 'pos_results'
+    c.nominationStage = 'conditional_replacement'
+    expect(ask('Are you going to use Safety?').text).toBe('rae holds Safety. It’s their call.')
+    c.safetyWinnerId = 'lia'
+    expect(ask('Are you going to use Safety?').intent?.actionId).toBe('ask_safety_plan')
+    c.actor.canonicalConversation.push({
+      ...earlier,
+      requestId: 'safety-stance',
+      phase: 'pos_results',
+      userText: 'Are you going to use Safety?',
+      reply: 'I am leaning toward holding Safety.',
+      powerDecision: { kind: 'safety', current: true },
+    })
+    expect(ask('Are you gonna use it?').text).toContain('I am leaning toward holding Safety.')
+    c.phase = 'pos_ceremony_results'
+    c.safetySavedId = 'nova'
+    expect(ask('Are you gonna use it?').text).toBe('I used Safety to save nova.')
+    expect(ask('Are you gonna use it?').intent).toBeUndefined()
+    c.actor.events.push({
+      day: c.day,
+      phase: c.phase,
+      actorId: c.actor.id,
+      kind: 'CEREMONY_SAFETY_USED',
+      targetIds: ['nova', 'ali'],
+      outcome: 'SYSTEM',
+    })
+    expect(ask('Are you gonna use it?').text).toBe('I used Safety on nova and ali.')
+    c.actor.canonicalConversation.push({
+      ...earlier,
+      requestId: 'other-topic',
+      phase: c.phase,
+      userText: 'I miss my family.',
+      reply: 'I know the feeling.',
+      powerDecision: undefined,
+    })
+    expect(ask('eh?')).toEqual(model)
+
+    const group = groupCommand()
+    group.text = 'What is our nomination plan?'
+    group.context.actor.canonicalConversation = [earlier]
+    const groupReply = prepareLiveSeasonReply(group, model)
+    expect(groupReply.text).not.toContain('Mimi')
+    expect(groupReply.intent?.actionId).toBe('consult_alliance')
   })
 
   it('treats a Safety opinion as dialogue and keeps its follow-up off the nomination route', () => {
@@ -3574,7 +4066,7 @@ describe('bounded alliance group dialogue', () => {
     })
     expect(
       prepareLiveSeasonReply({ ...request, text: 'Please vote Rae out.' }, response).intent
-    ).toEqual(response.intent)
+    ).toBeUndefined()
   })
 
   it('routes group plan inquiries through scoped consultation and parses explicit invitation swaps', () => {

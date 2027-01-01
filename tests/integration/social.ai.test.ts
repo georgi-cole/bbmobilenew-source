@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { configureStore } from '@reduxjs/toolkit'
 import socialReducer, {
+  applyRealityRelationshipDelta,
   setEnergyBankEntry,
   setInfluenceBankEntry,
   setInfoBankEntry,
@@ -59,7 +60,7 @@ function makeFullStore(phase = 'social_1', targetIsUser = true) {
   })
 }
 
-function makeRealityAiStore() {
+function makeRealityAiStore(houseStoryVersion?: 2) {
   return configureStore({
     reducer: {
       social: socialReducer,
@@ -79,6 +80,7 @@ function makeRealityAiStore() {
             { id: 'human', name: 'Human', status: 'active', isUser: true },
           ],
           seed: 42,
+          gameId: 'live-social',
           week: 1,
           phase: 'social_1',
           mode: 'classic' as const,
@@ -87,6 +89,11 @@ function makeRealityAiStore() {
           posWinnerId: null,
           nomineeIds: [],
           povProtectedIds: [],
+          ...(houseStoryVersion
+            ? {
+                liveSeason: { enabled: true, houseStoryVersion, version: 1, appliedReplyIds: [] },
+              }
+            : {}),
         }
       ) => state,
     },
@@ -322,6 +329,42 @@ describe('headless production social driver', () => {
     expect(getStatus().tickCount).toBeLessThanOrEqual(socialConfig.maxTicksPerPhase)
     expect(getStatus().running).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('lets new LIVE housemates open up in the background without player input or power cost', () => {
+    const store = makeRealityAiStore(2)
+    initManeuvers(store)
+    setStore(store)
+    store.dispatch(initializeRealitySimulation({ seed: 42 }))
+    store.dispatch(setEnergyBankEntry({ playerId: 'ai1', value: 3 }))
+    store.dispatch(setEnergyBankEntry({ playerId: 'human', value: 7 }))
+    store.dispatch(
+      applyRealityRelationshipDelta({
+        sourceId: 'ai1',
+        targetId: 'ai2',
+        deltas: { warmth: 35, trust: 45 },
+        day: 1,
+        phase: 'social_1',
+        eventId: 'earlier-support',
+      })
+    )
+    runCurrentPhaseSynchronously()
+    const { social } = store.getState()
+    const conversation = social.reality.events.find((event) =>
+      event.tags.includes('BACKGROUND_EXCHANGE')
+    )
+    expect(conversation).toMatchObject({
+      actorId: 'ai1',
+      actionId: 'share_personal_story',
+      targetIds: ['ai2'],
+      visibility: 'PAIR_ONLY',
+    })
+    expect(social.energyBank.ai1).toBeLessThan(3)
+    expect(social.energyBank.human).toBe(7)
+    expect(social.incomingInteractions).toEqual([])
+    expect(social.reality.threads[conversation!.relatedThreadIds[0]].houseStoryBeats).toHaveLength(
+      1
+    )
   })
 
   it('cleans up when a candidate planner throws', () => {

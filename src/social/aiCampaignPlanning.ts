@@ -1,8 +1,13 @@
 import type { RelationshipsMap, SocialActionLogEntry } from './types'
 import type { RealityDomainState } from './reality/types'
+import { plannedNpcMove, readNpcPlan, type NpcPlanningSnapshot } from '../ai/npcSeasonPlan'
+import { isCurrentAlliance } from './reality/allianceIdentity'
+import { hasActiveCampaignVotePromise } from './reality/campaignVotePromises'
 
 interface CampaignState {
   game: {
+    gameId?: string
+    npcPlanning?: NpcPlanningSnapshot
     week: number
     phase: string
     mode?: 'classic' | 'survival'
@@ -36,6 +41,8 @@ export function planAiCampaignMove(state: CampaignState, actorId: string): AiCam
   const active = game.players.filter((player) => !['evicted', 'jury'].includes(player.status))
   const actor = active.find((player) => player.id === actorId)
   if (!actor || actor.isUser) return null
+  const plan = readNpcPlan(game, actorId)
+  const nomination = plan?.moves.find(({ decision }) => decision === 'nominations')
   const history = social.actionHistory ?? social.sessionLogs
   const recent = history.filter((entry) => entry.actorId === actorId && entry.week === game.week)
   const affinity = (id: string) => social.relationships[actorId]?.[id]?.affinity ?? 0
@@ -75,9 +82,11 @@ export function planAiCampaignMove(state: CampaignState, actorId: string): AiCam
     game.posWinnerId !== actorId &&
     active.some((player) => player.id === game.posWinnerId)
   ) {
+    const plannedSave = plannedNpcMove(game, actorId, 'safety')?.targetId
     const saveId = actorAtRisk
       ? actorId
-      : alliesAtRisk.sort((a, b) => affinity(b.id) - affinity(a.id))[0]?.id
+      : (alliesAtRisk.find(({ id }) => id === plannedSave)?.id ??
+        alliesAtRisk.sort((a, b) => affinity(b.id) - affinity(a.id))[0]?.id)
     if (saveId)
       return move(
         'ask_use_safety',
@@ -94,6 +103,39 @@ export function planAiCampaignMove(state: CampaignState, actorId: string): AiCam
         undefined,
         'negotiating with Safety to preserve the nomination plan'
       )
+  }
+
+  const cut = plan?.opportunityTargetId
+  if (
+    game.phase === 'social_2' &&
+    cut &&
+    !actorAtRisk &&
+    !leaders.has(actorId) &&
+    nominees.some(({ id }) => id === cut)
+  ) {
+    const conflictingAllies = new Set(
+      Object.values(social.reality.alliances)
+        .filter(
+          (alliance) =>
+            isCurrentAlliance(alliance) &&
+            alliance.memberIds.includes(actorId) &&
+            alliance.memberIds.includes(cut)
+        )
+        .flatMap(({ memberIds }) => memberIds)
+    )
+    const contact = active
+      .filter(
+        ({ id }) =>
+          !leaders.has(id) &&
+          !game.nomineeIds?.includes(id) &&
+          !conflictingAllies.has(id) &&
+          (plan.coreIds.includes(id) || affinity(id) >= 20) &&
+          !hasActiveCampaignVotePromise(social.reality, game.week, id, actorId, cut) &&
+          !alreadyAsked('rally_votes_against', id, cut)
+      )
+      .sort((a, b) => affinity(b.id) - affinity(a.id) || a.id.localeCompare(b.id))[0]
+    if (contact)
+      return move('rally_votes_against', contact.id, cut, 'checking support for an available vote')
   }
 
   if (
@@ -151,6 +193,11 @@ export function planAiCampaignMove(state: CampaignState, actorId: string): AiCam
           id: player.id,
           score:
             -affinity(player.id) +
+            (player.id === nomination?.targetId
+              ? 12
+              : player.id === nomination?.fallbackId
+                ? 5
+                : 0) +
             (edge?.perceivedThreat ?? 0) * 0.5 +
             (edge?.resentment ?? 0) * 0.3,
         }

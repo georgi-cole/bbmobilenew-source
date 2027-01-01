@@ -78,10 +78,10 @@ const NORMAL_TUTORIAL_STEPS: readonly TutorialStep[] = [
     id: 'normal-costs',
     title: 'Check the cost',
     body: 'Social moves use Energy ⚡. Choosing a move only prepares it — nothing happens until you press Execute.',
-    selector: '[data-reality-tutorial="footer"]',
+    selector: '[data-reality-tutorial="resources"]',
     padding: 5,
     shape: 'rounded',
-    mode: 'target',
+    mode: 'social',
   },
 ]
 
@@ -126,10 +126,10 @@ const REALITY_TUTORIAL_STEPS: readonly TutorialStep[] = [
     id: 'reality-costs',
     title: 'Spend strategically',
     body: 'Energy ⚡ powers social activity. Stronger moves may also use Influence 🤝 or Information 💡. Nothing happens until you press Execute.',
-    selector: '[data-reality-tutorial="footer"]',
+    selector: '[data-reality-tutorial="resources"]',
     padding: 5,
     shape: 'rounded',
-    mode: 'target',
+    mode: 'social',
   },
   {
     id: 'reality-pulse',
@@ -192,10 +192,10 @@ const REALITY_UPGRADE_STEPS: readonly TutorialStep[] = [
     id: 'upgrade-costs',
     title: 'Influence & Information',
     body: 'Stronger strategic moves may use Influence 🤝 or Information 💡 alongside Energy ⚡.',
-    selector: '[data-reality-tutorial="footer"]',
+    selector: '[data-reality-tutorial="resources"]',
     padding: 5,
     shape: 'rounded',
-    mode: 'target',
+    mode: 'social',
   },
   {
     id: 'upgrade-pulse',

@@ -1,11 +1,10 @@
 # Full-season LIVE playtest
 
-This entry runs the ordinary game with LIVE conversations. It uses the real
-HomeHub, complete season roster, Social panel, competition pool, ceremonies,
-eliminations, jury and finale. The existing Classic engine controls the season;
-the local AI gateway supplies concise character dialogue and typed proposals.
-The shared social actions validate those proposals, charge their normal resources
-and record their actual consequences in the same conversation.
+This entry runs the ordinary game with LIVE conversations and autonomous Hub
+stories. It uses the real HomeHub, complete season roster, Social panel,
+competition pool, ceremonies, eliminations, jury and finale. The Classic engine
+controls the season. The social engine keeps its own history for the Hub stories
+and resolves them without any model requests. Free-text AI chat is optional.
 
 ## Start on Windows
 
@@ -14,10 +13,11 @@ and record their actual consequences in the same conversation.
    `git pull --ff-only`. Run commands from that folder, not `C:\Users\georg`.
 3. Double-click **Start-LIVE-Season.cmd** in the repository. It selects its own
    working directory and opens the browser. Keep its terminal open while playing.
-4. In the normal Play menu choose **LIVE**. Use the usual contestant setup and
-   begin the season.
-5. In Settings, or Social → **Настройки за AI и лимити**, select **Google Gemini**,
-   enter the existing API key and choose **Свържи AI**.
+4. In the normal Play menu choose **LIVE** to start a new local season with the Hub
+   stories. If your active profile already has a season, use a separate test profile
+   to try a fresh run.
+5. To try the stories with zero model calls, leave AI chat unconnected. If you also
+   want free-text chat, configure it separately in Settings.
 
 The equivalent command, from the repository root, is:
 
@@ -29,9 +29,33 @@ The URL is **http://127.0.0.1:8768/#/?menu=play**. Use this URL consistently so 
 browser keeps the same save storage and local session cookie. The older
 `run-live-mode-preview.mjs` command still starts the isolated Day 1 fixture.
 
+For free-text chat with a running local llama.cpp model, add `--local-ai` to the
+full-season command. This uses Qwen3-4B-Instruct-2507 on loopback port 18182 by
+default. `BIG_EYE_LOCAL_MODEL` and `BIG_EYE_LOCAL_MODEL_PORT` select another running
+local model. The same browser origin and data directory resume the same save and
+chat session. The local option takes no API key and makes no paid provider calls.
+
 The launcher requires the project's installed dependencies and a Node version
 with `node:sqlite`; the user's Node 26 installation supports this. If dependencies
 are missing, run `npm ci` once in the repository folder before launching.
+
+### What to look for in the story pilot
+
+The cast starts a confidence and an informal cooperation plan during the first
+Social round. A private disclosure ties the two together. If the participants
+remain in the game, look for a public argument on Day 2 and a change to the
+cooperation plan on Day 3. Early exits can close a storyline. The main log shows
+the public moments. Tap the **Hub story** row in the game log to see its
+timeline, or choose **Stories** in the full log. **Social → My Pulse** also keeps
+the individual threads. Reloading a social phase preserves its recorded scenes
+and consequences.
+
+The headless test uses the real season reducers and resolves a winner with the new
+story policy enabled, scripted competition outcomes and zero network requests:
+
+```powershell
+npm test -- tests/season-simulation-headless.test.ts -t "resolves two connected house stories"
+```
 
 LIVE is offered only in this local runtime. An active finite season keeps its
 normal slot; the launcher does not silently replace it. Use a free profile/Guest
@@ -110,9 +134,10 @@ leader's permissions through chat. The normal costs and required consent apply.
 
 Choose a current shared alliance in the conversation selector to open its group
 thread. The header shows the audience. One selected NPC responds to each player
-message; automatic speaker selection rotates through active members. It makes
-one provider request and uses the same shared daily and seasonal allowance.
-It does not generate a separate paid reply for every member.
+message and automatic speaker selection rotates through active members. A turn
+that needs generated dialogue uses one provider request. Follow-ups the game can
+answer from recorded evidence and group sponsorship requests use zero model
+tokens. Both use the shared conversation allowance.
 
 All original participants can remember the group exchange. This records what
 was said, not automatic agreement with its claims. Only the responding NPC gets
@@ -126,6 +151,20 @@ For example, ask who the group plans to vote out, or name the player you want to
 invite. The Big Eye reports the strategy consultation and counts only eligible
 voters toward its consensus. Bilateral pacts, private offers, personal vote
 promises and delegated errands use private conversations.
+
+A breach starts a dispute in the group's history. Members hear the action at
+issue and can back one side, reserve judgment, or try to keep the group together.
+Later nominations, Safety decisions and departures link back to that dispute
+when they follow from it. When members support removal, the group can open the
+normal removal proposal at a social window. The distinction between an account
+of what happened and a decision about what to do next follows research on
+[trust repair](https://www.annualreviews.org/content/journals/10.1146/annurev-orgpsych-032516-113147)
+and [group conflict resolution](https://www.nobelprize.org/uploads/2018/06/ostrom_lecture.pdf#page=15).
+
+In a private chat, ask a pact member to check with their partner about a group
+of three. The two contestants decide independently. If both agree, the player
+gets an alliance invitation in Incoming and still has to accept it. If someone
+declines, the sponsoring contestant reports the result in that conversation.
 
 ## Save, reload and restart
 

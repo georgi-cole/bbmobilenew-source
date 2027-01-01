@@ -1,18 +1,52 @@
 import { useId, useState, type FormEvent } from 'react'
 import { useI18n } from '../../i18n'
-import { useAppSelector } from '../../store/hooks'
+import { useAppDispatch, useAppSelector } from '../../store/hooks'
+import { selectCurrentProfile, setLiveChatConsent } from '../../store/profilesSlice'
 import { liveSeasonClient, liveSeasonReason, useLiveSeasonClient } from './client'
 import type { LiveSeasonProvider } from './protocol'
 import { isLocalLiveSeasonRuntime } from './runtime'
+import { usesLiveChatConsent } from './chatConsentRuntime'
 import './LiveSeason.css'
 
 export default function LiveSeasonSettings() {
+  if (usesLiveChatConsent()) return <HostedLiveChatPreference />
+  return <LocalLiveSeasonSettings />
+}
+
+function HostedLiveChatPreference() {
+  const profile = useAppSelector(selectCurrentProfile)
+  const dispatch = useAppDispatch()
+  const { t } = useI18n()
+  const id = useId()
+  if (!profile) return null
+  const off = profile.liveChatConsent === 'off'
+  return (
+    <section className="live-season-settings" aria-labelledby={id}>
+      <h2 id={id}>Live Chat</h2>
+      <p>
+        {t(off ? 'liveChat.off' : profile.liveChatConsent ? 'liveChat.on' : 'liveChat.firstSend')}
+      </p>
+      <button
+        type="button"
+        onClick={() =>
+          dispatch(setLiveChatConsent({ profileId: profile.id, choice: off ? undefined : 'off' }))
+        }
+      >
+        {t(off ? 'liveChat.enable' : 'liveChat.disable')}
+      </button>
+    </section>
+  )
+}
+
+function LocalLiveSeasonSettings() {
   const enabled = useAppSelector((state) => state.game.liveSeason?.enabled === true)
   const { language } = useI18n()
   const bg = language.startsWith('bg')
   const id = useId()
   const client = useLiveSeasonClient()
-  const [provider, setProvider] = useState<LiveSeasonProvider>(client.session?.provider ?? 'gemini')
+  const [provider, setProvider] = useState<LiveSeasonProvider>(
+    client.session?.provider === 'openai' ? 'openai' : 'gemini'
+  )
   const [apiKey, setApiKey] = useState('')
   const [recoveryCode, setRecoveryCode] = useState('')
   const [remember, setRemember] = useState(true)

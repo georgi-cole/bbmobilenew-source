@@ -2,14 +2,18 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties, type UIE
 import { createPortal } from 'react-dom'
 import type { TvEvent } from '../../types'
 import { useRefinedGameChrome } from '../../hooks/useRefinedGameChrome'
+import { useI18n } from '../../i18n'
 import { normalizeGameCopy, tease } from '../../utils/tvLogTemplates'
 import GameBackButton from '../ui/GameBackButton/GameBackButton'
+import type { HouseStoryLogEntry } from './useHouseStoryLog'
 import './TVLog.css'
 
 const MAX_ADAPTIVE_VISIBLE_ROWS = 3
 const INITIAL_LOG_EVENT_WINDOW = 60
 const LOG_EVENT_WINDOW_STEP = 50
-type ActivityFilter = 'all' | TvEvent['type']
+type ActivityFilter = 'all' | 'stories' | TvEvent['type']
+type LogEntry = TvEvent | HouseStoryLogEntry
+const EMPTY_STORIES: readonly HouseStoryLogEntry[] = []
 
 const TYPE_ICONS: Record<TvEvent['type'], string> = {
   game: '🎮',
@@ -36,6 +40,7 @@ const FILTERS: Array<{ value: ActivityFilter; label: string }> = [
 
 export interface TVLogProps {
   entries: TvEvent[]
+  storyEntries?: readonly HouseStoryLogEntry[]
   mainTVMessage?: string
   maxVisible?: number
   mobileTwoLineMode?: boolean
@@ -70,6 +75,7 @@ function isRedundantSocialSessionTally(event: TvEvent): boolean {
 
 export default function TVLog({
   entries,
+  storyEntries = EMPTY_STORIES,
   mainTVMessage,
   maxVisible = MAX_ADAPTIVE_VISIBLE_ROWS,
   mobileTwoLineMode = false,
@@ -82,6 +88,7 @@ export default function TVLog({
   onLogOpenChange,
 }: TVLogProps) {
   const refined = useRefinedGameChrome()
+  const { language } = useI18n()
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all')
   const [renderedEventCount, setRenderedEventCount] = useState(INITIAL_LOG_EVENT_WINDOW)
@@ -89,6 +96,7 @@ export default function TVLog({
   const logOpen = forceOpen ?? uncontrolledLogOpen
   const setLogOpen = useCallback(
     (open: boolean) => {
+      if (!open) setActivityFilter((current) => (current === 'stories' ? 'all' : current))
       if (forceOpen === undefined) setUncontrolledLogOpen(open)
       onLogOpenChange?.(open)
     },
@@ -96,23 +104,34 @@ export default function TVLog({
   )
   const effectiveMaxVisible = Math.max(1, maxVisible)
 
-  const visible = useMemo(() => {
+  const normalEntries = useMemo(() => {
     const normalizedMainTvMessage = mainTVMessage ? normalizeGameCopy(mainTVMessage) : undefined
     const withoutSessionTallies = entries.filter((entry) => !isRedundantSocialSessionTally(entry))
-    const deduplicated =
-      !normalizedMainTvMessage || entries.length <= 1
-        ? withoutSessionTallies
-        : normalizeGameCopy(withoutSessionTallies[0]?.text ?? '') === normalizedMainTvMessage
-          ? withoutSessionTallies.slice(1)
-          : withoutSessionTallies
-    return activityFilter === 'all'
-      ? deduplicated
-      : deduplicated.filter((entry) => entry.type === activityFilter)
-  }, [activityFilter, entries, mainTVMessage])
-  const renderedEvents = visible.slice(0, renderedEventCount)
+    return !normalizedMainTvMessage || entries.length <= 1
+      ? withoutSessionTallies
+      : normalizeGameCopy(withoutSessionTallies[0]?.text ?? '') === normalizedMainTvMessage
+        ? withoutSessionTallies.slice(1)
+        : withoutSessionTallies
+  }, [entries, mainTVMessage])
+  const visible: readonly LogEntry[] =
+    activityFilter === 'stories'
+      ? storyEntries
+      : activityFilter === 'all'
+        ? normalEntries
+        : normalEntries.filter((entry) => entry.type === activityFilter)
+  const latestStory = storyEntries[0]
+  const featuredStory = latestStory?.recent ? latestStory : undefined
+  const inlineEntries = useMemo(
+    () =>
+      featuredStory
+        ? [featuredStory, ...normalEntries.filter(({ id }) => id !== featuredStory.id)]
+        : normalEntries,
+    [featuredStory, normalEntries]
+  )
   const loadOlderEvents = useCallback(() => {
-    setRenderedEventCount((count) => Math.min(visible.length, count + LOG_EVENT_WINDOW_STEP))
-  }, [visible.length])
+    const limit = featuredStory ? Math.max(visible.length, inlineEntries.length) : visible.length
+    setRenderedEventCount((count) => Math.min(limit, count + LOG_EVENT_WINDOW_STEP))
+  }, [featuredStory, visible.length, inlineEntries.length])
 
   const loadOlderEventsOnScroll = useCallback(
     (event: UIEvent<HTMLUListElement>) => {
@@ -163,98 +182,130 @@ export default function TVLog({
 
   const openFullLogFromInlineFeed = expandedInline || (refined && inlineVisible)
 
-  const activityContent = (isInlineFeed = false, showToolbar = true) => (
-    <>
-      {showToolbar && (
-        <div className="tv-log__toolbar">
-          <div className="tv-log__heading-group">
-            <span className="tv-log__heading" id="tv-log-heading">
-              Game log
-            </span>
-            <span className="tv-log__count" aria-label={`${visible.length} visible events`}>
-              {visible.length}
-            </span>
+  const activityContent = (isInlineFeed = false, showToolbar = true) => {
+    const feed = isInlineFeed && latestStory ? inlineEntries : visible
+    const renderedEvents = feed.slice(0, renderedEventCount)
+    const filters = latestStory
+      ? [
+          ...FILTERS.slice(0, 1),
+          { value: 'stories' as const, label: language.startsWith('bg') ? 'Истории' : 'Stories' },
+          ...FILTERS.slice(1),
+        ]
+      : FILTERS
+    return (
+      <>
+        {showToolbar && (
+          <div className="tv-log__toolbar">
+            <div className="tv-log__heading-group">
+              <span className="tv-log__heading" id="tv-log-heading">
+                Game log
+              </span>
+              <span className="tv-log__count" aria-label={`${feed.length} visible events`}>
+                {feed.length}
+              </span>
+            </div>
+            <div className="tv-log__filters" role="group" aria-label="Filter game events">
+              {filters.map((filter) => (
+                <button
+                  key={filter.value}
+                  type="button"
+                  className={`tv-log__filter${activityFilter === filter.value ? ' tv-log__filter--active' : ''}`}
+                  aria-pressed={activityFilter === filter.value}
+                  onClick={() => {
+                    setActivityFilter(filter.value)
+                    setRenderedEventCount(INITIAL_LOG_EVENT_WINDOW)
+                  }}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="tv-log__filters" role="group" aria-label="Filter game events">
-            {FILTERS.map((filter) => (
-              <button
-                key={filter.value}
-                type="button"
-                className={`tv-log__filter${activityFilter === filter.value ? ' tv-log__filter--active' : ''}`}
-                aria-pressed={activityFilter === filter.value}
-                onClick={() => {
-                  setActivityFilter(filter.value)
-                  setRenderedEventCount(INITIAL_LOG_EVENT_WINDOW)
-                }}
-              >
-                {filter.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      <ul
-        className="tv-log"
-        data-testid="tv-feed"
-        data-total-events={visible.length}
-        data-rendered-events={renderedEvents.length}
-        data-mobile-two-line={mobileTwoLineMode ? 'true' : undefined}
-        style={{ '--tv-log-max-vis': effectiveMaxVisible } as CSSProperties}
-        aria-label="Game event log"
-        onScroll={loadOlderEventsOnScroll}
-      >
-        {visible.length === 0 && (
-          <li className="tv-log__item tv-log__item--empty" aria-live="polite">
-            <span className="tv-log__icon" aria-hidden="true">
-              •
-            </span>
-            <span className="tv-log__text">No matching events yet</span>
-          </li>
         )}
-        {renderedEvents.map((event) => {
-          const isExpanded = expandedIds.has(event.id)
-          const normalizedText = normalizeGameCopy(event.text)
-          const displayText = isExpanded ? normalizedText : tease(event.text)
-          return (
-            <li
-              key={event.id}
-              className={`tv-log__item tv-log__item--${event.type}${isExpanded ? ' tv-log__item--expanded' : ''}`}
-            >
-              <button
-                type="button"
-                className="tv-log__event"
-                onClick={() => (isInlineFeed ? setLogOpen(true) : toggleExpand(event.id))}
-                aria-expanded={isInlineFeed ? undefined : isExpanded}
-                aria-label={
-                  isInlineFeed
-                    ? `Open game log from ${TYPE_LABELS[event.type]} event: ${normalizedText}`
-                    : `${TYPE_LABELS[event.type]} event: ${normalizedText}`
-                }
+        <ul
+          className="tv-log"
+          data-testid="tv-feed"
+          data-total-events={feed.length}
+          data-rendered-events={renderedEvents.length}
+          data-mobile-two-line={mobileTwoLineMode ? 'true' : undefined}
+          style={{ '--tv-log-max-vis': effectiveMaxVisible } as CSSProperties}
+          aria-label="Game event log"
+          onScroll={loadOlderEventsOnScroll}
+        >
+          {feed.length === 0 && (
+            <li className="tv-log__item tv-log__item--empty" aria-live="polite">
+              <span className="tv-log__icon" aria-hidden="true">
+                •
+              </span>
+              <span className="tv-log__text">No matching events yet</span>
+            </li>
+          )}
+          {renderedEvents.map((event) => {
+            const isExpanded = expandedIds.has(event.id)
+            const story = 'day' in event ? event : undefined
+            const normalizedText = normalizeGameCopy(event.text)
+            const displayText = isExpanded ? normalizedText : tease(event.text)
+            return (
+              <li
+                key={event.id}
+                className={`tv-log__item tv-log__item--${event.type}${isExpanded ? ' tv-log__item--expanded' : ''}`}
               >
-                <span className="tv-log__icon" aria-hidden="true">
-                  {TYPE_ICONS[event.type]}
-                </span>
-                <span className="tv-log__copy">
-                  <span className="tv-log__type">{TYPE_LABELS[event.type]}</span>
-                  <span className="tv-log__text">{displayText}</span>
-                </span>
-                <time className="tv-log__time" dateTime={new Date(event.timestamp).toISOString()}>
-                  {formatEventAge(event.timestamp)}
-                </time>
+                <button
+                  type="button"
+                  className="tv-log__event"
+                  onClick={() => {
+                    if (isInlineFeed) {
+                      if (story) {
+                        setActivityFilter('stories')
+                        setExpandedIds((previous) => new Set(previous).add(story.id))
+                      }
+                      setLogOpen(true)
+                    } else {
+                      toggleExpand(event.id)
+                    }
+                  }}
+                  aria-expanded={isInlineFeed ? undefined : isExpanded}
+                  aria-label={
+                    isInlineFeed
+                      ? `Open game log from ${story?.headline ?? TYPE_LABELS[event.type]} event: ${normalizedText}`
+                      : `${story?.label ?? TYPE_LABELS[event.type]} event: ${normalizedText}`
+                  }
+                >
+                  <span className="tv-log__icon" aria-hidden="true">
+                    {TYPE_ICONS[event.type]}
+                  </span>
+                  <span className="tv-log__copy">
+                    <span className="tv-log__type">{story?.label ?? TYPE_LABELS[event.type]}</span>
+                    <span className="tv-log__text">
+                      {story && isInlineFeed && <strong>{story.headline} · </strong>}
+                      {displayText}
+                    </span>
+                  </span>
+                  {'timestamp' in event ? (
+                    <time
+                      className="tv-log__time"
+                      dateTime={new Date(event.timestamp).toISOString()}
+                    >
+                      {formatEventAge(event.timestamp)}
+                    </time>
+                  ) : (
+                    <span className="tv-log__time">{event.day}</span>
+                  )}
+                </button>
+              </li>
+            )
+          })}
+          {renderedEvents.length < feed.length && (
+            <li className="tv-log__load-more-row">
+              <button type="button" className="tv-log__load-more" onClick={loadOlderEvents}>
+                Load earlier events ({feed.length - renderedEvents.length} remaining)
               </button>
             </li>
-          )
-        })}
-        {renderedEvents.length < visible.length && (
-          <li className="tv-log__load-more-row">
-            <button type="button" className="tv-log__load-more" onClick={loadOlderEvents}>
-              Load earlier events ({visible.length - renderedEvents.length} remaining)
-            </button>
-          </li>
-        )}
-      </ul>
-    </>
-  )
+          )}
+        </ul>
+      </>
+    )
+  }
 
   const logModal =
     logOpen &&

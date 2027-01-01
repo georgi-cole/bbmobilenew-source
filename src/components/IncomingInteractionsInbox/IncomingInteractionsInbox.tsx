@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
+import { selectLiveChatConsent } from '../../store/profilesSlice'
 import {
   closeIncomingInbox,
-  openSocialPanel,
   markIncomingInteractionRead,
   selectDramaNetwork,
   selectIncomingInboxOpen,
@@ -52,6 +52,7 @@ import {
 } from '../../social/socialRuntimeConfig'
 import {
   isCurrentIncomingConversation,
+  isPendingLiveInboxInteraction,
   isRequiredIncomingDecision,
   selectRequiredIncomingDecision,
 } from '../../social/incomingDecisions'
@@ -88,8 +89,12 @@ import {
   recordLiveIncomingOpener,
   replyToLiveIncoming,
   selectLiveInitiative,
+  type LiveIncomingThread,
 } from '../../live/season/incoming'
 import { liveSeasonFallbackReason, useLiveSeasonClient } from '../../live/season/client'
+import LiveSeasonConversation from '../../live/season/LiveSeasonConversation'
+import { usesLiveChatConsent } from '../../live/season/chatConsentRuntime'
+import { getLiveAllianceScope } from '../../live/season/groupScope'
 import './IncomingInteractionsInbox.css'
 
 function formatResponseLabel(interaction: IncomingInteraction): string {
@@ -371,7 +376,7 @@ function InteractionItem({
   const outcomeText = reactionText && privateIntel ? undefined : getVisibleOutcomeText(interaction)
 
   useEffect(() => {
-    // LIVE entries leave the inbox after an explicit open or reply.
+    // LIVE entries are marked read by an explicit open or reply.
     if (!markReadWhenVisible || !itemRef.current) return
     const element = itemRef.current
     if (typeof IntersectionObserver === 'undefined') {
@@ -664,6 +669,10 @@ export default function IncomingInteractionsInbox() {
   const isGuest = useAppSelector((state) => state.profiles?.isGuest ?? false)
   const globalDramaMode = getEffectiveSocialMode({ game, settings, vip }) === 'drama'
   const [recentlyResolvedIds, setRecentlyResolvedIds] = useState<Set<string>>(() => new Set())
+  const [selectedThread, setSelectedThread] = useState<
+    (LiveIncomingThread & { seasonId: string }) | null
+  >(null)
+  const conversationRef = useRef<HTMLDivElement>(null)
   const [allianceDecisionFeedback, setAllianceDecisionFeedback] = useState<string | null>(null)
   const [allianceDepartureChoices, setAllianceDepartureChoices] = useState<Record<string, string>>(
     {}
@@ -674,8 +683,11 @@ export default function IncomingInteractionsInbox() {
   const liveSeason = isLiveSeasonRuntime && game.liveSeason?.enabled === true
   const liveClient = useLiveSeasonClient()
   const initiative = open ? selectLiveInitiative(game, liveClient) : undefined
+  const consent = useAppSelector(selectLiveChatConsent)
   const liveThreadsAvailable =
-    liveSeason && !liveSeasonFallbackReason(liveClient, game.gameId, game.week)
+    liveSeason &&
+    ((usesLiveChatConsent() && consent === 'off') ||
+      !liveSeasonFallbackReason(liveClient, game.gameId, game.week))
   const openedLiveEntries = useMemo(
     () =>
       new Set(
@@ -689,6 +701,26 @@ export default function IncomingInteractionsInbox() {
   const humanPlayer = players.find((player) => player.isUser)
   const socialModuleAvailability = useMemo(() => getIncomingSocialModuleAvailability(game), [game])
   const playerById = useMemo(() => new Map(players.map((player) => [player.id, player])), [players])
+  const selectedActor = selectedThread && playerById.get(selectedThread.targetId)
+  const conversation =
+    open &&
+    liveSeason &&
+    selectedThread?.seasonId === game.gameId &&
+    selectedActor &&
+    (!selectedThread.allianceId ||
+      getLiveAllianceScope(
+        { game, social: { reality } },
+        selectedThread.allianceId,
+        selectedActor.id
+      )) &&
+    !['evicted', 'jury'].includes(selectedActor.status)
+      ? { thread: selectedThread, actor: selectedActor }
+      : null
+  if (selectedThread && !conversation) setSelectedThread(null)
+  const conversationId = conversation?.thread.requestId
+  useEffect(() => {
+    if (conversationId) conversationRef.current?.focus({ preventScroll: true })
+  }, [conversationId])
   const actionableAllianceRequests = useMemo(() => {
     if (!humanPlayer) return []
     return Object.values(allianceRequests).filter(
@@ -733,14 +765,12 @@ export default function IncomingInteractionsInbox() {
   )
   const visibleConversationInteractions = useMemo(
     () =>
-      sortedInteractions.filter(
-        ({ interaction, policy }) =>
-          recentlyResolvedIds.has(interaction.id) ||
-          (!interaction.resolved &&
-            (!liveSeason ||
-              policy === 'readOnly' ||
-              (!interaction.read &&
-                isCurrentIncomingConversation({ game, social: { reality } }, interaction))))
+      sortedInteractions.filter(({ interaction, policy }) =>
+        interaction.resolved
+          ? recentlyResolvedIds.has(interaction.id)
+          : !liveSeason ||
+            policy === 'readOnly' ||
+            isPendingLiveInboxInteraction({ game, social: { reality } }, interaction)
       ),
     [sortedInteractions, recentlyResolvedIds, liveSeason, game, reality]
   )
@@ -810,11 +840,12 @@ export default function IncomingInteractionsInbox() {
   const hasHumanPromise = pendingCommitments.length > 0
   const showIncomingContextGuide =
     open &&
+    !conversation &&
     hasMeaningfulIncoming &&
     !hasSeenIncomingGuide &&
     game.houseWelcome?.guideStep !== 'incoming'
   const showPromiseContextGuide =
-    open && hasHumanPromise && !showIncomingContextGuide && !hasSeenPromiseGuide
+    open && !conversation && hasHumanPromise && !showIncomingContextGuide && !hasSeenPromiseGuide
 
   const dismissContextualGuide = (guide: 'incoming' | 'promise') => {
     markContextualGuideSeen(guide, activeProfileId, isGuest)
@@ -833,10 +864,10 @@ export default function IncomingInteractionsInbox() {
 
   if (!open || !socialModuleAvailability.canOpen || !humanPlayer) return null
 
-  const canOpenLiveThread = (actorId: string) => {
+  const canOpenLiveThread = (actorId: string, hasLocalThread = false) => {
     const actor = playerById.get(actorId)
     return Boolean(
-      liveThreadsAvailable &&
+      (liveThreadsAvailable || (hasLocalThread && liveSeason)) &&
       isLiveSeasonChatPhase(game.phase) &&
       actor &&
       !actor.isUser &&
@@ -845,11 +876,27 @@ export default function IncomingInteractionsInbox() {
   }
   const bg = language.startsWith('bg')
   const fr = language.startsWith('fr')
-  const renderOpenConversation = (onClick: () => void) => (
-    <button type="button" className="inbox-action inbox-action--open-live" onClick={onClick}>
-      {bg ? 'Отвори разговора' : fr ? 'Ouvrir la conversation' : 'Open conversation'}
-    </button>
-  )
+  const showThread = (thread: LiveIncomingThread | undefined) => {
+    if (thread) setSelectedThread({ ...thread, seasonId: game.gameId })
+  }
+  const renderOpenConversation = (onClick: () => void, continuing = false) => {
+    const label = continuing
+      ? bg
+        ? 'Продължи в LIVE чат'
+        : fr
+          ? 'Continuer dans le chat LIVE'
+          : 'Continue in LIVE Chat'
+      : bg
+        ? 'Отвори разговора'
+        : fr
+          ? 'Ouvrir la conversation'
+          : 'Open conversation'
+    return (
+      <button type="button" className="inbox-action inbox-action--open-live" onClick={onClick}>
+        {label}
+      </button>
+    )
+  }
   const renderIgnoreConversation = (onClick: () => void) => (
     <button type="button" className="inbox-action inbox-action--ignore-live" onClick={onClick}>
       {bg ? 'Игнорирай' : fr ? 'Ignorer' : 'Ignore'}
@@ -867,7 +914,10 @@ export default function IncomingInteractionsInbox() {
     const canDiscuss =
       showActions &&
       policy !== 'readOnly' &&
-      canOpenLiveThread(interaction.fromId) &&
+      canOpenLiveThread(
+        interaction.fromId,
+        interaction.read || interaction.payload?.liveAllianceThread === true
+      ) &&
       isCurrentIncomingConversation({ game, social: { reality } }, interaction)
     const interactionDramaMode =
       getInteractionSocialMode(interaction, { game, settings, vip }) === 'drama'
@@ -906,7 +956,10 @@ export default function IncomingInteractionsInbox() {
         keepUnreadUntilResponse={liveSeason && policy !== 'readOnly'}
         openConversation={
           canDiscuss
-            ? renderOpenConversation(() => dispatch(finishLiveIncoming(interaction.id, 'open', bg)))
+            ? renderOpenConversation(
+                () => showThread(dispatch(finishLiveIncoming(interaction.id, 'open', bg))),
+                interaction.read
+              )
             : undefined
         }
         ignoreConversation={
@@ -926,6 +979,13 @@ export default function IncomingInteractionsInbox() {
       role="dialog"
       aria-modal="true"
       aria-label="Incoming interactions"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && conversation && !event.defaultPrevented) {
+          event.preventDefault()
+          event.stopPropagation()
+          setSelectedThread(null)
+        }
+      }}
     >
       <div className={`inbox-panel${globalDramaMode ? ' inbox-panel--drama' : ''}`}>
         <header className="inbox-header">
@@ -937,15 +997,27 @@ export default function IncomingInteractionsInbox() {
             </div>
             <GameBackButton
               className="inbox-header__close"
-              label="Close inbox"
+              label={
+                conversation
+                  ? bg
+                    ? 'Обратно към входящите'
+                    : fr
+                      ? 'Retour aux messages'
+                      : 'Back to inbox'
+                  : 'Close inbox'
+              }
               onClick={() => {
+                if (conversation) {
+                  setSelectedThread(null)
+                  return
+                }
                 setRecentlyResolvedIds(new Set())
                 dispatch(closeIncomingInbox())
               }}
             />
           </div>
 
-          <div className="inbox-header__meta">
+          <div className="inbox-header__meta" hidden={Boolean(conversation)}>
             {(globalDramaMode || humanCommitments.length > 0) && (
               <details className="inbox-header__reputation">
                 <summary>
@@ -981,7 +1053,17 @@ export default function IncomingInteractionsInbox() {
           </div>
         </header>
 
-        <div className="inbox-list">
+        {conversation && (
+          <div className="inbox-list" ref={conversationRef} tabIndex={-1}>
+            <LiveSeasonConversation
+              key={conversation.thread.requestId}
+              target={conversation.actor}
+              preferredAllianceId={conversation.thread.allianceId}
+              privateOnly={!conversation.thread.allianceId}
+            />
+          </div>
+        )}
+        <div className="inbox-list" hidden={Boolean(conversation)}>
           {allianceDecisionFeedback && (
             <p className="inbox-alliance-feedback" role="status" aria-live="polite">
               {allianceDecisionFeedback}
@@ -1174,14 +1256,10 @@ export default function IncomingInteractionsInbox() {
                                     decisionText
                                   )
                                 )
-                              dispatch(closeIncomingInbox())
-                              dispatch(
-                                openSocialPanel({
-                                  targetId: request.proposerId,
-                                  actionId: 'live_chat',
-                                  incomingRequestId: liveIncomingEntryId(request.id),
-                                })
-                              )
+                              showThread({
+                                targetId: request.proposerId,
+                                requestId: liveIncomingEntryId(request.id),
+                              })
                             })}
                         </article>
                       )
@@ -1234,7 +1312,7 @@ export default function IncomingInteractionsInbox() {
                         <p className="inbox-item__text">{initiative.text}</p>
                         <div className="inbox-item__actions inbox-item__actions--live">
                           {renderOpenConversation(() =>
-                            dispatch(finishLiveInitiative(initiative, 'open', bg))
+                            showThread(dispatch(finishLiveInitiative(initiative, 'open', bg)))
                           )}
                           {renderIgnoreConversation(() =>
                             dispatch(finishLiveInitiative(initiative, 'ignore', bg))

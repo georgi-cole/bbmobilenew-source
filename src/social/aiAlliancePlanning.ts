@@ -1,4 +1,5 @@
 import type { RootState } from '../store/store'
+import { readNpcPlan } from '../ai/npcSeasonPlan'
 import { allianceManagementContext, allianceProposalPrice } from './allianceManagementActions'
 import { getSocialPersonality } from './socialPersonalityBank'
 import { seededUnit } from './socialStrategyShared'
@@ -65,8 +66,16 @@ export function planAiAllianceProposal(state: RootState, actorId: string): Propo
       allianceKind(entry) === 'GROUP' &&
       entry.memberIds.includes(actorId)
   )
+  const cultivatesTwoGroups =
+    groups.length === 1 &&
+    context.at.day >= 3 &&
+    context.activeActorIds.length >= 8 &&
+    ['double_agent', 'strategic_operator', 'opportunist'].includes(
+      actor.aiGameIdentity?.archetype ?? ''
+    ) &&
+    seededUnit(context.seed, `secondary-coalition:${context.at.day}:${actorId}`) < 0.3
   const ledGroup = groups.find((entry) => entry.leaderId === actorId && entry.fractureRisk < 0.7)
-  if (ledGroup && !ledGroup.coLeaderId && ledGroup.memberIds.length >= 4) {
+  if (!cultivatesTwoGroups && ledGroup && !ledGroup.coLeaderId && ledGroup.memberIds.length >= 4) {
     const deputy = ledGroup.memberIds
       .filter((id) => id !== actorId && context.activeActorIds.includes(id))
       .filter(
@@ -88,25 +97,29 @@ export function planAiAllianceProposal(state: RootState, actorId: string): Propo
         candidateId: deputy,
       }
   }
-  const recruitingGroup = [ledGroup, ...groups].find(
-    (group) =>
-      group &&
-      (group.leaderId === actorId || (group.memberCommitment[actorId] ?? 0) >= 0.4) &&
-      group.memberIds.length < ALLIANCE_LIMITS.groupMembers &&
-      !requests.some(
-        (request) =>
-          request.kind === 'ADMIT' &&
-          request.allianceId === group.id &&
-          isPendingAllianceRequest(request)
+  const recruitingGroup = !cultivatesTwoGroups
+    ? [ledGroup, ...groups].find(
+        (group) =>
+          group &&
+          (group.leaderId === actorId || (group.memberCommitment[actorId] ?? 0) >= 0.4) &&
+          group.memberIds.length < ALLIANCE_LIMITS.groupMembers &&
+          !requests.some(
+            (request) =>
+              request.kind === 'ADMIT' &&
+              request.allianceId === group.id &&
+              isPendingAllianceRequest(request)
+          )
       )
-  )
-  if (ledGroup && !recruitingGroup) return null
+    : undefined
+  if (ledGroup && !recruitingGroup && !cultivatesTwoGroups) return null
   if (!recruitingGroup && groups.length >= ALLIANCE_LIMITS.groupsPerMember) return null
 
+  const preferred = readNpcPlan(state.game, actorId)?.coreIds ?? []
   const candidates = context.activeActorIds
     .filter(
       (id) =>
         id !== actorId &&
+        (!cultivatesTwoGroups || !groups[0].memberIds.includes(id)) &&
         !recruitingGroup?.memberIds.includes(id) &&
         !recruitingGroup?.currentTargetIds.includes(id) &&
         currentAllianceCounts(reality, id).groups < ALLIANCE_LIMITS.groupsPerMember &&
@@ -125,7 +138,8 @@ export function planAiAllianceProposal(state: RootState, actorId: string): Propo
         (edge?.strategicValue ?? 0) * 0.025 -
         (edge?.resentment ?? 0) * 0.04 -
         (edge?.suspicion ?? 0) * 0.025 +
-        fit.modifier * 4
+        fit.modifier * 4 +
+        (preferred.includes(id) ? 0.75 : 0)
       return { id, score, edge, affinity }
     })
     .filter(

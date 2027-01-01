@@ -12,6 +12,7 @@ import './styles/voxCupidFauxTvPolish.css'
 import './compat/legacySpectatorAdapter.js'
 import { applyDisplayModeClasses } from './utils/displayMode'
 import { applyVisualFreezeState } from './utils/visualFreeze'
+import { installButtonFeedback } from './utils/buttonFeedback'
 import { applyViewportMeta } from './components/layout/viewportMeta'
 import { store } from './store/store'
 import { initializeDurablePersistence } from './store/durablePersistence'
@@ -78,6 +79,12 @@ document.body.classList.add('experiment-game-chrome-refined')
 // Visual QA freeze mode is route-driven and lets Playwright load a stable
 // screenshot-friendly version of the app without waiting on animations.
 applyVisualFreezeState()
+
+const stopButtonFeedback = installButtonFeedback(document, () => {
+  const { display, gameUX } = store.getState().settings
+  return { reduceMotion: display.reduceMotion, animations: gameUX.animations }
+})
+if (import.meta.hot) import.meta.hot.dispose(stopButtonFeedback)
 
 // Bind one-shot ceremony cues to the visual animations they describe before
 // React mounts any phase overlays.

@@ -193,6 +193,22 @@ function reconcileInitialAiNominations(previous: GameState, state: GameState): G
 
   const baseNominees = [...state.nomineeIds]
   const desired = [...plan.initialNomineeIds]
+  if (state.publicModeEnabled && !state.doubleEviction?.weekActive) {
+    // The core reducer validates the two discretionary picks and appends the
+    // automatic nominee. Keep the official result if the plan went stale.
+    const discretionary = state.nominationContext?.hohNomineeIds ?? baseNominees
+    if (
+      desired.length !== discretionary.length ||
+      !desired.every((id) => discretionary.includes(id))
+    )
+      return { ...state, lohNominationPlan: null }
+    const resolved = { ...plan, status: 'initial_block_set' as const }
+    return {
+      ...state,
+      lohNominationPlan: resolved,
+      lohSocialPlan: canonicalSocialPlan(state, resolved),
+    }
+  }
   if (baseNominees.length !== desired.length || baseNominees.length === 0) return state
   // The plan can predate a Store shield. Never let the planner rewrite the
   // canonical nomination result back onto somebody who became protected.
@@ -485,6 +501,7 @@ function reconcileCanonicalSocialDisclosure(previous: GameState, state: GameStat
     previous.lohSocialPlan?.week === state.week && previous.lohSocialPlan.lohId === plan.lohId
       ? previous.lohSocialPlan
       : null
+  const currentAgenda = previousSocialPlan ?? canonical
   const nextCounts = { ...(state.lohSocialPlan?.askCountsByPlayerId ?? {}) }
   const previousCounts = previousSocialPlan?.askCountsByPlayerId ?? {}
   const disclosed = { ...(previousSocialPlan?.disclosedTargetByPlayerId ?? {}) }
@@ -503,8 +520,8 @@ function reconcileCanonicalSocialDisclosure(previous: GameState, state: GameStat
       continue
     const canonicalDisclosureId =
       stage === 'opening' || stage === 'locked'
-        ? canonical.currentTargetId
-        : canonical.backupTargetId
+        ? currentAgenda.currentTargetId
+        : currentAgenda.backupTargetId
     const outcome = submittedOutcomes[actorId] ?? 'truthful'
     outcomes[actorId] = outcome
     if (outcome === 'vague') {
@@ -519,6 +536,8 @@ function reconcileCanonicalSocialDisclosure(previous: GameState, state: GameStat
     ...state,
     lohSocialPlan: {
       ...canonical,
+      currentTargetId: currentAgenda.currentTargetId,
+      backupTargetId: currentAgenda.backupTargetId,
       askCountsByPlayerId: nextCounts,
       disclosedTargetByPlayerId: disclosed,
       disclosureOutcomeByPlayerId: outcomes,
@@ -558,7 +577,7 @@ export function withLohNominationPlanning(
       )
       const candidate = eligible.find((player) => player.id === request.subjectId)
       if (
-        next.liveSeason?.enabled &&
+        (next.liveSeason?.enabled || request.source === 'social_review') &&
         isCanonicalPlanningDay(next) &&
         next.gameId === request.seasonId &&
         next.week === request.day &&
@@ -574,6 +593,8 @@ export function withLohNominationPlanning(
       ) {
         const count = next.doubleEviction?.weekActive ? 3 : 2
         const ids = new Set(eligible.map((player) => player.id))
+        const preserveAmbush = plan.strategy === 'backdoor' && candidate.id === plan.targetId
+        const spared = new Set(request.spareIds)
         const otherIds = [
           ...new Set([
             ...plan.initialNomineeIds.filter((id) => id !== plan.targetId),
@@ -581,24 +602,39 @@ export function withLohNominationPlanning(
               .sort((a, b) => scoreFn(next, request.lohId, b) - scoreFn(next, request.lohId, a))
               .map((player) => player.id),
           ]),
-        ].filter((id) => id !== candidate.id && ids.has(id))
-        const nominees = [candidate.id, ...otherIds.slice(0, count - 1)]
+        ].filter((id) => id !== candidate.id && ids.has(id) && !spared.has(id))
+        const nominees = preserveAmbush
+          ? otherIds.slice(0, count)
+          : [candidate.id, ...otherIds.slice(0, count - 1)]
         if (nominees.length === count) {
-          const backup = eligible.find((player) => !nominees.includes(player.id))?.id ?? null
+          const backup =
+            eligible.find(
+              (player) =>
+                player.id !== candidate.id &&
+                !spared.has(player.id) &&
+                !nominees.includes(player.id)
+            )?.id ?? null
           const updated: LohNominationPlan = {
             ...plan,
             revision: (plan.revision ?? 1) + 1,
-            strategy: 'direct',
+            openingIntent: plan.openingIntent ?? {
+              targetId: plan.targetId,
+              nomineeIds: [...plan.initialNomineeIds],
+              strategy: plan.strategy,
+            },
+            strategy: preserveAmbush ? 'backdoor' : 'direct',
             targetId: candidate.id,
             targetScore: scoreFn(next, request.lohId, candidate),
             initialNomineeIds: nominees,
             pawnIds: nominees.filter((id) => id !== candidate.id),
-            eliminationPriorityIds: nominees.slice(0, count === 3 ? 2 : 1),
+            eliminationPriorityIds: preserveAmbush
+              ? [candidate.id, ...nominees.slice(0, count === 3 ? 1 : 0)]
+              : nominees.slice(0, count === 3 ? 2 : 1),
             preferredSurvivorId: nominees.at(-1) ?? null,
             backupTargetId: backup,
-            replacementTargetId: backup,
+            replacementTargetId: preserveAmbush ? candidate.id : backup,
             replacementTargetOverrideId: null,
-            backdoorChance: 0,
+            backdoorChance: preserveAmbush ? plan.backdoorChance : 0,
             revealPending: false,
             revealed: false,
           }

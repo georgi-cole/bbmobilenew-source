@@ -170,6 +170,37 @@ describe('adaptive Social first-use tutorial', () => {
     expect(screen.getByText(/member vote and the invited person’s acceptance/i)).toBeInTheDocument()
   })
 
+  it('highlights the header counters on the Reality spending step', () => {
+    const measure = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.dataset.realityTutorial === 'resources'
+          ? new DOMRect(100, 54, 140, 32)
+          : new DOMRect(16, 300, 240, 40)
+      })
+    try {
+      renderPanel(makeStore({ vipOwned: true }))
+      fireEvent.click(screen.getByRole('button', { name: 'Quick tour' }))
+      for (let step = 0; step < 4; step++) {
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+      }
+
+      const tour = screen.getByTestId('reality-social-tutorial')
+      expect(tour).toHaveAttribute('data-step', 'reality-costs')
+      expect(screen.getByLabelText(/^Energy:/)).toBeVisible()
+      expect(screen.getByRole('button', { name: /^Influence:/ })).toBeVisible()
+      expect(screen.getByRole('button', { name: /^Info:/ })).toBeVisible()
+      expect(tour.querySelector('.season-tutorial__spotlight')).toHaveStyle({
+        left: '95px',
+        top: '49px',
+        width: '150px',
+        height: '42px',
+      })
+    } finally {
+      measure.mockRestore()
+    }
+  })
+
   it('explains Live Chat and its activation requirements in the Social tour', () => {
     live.origin = 'https://live.example.com/functions/v1'
     renderPanel(makeStore({ vipOwned: false }))

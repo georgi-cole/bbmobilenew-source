@@ -1,4 +1,9 @@
 import { CAMPAIGN_VOTE_PROMISE } from './campaignVotePromises'
+import {
+  BACKGROUND_EXCHANGE,
+  recordBackgroundExchange,
+  type BackgroundExchange,
+} from './backgroundExchange'
 import { finalizeAcceptedPersonalPact } from './allianceManagement'
 import { createDraft, finishDraft } from 'immer'
 import {
@@ -58,6 +63,7 @@ export interface RealityOpportunityCandidate {
   repetitionByTarget?: Readonly<Record<string, RealityResponseRepetition>>
   /** The promisor's current plan contradicts an Offer Protection promise. */
   promiseContradicted?: boolean
+  backgroundExchange?: BackgroundExchange
 }
 
 export interface RealityOpportunity {
@@ -521,7 +527,7 @@ function applyRealityLifecycle(input: {
       })
       if (
         action.id === 'rally_votes_against' &&
-        interaction.direction === 'HUMAN_TO_AI' &&
+        (interaction.direction === 'HUMAN_TO_AI' || event.tags.includes(BACKGROUND_EXCHANGE)) &&
         !coordinated &&
         responses.some((entry) => entry.targetId === targetId && entry.response.kind === 'ACCEPT')
       ) {
@@ -612,6 +618,11 @@ function applyRealityLifecycle(input: {
           kind: 'SOCIAL_BETRAYAL',
           at,
           sourceEventId: event.id,
+          humanActorIds:
+            humanActorIds ??
+            Object.values(actors ?? {})
+              .filter((actor) => actor.isHuman)
+              .map((actor) => actor.id),
           ...(pactToLeave ? { allianceId: pactToLeave.id } : {}),
         })
         if (
@@ -667,7 +678,11 @@ function applyRealityLifecycle(input: {
     }
   }
 
-  if (action.purposes.includes('INFORMATION') && subjectId) {
+  if (
+    action.purposes.includes('INFORMATION') &&
+    subjectId &&
+    !event.tags.includes(BACKGROUND_EXCHANGE)
+  ) {
     const factId = `fact:claim:${event.id}`
     addRealityFact(domain, {
       id: factId,
@@ -1064,6 +1079,9 @@ export function runRealityOpportunity(input: {
         acceptanceChanceOverride: selected.acceptanceChanceOverride,
         repetition: selected.repetitionByTarget?.[targetId],
         promiseContradicted: selected.promiseContradicted,
+        ...(selected.backgroundExchange && selected.subjectId
+          ? { backgroundSubjectId: selected.subjectId }
+          : {}),
       })
       responses.push({ targetId, response: targetResponse })
       simulation = appendRealitySimulationTrace(simulation, {
@@ -1091,13 +1109,18 @@ export function runRealityOpportunity(input: {
     actionId: selected.action.id,
     interactionId,
     actorId: actor.id,
+    ...(selected.subjectId ? { subjectId: selected.subjectId } : {}),
     targetIds: [...selected.targetIds],
     participantIds: [...new Set([actor.id, ...selected.targetIds])],
     witnessIds: [],
     visibility: selected.action.visibility,
     outcome,
     reason: response.reason,
-    tags: [...selected.action.purposes, response.kind],
+    tags: [
+      ...selected.action.purposes,
+      response.kind,
+      ...(selected.backgroundExchange ? [BACKGROUND_EXCHANGE] : []),
+    ],
     relatedFactIds: [],
     relatedPromiseIds: [],
     relatedThreadIds: [],
@@ -1157,6 +1180,8 @@ export function runRealityOpportunity(input: {
     actors: input.opportunity.actors,
     responses,
   })
+  if (selected.backgroundExchange)
+    recordBackgroundExchange(domain, selected.backgroundExchange, event, response)
   interaction.status = 'RESOLVED'
   interaction.selectedResponseId = response.kind
   interaction.outcomeEventIds.push(event.id)
@@ -1308,6 +1333,7 @@ export function resolvePendingHumanRealityInteraction(input: {
     actionId: action.id,
     interactionId: interaction.id,
     actorId: interaction.actorId,
+    ...(input.subjectId ? { subjectId: input.subjectId } : {}),
     targetIds: [...interaction.targetIds],
     participantIds: [...new Set([interaction.actorId, ...interaction.targetIds])],
     witnessIds: [...interaction.witnessIds],
@@ -1388,7 +1414,7 @@ export function resolvePendingHumanRealityInteraction(input: {
     allianceId: input.allianceId,
     allianceStrategyKind: input.allianceStrategyKind,
     displayNames: input.displayNames,
-    humanActorIds: input.humanActorIds,
+    humanActorIds: input.humanActorIds ?? [input.humanId],
     viewerActorId: input.viewerActorId,
     responses,
   })

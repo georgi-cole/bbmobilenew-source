@@ -1,3 +1,4 @@
+import { playDecisionHaptic } from '../../platform/interactionFeedback'
 import { claimMissionBox } from '../../store/missionPowerActions'
 import { MISSION_POWER_LABELS, missionPowerDetail, isMissionPower } from '../../bb/missionPowers'
 import { isCurrentAlliance } from '../../social/reality/allianceIdentity'
@@ -1668,6 +1669,7 @@ export default function DiaryRoom() {
 
   const handleDecisionCommitted = useCallback(
     (summary: string) => {
+      playDecisionHaptic(reduxStore.getState().settings.gameUX.useHaptics)
       hasUserMessageRef.current = true
       const userDecisionMsg: ChatMessage = {
         id: crypto.randomUUID(),
@@ -1815,6 +1817,43 @@ export default function DiaryRoom() {
           <h1 className="diary-room__title">🚪 Confessional</h1>
         </div>
 
+        {!confessionalLocked && (
+          <div className="diary-room__tabs" role="tablist" aria-label="Confessional views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'confess'}
+              className={
+                activeView === 'confess'
+                  ? 'diary-room__tab diary-room__tab--active'
+                  : 'diary-room__tab'
+              }
+              onClick={() => setActiveView('confess')}
+            >
+              Confess
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'wallet'}
+              className={
+                activeView === 'wallet'
+                  ? 'diary-room__tab diary-room__tab--active'
+                  : 'diary-room__tab'
+              }
+              disabled={confessionalDecisionPending}
+              title={
+                confessionalDecisionPending
+                  ? 'Complete the current Confessional decision before opening your Wallet.'
+                  : undefined
+              }
+              onClick={() => setActiveView('wallet')}
+            >
+              Wallet
+            </button>
+          </div>
+        )}
+
         <div className="diary-room__body">
           {confessionalLocked ? (
             <section className="diary-room__locked" aria-label="Confessional locked">
@@ -1834,40 +1873,6 @@ export default function DiaryRoom() {
             </section>
           ) : (
             <>
-              <div className="diary-room__tabs" role="tablist" aria-label="Confessional views">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeView === 'confess'}
-                  className={
-                    activeView === 'confess'
-                      ? 'diary-room__tab diary-room__tab--active'
-                      : 'diary-room__tab'
-                  }
-                  onClick={() => setActiveView('confess')}
-                >
-                  Confess
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeView === 'wallet'}
-                  className={
-                    activeView === 'wallet'
-                      ? 'diary-room__tab diary-room__tab--active'
-                      : 'diary-room__tab'
-                  }
-                  disabled={confessionalDecisionPending}
-                  title={
-                    confessionalDecisionPending
-                      ? 'Complete the current Confessional decision before opening your Wallet.'
-                      : undefined
-                  }
-                  onClick={() => setActiveView('wallet')}
-                >
-                  Wallet
-                </button>
-              </div>
               {activeView === 'wallet' ? (
                 <ConfessionalWallet />
               ) : (

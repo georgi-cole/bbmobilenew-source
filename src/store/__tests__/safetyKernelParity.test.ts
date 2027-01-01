@@ -18,6 +18,7 @@ import {
 import {
   decideAiSafetyUseFromRead,
   getCurrentLohSafetyAdviceFromRead,
+  getRecordedSafetySaveChoices,
   getSafetyRelationshipBreakdownFromRead,
   pickSafetySaveTargetFromRead,
 } from '../../ai/safetyDecision'
@@ -32,6 +33,8 @@ import {
   resolveLohSafetyReplacementFromRead,
 } from '../../ai/lohSafetyIntent'
 import { withLohNominationPlanning } from '../lohNominationPlanning'
+import { recordSocialCeremony } from '../../social/ceremonyRecorder'
+import socialReducer from '../../social/socialSlice'
 import type { GameState, Player } from '../../types'
 
 function fixture(seed = 17): GameState {
@@ -575,7 +578,7 @@ describe('shared Safety decision kernels', () => {
       )
       let draws = 0
       const rng = mulberry32(state.seed)
-      const saved = decision.usePower
+      const choice = decision.usePower
         ? pickSafetySaveTargetFromRead(
             { nominees, advice: null },
             () => {
@@ -583,12 +586,78 @@ describe('shared Safety decision kernels', () => {
               return rng()
             },
             (nominee) => sharedSafety(state, 'holder', nominee)
-          ).chosen
+          )
         : null
-      expect(next.povSavedId).toBe(saved?.id ?? null)
+      expect(next.povSavedId).toBe(choice?.chosen?.id ?? null)
+      const actualSave = getRecordedSafetySaveChoices(
+        next,
+        'holder',
+        next.povProtectedIds ?? [],
+        next.week
+      )
+      expect(actualSave).toEqual(
+        choice?.chosen ? [{ targetId: choice.chosen.id, reason: choice.reason }] : []
+      )
+      if (choice?.chosen) expect(choice.reason).toBeTruthy()
+      expect(getRecordedSafetySaveChoices(next, 'rival', ['ally'], next.week)).toEqual([])
+      expect(getRecordedSafetySaveChoices(next, 'holder', ['ally'], next.week + 1)).toEqual([])
       expect(draws).toBe(decision.usePower ? 1 : 0)
       expect(next.seed).toBe(state.seed)
     }
+  })
+
+  it('distinguishes why an NPC saved the winner of the scoring decision without revealing private numbers', () => {
+    const nominees = [{ id: 'ivy' }, { id: 'dex' }]
+    const pick = (ivy: Record<string, number>, dex: Record<string, number>) =>
+      pickSafetySaveTargetFromRead(
+        { nominees, advice: null },
+        () => 0,
+        ({ id }) => {
+          const factors = id === 'ivy' ? ivy : dex
+          return { total: Object.values(factors).reduce((sum, value) => sum + value, 0), factors }
+        }
+      )
+    expect(pick({ affinity: 70, alliance: 15 }, { affinity: 20, alliance: 20 })).toMatchObject({
+      chosen: { id: 'ivy' },
+      reason: 'personal_connection',
+    })
+    expect(pick({ safetyPromise: 80, affinity: -20 }, { affinity: 25 })).toMatchObject({
+      chosen: { id: 'ivy' },
+      reason: 'protection_commitment',
+    })
+    expect(pick({ threatPenalty: -15 }, { threatPenalty: -60 })).toMatchObject({
+      chosen: { id: 'ivy' },
+      reason: 'lower_threat',
+    })
+    expect(pick({ affinity: 40 }, { alliance: 40 }).reason).toBe('close_call')
+  })
+
+  it('carries the real reducer choice into the matching ceremony and leaves legacy outcomes un-attributed', () => {
+    const game = [0, 1, 17, 42, 99]
+      .map((seed) => gameReducer(fixture(seed), advance()))
+      .find((candidate) => candidate.povSavedId === 'ally')!
+    expect(game?.safetySaveChoices).toHaveLength(1)
+
+    function record(snapshot: GameState, actorId: string, targetId: string) {
+      let social = socialReducer(undefined, { type: 'test/init' })
+      recordSocialCeremony(
+        {
+          getState: () => ({ game: snapshot, social }),
+          dispatch: (action) => (social = socialReducer(social, action)),
+        },
+        'SAFETY_USED',
+        { actorId, targetIds: [targetId] }
+      )
+      return social.reality.events.find((event) => event.type === 'CEREMONY_SAFETY_USED')!
+    }
+
+    const actualChoice = getRecordedSafetySaveChoices(game, 'holder', ['ally'], game.week)
+    expect(record(game, 'holder', 'ally')?.safetySaveChoices).toEqual(actualChoice)
+    expect(record(game, 'loh', 'ally')?.safetySaveChoices).toBeUndefined()
+    expect(record(game, 'holder', 'rival')?.safetySaveChoices).toBeUndefined()
+    const legacy = record({ ...game, safetySaveChoices: undefined }, 'holder', 'ally')
+    expect(legacy?.targetIds).toEqual(['ally'])
+    expect(legacy.safetySaveChoices).toBeUndefined()
   })
 
   it('preserves ordinary eligibility and complete replacement draw order', () => {

@@ -3,12 +3,37 @@ import { executeAction, getActionById } from '../../social/SocialManeuvers'
 import { validateSocialExecution } from '../../social/socialExecutionGuard'
 import { getSocialModuleAvailability } from '../../social/socialModuleAvailability'
 import { buildLohConsultationSummary } from '../../social/reality/humanFlow'
-import { applyEnergyDelta, recordSocialAction } from '../../social/socialSlice'
+import {
+  applyEnergyDelta,
+  recordSocialAction,
+  upsertRealityPromiseRecord,
+} from '../../social/socialSlice'
+import { getEligibleNominationTargets } from '../../store/gameSlice'
+import { isCanonicalPlanningDay } from '../../ai/lohNominationPlan'
+import { getLohDecisionStage } from '../../social/lohReplacementWindow'
 import { seededUnit } from '../../social/socialStrategyShared'
 import { recordLiveConversationEntry, upsertLiveConversationTask } from './conversationState'
 import type { LiveConversationCommand, LiveConversationTask } from './conversationTypes'
+import { readLiveProtectionRequest } from './directedRequests'
+import { mentionsLiveAllianceName } from './allianceInvitation'
+import { resolveStrategicModeContext } from '../../social/strategicModeContext'
 
 const active = (status: string) => !['evicted', 'jury'].includes(status)
+
+export function canLobbyOpeningNomination(
+  game: RootState['game'],
+  contactId: string,
+  playerId: string
+) {
+  return (
+    getLohDecisionStage(game) === 'opening' &&
+    game.lohId === contactId &&
+    isCanonicalPlanningDay(game) &&
+    game.lohNominationPlan?.status === 'planned' &&
+    game.lohNominationPlan.week === game.week &&
+    getEligibleNominationTargets(game, contactId).some(({ id }) => id === playerId)
+  )
+}
 
 function decisionKey(
   game: RootState['game'],
@@ -19,7 +44,7 @@ function decisionKey(
     game.week,
     topic,
     contactId,
-    topic === 'nomination_plan'
+    topic !== 'safety_plan'
       ? [
           game.lohId,
           game.lohNominationPlan?.revision ?? 1,
@@ -29,6 +54,59 @@ function decisionKey(
       : [game.posWinnerId, game.povSavedId ?? null],
     [...game.nomineeIds].sort(),
   ])
+}
+
+function askForNominationProtection(
+  task: LiveConversationTask,
+  contactName: string,
+  state: RootState,
+  dispatch: AppDispatch
+): Pick<LiveConversationTask, 'status' | 'result'> {
+  const { game, social } = state
+  const { requesterId, actorId, contactId } = task
+  if (!canLobbyOpeningNomination(game, contactId, requesterId))
+    return {
+      status: 'failed',
+      result: contactName + ' no longer has that nomination decision open.',
+    }
+  const wantsToNominate = game.lohNominationPlan?.initialNomineeIds.includes(requesterId)
+  const edge = social.reality.relationships[contactId]?.[actorId]
+  const canGiveWord = !wantsToNominate && (edge?.trust ?? 0) >= 20
+  if (!canGiveWord)
+    return {
+      status: 'reported',
+      result: 'I made your case to ' + contactName + '. They kept the decision open.',
+    }
+
+  const exists = Object.values(social.reality.promises).some(
+    (promise) =>
+      promise.kind === 'protect' &&
+      promise.status === 'ACTIVE' &&
+      promise.promisorId === contactId &&
+      promise.beneficiaryIds.includes(requesterId) &&
+      promise.deadline?.day === game.week
+  )
+  if (!exists)
+    dispatch(
+      upsertRealityPromiseRecord({
+        id: 'relay-protection:' + task.id,
+        kind: 'protect',
+        promisorId: contactId,
+        beneficiaryIds: [requesterId],
+        witnessIds: [actorId],
+        createdAt: { day: game.week, phase: game.phase },
+        deadline: { day: game.week, phase: 'nomination_results' },
+        scope: { actionId: 'lobby_nomination', targetId: requesterId, sourceTaskId: task.id },
+        stakes: 0.6,
+        visibility: 'PAIR_ONLY',
+        status: 'ACTIVE',
+      })
+    )
+  return {
+    status: 'reported',
+    result:
+      'I made your case. ' + contactName + ' gave their word to keep you off the opening block.',
+  }
 }
 
 function finishTask(
@@ -46,37 +124,46 @@ function finishTask(
     status = 'expired'
     reply = 'That request belonged to the previous day. I did not get an answer in time.'
   } else if (actor && contact && active(actor.status) && active(contact.status)) {
-    const actionId = task.topic === 'nomination_plan' ? 'ask_loh_target' : 'ask_safety_plan'
-    const stillHoldsRole =
-      task.topic === 'nomination_plan' ? game.lohId === contact.id : game.posWinnerId === contact.id
-    const action = getActionById(actionId)
-    const eligibility =
-      action &&
-      validateSocialExecution(getState(), {
-        action,
-        actorId: actor.id,
-        targetIds: [contact.id],
-        requireCompleteSelection: true,
-      })
-    if (stillHoldsRole && eligibility?.eligible) {
-      const result = executeAction(actor.id, contact.id, actionId, { source: 'system' })
-      if (result.success) {
-        const answer =
-          actionId === 'ask_loh_target'
-            ? buildLohConsultationSummary(
-                getState(),
-                {
-                  actorId: actor.id,
-                  targetId: contact.id,
-                  actionId,
-                },
-                result.summary
-              )
-            : result.summary
-        status = 'reported'
-        reply = `${contact.name} told me: “${answer}”`
-      } else reply = `I could not get a clear answer from ${contact.name}. ${result.summary}`
-    } else reply = `${contact.name}'s decision is no longer open for that conversation.`
+    if (task.topic === 'nomination_protection') {
+      const result = askForNominationProtection(task, contact.name, getState(), dispatch)
+      status = result.status
+      reply = result.result ?? reply
+    } else {
+      const actionId = task.topic === 'nomination_plan' ? 'ask_loh_target' : 'ask_safety_plan'
+      const stillHoldsRole =
+        task.topic === 'nomination_plan'
+          ? game.lohId === contact.id &&
+            resolveStrategicModeContext(game).powers.lohIds.includes(contact.id)
+          : game.posWinnerId === contact.id
+      const action = getActionById(actionId)
+      const eligibility =
+        action &&
+        validateSocialExecution(getState(), {
+          action,
+          actorId: actor.id,
+          targetIds: [contact.id],
+          requireCompleteSelection: true,
+        })
+      if (stillHoldsRole && eligibility?.eligible) {
+        const result = executeAction(actor.id, contact.id, actionId, { source: 'system' })
+        if (result.success) {
+          const answer =
+            actionId === 'ask_loh_target'
+              ? buildLohConsultationSummary(
+                  getState(),
+                  {
+                    actorId: actor.id,
+                    targetId: contact.id,
+                    actionId,
+                  },
+                  result.summary
+                )
+              : result.summary
+          status = 'reported'
+          reply = `${contact.name} told me: “${answer}”`
+        } else reply = `I could not get a clear answer from ${contact.name}. ${result.summary}`
+      } else reply = `${contact.name}'s decision is no longer open for that conversation.`
+    }
   }
   const updated = {
     ...task,
@@ -155,10 +242,20 @@ export function scheduleLiveConversationInvestigation(command: LiveConversationC
     const contact = game.players.find((player) => player.id === command.intent.subjectId)
     if (!contact || contact.isUser || contact.id === actor.id || !active(contact.status))
       return unavailable('Choose another active housemate who currently holds the relevant power.')
-    const topic =
-      game.posWinnerId === contact.id && ['pos_results', 'pos_ceremony'].includes(game.phase)
+    const lobby = command.intent.actionId === 'lobby_nomination'
+    if (lobby && command.source === 'ai') {
+      const request = readLiveProtectionRequest(command.userText ?? '')
+      if (request?.kind !== 'relay' || !mentionsLiveAllianceName(request.contact, contact.name))
+        return unavailable('Choose who you want me to approach about the nomination.')
+    }
+    const topic = lobby
+      ? canLobbyOpeningNomination(game, contact.id, human.id)
+        ? ('nomination_protection' as const)
+        : null
+      : game.posWinnerId === contact.id && ['pos_results', 'pos_ceremony'].includes(game.phase)
         ? ('safety_plan' as const)
         : game.lohId === contact.id &&
+            resolveStrategicModeContext(game).powers.lohIds.includes(contact.id) &&
             ['loh_results', 'social_1', 'nominations'].includes(game.phase)
           ? ('nomination_plan' as const)
           : null
@@ -200,9 +297,14 @@ export function scheduleLiveConversationInvestigation(command: LiveConversationC
     dispatch(applyEnergyDelta({ playerId: human.id, delta: -1 }))
     const accepted =
       seededUnit(game.seed, `live-task:${game.week}:${actor.id}:${contact.id}`) < willingness
-    const reply = accepted
-      ? `I will ask ${contact.name} and report at the next game step. They may keep their plan private.`
-      : `I am not willing to approach ${contact.name} for you right now.`
+    const lobbyReply = accepted
+      ? 'I’ll make your case to ' + contact.name + ' and let you know what they say.'
+      : 'I’m not willing to make that request to ' + contact.name + ' right now.'
+    const reply = lobby
+      ? lobbyReply
+      : accepted
+        ? `I will ask ${contact.name} and report at the next game step. They may keep their plan private.`
+        : `I am not willing to approach ${contact.name} for you right now.`
     dispatch(
       recordSocialAction({
         entry: {
@@ -224,7 +326,12 @@ export function scheduleLiveConversationInvestigation(command: LiveConversationC
         },
       })
     )
-    if (!accepted) return { status: 'declined' as const, reply }
+    if (!accepted)
+      return {
+        status: 'declined' as const,
+        reply,
+        ...(lobby ? { replySpeaker: 'housemate' as const } : {}),
+      }
     dispatch(
       upsertLiveConversationTask({
         seasonId: game.gameId,

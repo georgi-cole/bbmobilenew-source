@@ -8,7 +8,11 @@ import {
   test,
   writeDurableItem,
 } from './support/test'
-import { openProfileCreationForm, skipHouseWelcome } from './support/profile'
+import {
+  chooseProfileCreationLook,
+  openProfileCreationForm,
+  skipHouseWelcome,
+} from './support/profile'
 
 const SCREEN_TIMEOUT = 30_000
 
@@ -369,12 +373,7 @@ test.describe('Original Early Start opening and guided pact', () => {
     expect((await readAppState(page)).game.twinShockConsumed).toBe(false)
 
     await page.getByRole('button', { name: /Create New Profile/ }).click()
-    await page.getByRole('button', { name: 'Choose this look', exact: true }).click()
-    const reveal = page.getByRole('dialog', { name: /^Look \d+$/ })
-    await expect(reveal.getByRole('button', { name: 'Continue', exact: true })).toBeVisible({
-      timeout: 15_000,
-    })
-    await reveal.getByRole('button', { name: 'Continue', exact: true }).click()
+    await chooseProfileCreationLook(page)
     await saveNewProfileDetails(page, 'Opening new profile', false)
     const created = await readAppState(page)
     const newProfile = created.profiles.profiles.find(
@@ -442,6 +441,33 @@ test.describe('Original Early Start opening and guided pact', () => {
     expect(afterSpin.phase).toBe('season_start')
     await guideToIncoming(page)
     await answerPactAndEnterSocial(page, false)
+
+    const tour = page.getByTestId('reality-social-tutorial')
+    const next = tour.getByRole('button', { name: 'Next', exact: true })
+    for (let step = 0; step < 6; step++) {
+      if ((await tour.getAttribute('data-step')) === 'normal-costs') break
+      await next.click()
+    }
+    await expect(tour.getByRole('heading', { name: 'Check the cost' })).toBeVisible()
+    const resources = page.locator('[data-reality-tutorial="resources"]')
+    await expect(resources.getByLabel(/^Energy:/)).toBeVisible()
+    const spotlight = tour.locator('.season-tutorial__spotlight')
+    await expect
+      .poll(async () => {
+        const [target, highlight] = await Promise.all([
+          resources.boundingBox(),
+          spotlight.boundingBox(),
+        ])
+        return target && highlight
+          ? Math.max(
+              Math.abs(target.x - highlight.x - 5),
+              Math.abs(target.y - highlight.y - 5),
+              Math.abs(target.width - highlight.width + 10),
+              Math.abs(target.height - highlight.height + 10)
+            )
+          : Number.POSITIVE_INFINITY
+      })
+      .toBeLessThanOrEqual(1)
   })
 
   for (const history of ['completed profile preferences', 'same-run completion receipt'] as const) {
