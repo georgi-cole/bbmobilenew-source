@@ -149,7 +149,7 @@ test('iOS simulator launch verification is opt-in before archiving and uploading
   )
 })
 
-test('iOS keeps both app configurations and the signed store package iPhone-only', () => {
+test('iOS targets both iPhone and iPad in the app configurations and signed package', () => {
   const project = readFileSync(
     new URL('../ios/App/App.xcodeproj/project.pbxproj', import.meta.url),
     'utf8'
@@ -158,13 +158,24 @@ test('iOS keeps both app configurations and the signed store package iPhone-only
     project.matchAll(/TARGETED_DEVICE_FAMILY = ([^;]+);/g),
     (match) => match[1]
   )
-  assert.deepEqual(configuredFamilies, ['1', '1'])
+  assert.deepEqual(configuredFamilies, ['"1,2"', '"1,2"'])
+  const info = plist.parse(
+    readFileSync(new URL('../ios/App/App/Info.plist', import.meta.url), 'utf8')
+  )
+  assert.deepEqual(info['UISupportedInterfaceOrientations~ipad'], [
+    'UIInterfaceOrientationPortrait',
+    'UIInterfaceOrientationPortraitUpsideDown',
+    'UIInterfaceOrientationLandscapeLeft',
+    'UIInterfaceOrientationLandscapeRight',
+  ])
   const steps = workflow.jobs.upload.steps
   const archive = steps.findIndex(({ name }) => name === 'Archive and export the signed app')
-  const verify = steps.findIndex(({ name }) => name === 'Verify the signed IPA targets iPhone only')
+  const verify = steps.findIndex(
+    ({ name }) => name === 'Verify the signed IPA targets iPhone and iPad'
+  )
   const upload = steps.findIndex(({ name }) => name === 'Upload the build to App Store Connect')
   assert.ok(archive >= 0 && verify > archive && upload > verify)
-  assert.match(steps[verify].run, /families != \[1\]/)
+  assert.match(steps[verify].run, /families != \[1, 2\]/)
   assert.match(steps[verify].run, /UIDeviceFamily/)
 })
 

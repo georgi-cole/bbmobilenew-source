@@ -249,45 +249,60 @@ jobs:
         # This checks startup with the production bundle. The archive uses normal Release optimization.
         timeout-minutes: 35
         run: |
-          echo 'Discovering an available iOS 27 iPhone simulator.'
-          SIMULATOR_ID="$(xcrun simctl list devices available -j | node --input-type=module -e '
+          echo 'Discovering available iOS 27 iPhone and iPad simulators.'
+          read -r IPHONE_ID IPAD_ID < <(xcrun simctl list devices available -j | node --input-type=module -e '
             import fs from "node:fs";
             const { devices } = JSON.parse(fs.readFileSync(0, "utf8"));
-            const phones = Object.entries(devices)
+            const available = Object.entries(devices)
               .filter(([runtime]) => runtime.includes(".iOS-27-"))
               .reverse()
-              .flatMap(([, entries]) => entries.filter(({ name }) => name.startsWith("iPhone")));
-            const device = phones.find(({ name }) => name === "iPhone 15") ?? phones[0];
-            if (!device) throw new Error("An iOS 27 iPhone simulator is required");
-            console.log(device.udid);
-          ')"
-          trap 'xcrun simctl shutdown "$SIMULATOR_ID" >/dev/null 2>&1 || true' EXIT
-          echo "Booting simulator $SIMULATOR_ID."
-          xcrun simctl boot "$SIMULATOR_ID" || xcrun simctl bootstatus "$SIMULATOR_ID"
+              .flatMap(([, entries]) => entries);
+            const phone = available.find(({ name }) => name.startsWith("iPhone"));
+            const tablet = available.find(({ name }) => name.startsWith("iPad Pro (13-inch"))
+              ?? available.find(({ name }) => name.startsWith("iPad"));
+            if (!phone || !tablet) throw new Error("iOS 27 iPhone and iPad simulators are required");
+            console.log(phone.udid, tablet.udid);
+          ')
+          test -n "$IPHONE_ID" && test -n "$IPAD_ID"
+          trap 'for device in "$IPHONE_ID" "$IPAD_ID"; do xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; done' EXIT
           echo 'Compiling the release app for the simulator.'
           LAUNCH_DERIVED_DATA="$RUNNER_TEMP/launch-smoke"
           xcodebuild -quiet build \
             -project ios/App/App.xcodeproj \
             -scheme App \
             -configuration Release \
-            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -destination "platform=iOS Simulator,id=$IPHONE_ID" \
             -derivedDataPath "$LAUNCH_DERIVED_DATA" \
             ONLY_ACTIVE_ARCH=YES \
             SWIFT_COMPILATION_MODE=singlefile \
             SWIFT_OPTIMIZATION_LEVEL=-Onone \
             CODE_SIGNING_ALLOWED=NO
-          xcrun simctl bootstatus "$SIMULATOR_ID" -b
-          xcrun simctl install "$SIMULATOR_ID" "$LAUNCH_DERIVED_DATA/Build/Products/Release-iphonesimulator/App.app"
-          echo 'Launching the release app and checking that it stays running.'
-          LAUNCH="$(xcrun simctl launch "$SIMULATOR_ID" com.georgicole.thebigeye)"
-          APP_PID="${LAUNCH##*: }"
-          sleep 12
-          if [[ ! "$APP_PID" =~ ^[1-9][0-9]*$ ]] || ! kill -0 "$APP_PID" 2>/dev/null; then
-            echo "::error::The Big Eye exited during the iOS 27 launch smoke test."
-            xcrun simctl spawn "$SIMULATOR_ID" log show --last 30s --predicate 'process == "App"' | tail -60
-            exit 1
-          fi
-          echo 'The Big Eye stayed running on the iOS 27 simulator.'
+
+          for device in "$IPHONE_ID" "$IPAD_ID"; do
+            xcrun simctl bootstatus "$device" -b
+            xcrun simctl install "$device" "$LAUNCH_DERIVED_DATA/Build/Products/Release-iphonesimulator/App.app"
+            LAUNCH="$(xcrun simctl launch "$device" com.georgicole.thebigeye)"
+            APP_PID="${LAUNCH##*: }"
+            sleep 12
+            if [[ ! "$APP_PID" =~ ^[1-9][0-9]*$ ]] || ! kill -0 "$APP_PID" 2>/dev/null; then
+              echo "::error::The Big Eye exited during its iOS 27 launch smoke test on $device."
+              xcrun simctl spawn "$device" log show --last 30s --predicate 'process == "App"' | tail -60
+              exit 1
+            fi
+            if [[ "$device" == "$IPAD_ID" ]]; then
+              mkdir -p "$RUNNER_TEMP/ipad-preview"
+              xcrun simctl io "$device" screenshot "$RUNNER_TEMP/ipad-preview/the-big-eye-ipad.png"
+            fi
+            xcrun simctl shutdown "$device"
+          done
+
+      - name: Retain the native iPad preview
+        if: inputs.verify_simulator
+        uses: actions/upload-artifact@v4
+        with:
+          name: the-big-eye-ipad-preview
+          path: ${{ runner.temp }}/ipad-preview/the-big-eye-ipad.png
+          if-no-files-found: error
 
       - name: Install Apple signing certificate and profile
         env:
@@ -367,7 +382,7 @@ jobs:
           test -n "$IPA_PATH"
           echo "IOS_IPA_PATH=$IPA_PATH" >> "$GITHUB_ENV"
 
-      - name: Verify the signed IPA targets iPhone only
+      - name: Verify the signed IPA targets iPhone and iPad
         run: |
           python3 - "$IOS_IPA_PATH" <<'PY'
           import plistlib
@@ -380,9 +395,9 @@ jobs:
               if len(manifests) != 1:
                   sys.exit("The signed IPA must contain one top-level app Info.plist.")
               families = plistlib.loads(ipa.read(manifests[0])).get("UIDeviceFamily")
-          if families != [1]:
-              sys.exit(f"Expected signed IPA to target iPhone only, received UIDeviceFamily={families!r}.")
-          print("Verified signed IPA device family: [1] (iPhone only).")
+          if families != [1, 2]:
+              sys.exit(f"Expected signed IPA to target iPhone and iPad, received UIDeviceFamily={families!r}.")
+          print("Verified signed IPA device families: [1, 2] (iPhone and iPad).")
           PY
 
       - name: Upload the build to App Store Connect
