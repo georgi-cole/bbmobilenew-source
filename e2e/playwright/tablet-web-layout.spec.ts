@@ -352,6 +352,90 @@ test('the rules handbook places the broadcast and reference side by side on desk
   await expect(secondChannel).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('Home Hub chips open layouts that fit tablet, short web, and phone viewports', async ({
+  page,
+}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined }))
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('./')
+  await closeDebugPanelIfOpen(page)
+  await dismissPermissionPromptIfPresent(page)
+  const chips = page.getByRole('group', { name: 'Home utilities' })
+  const chip = (name: string) => chips.getByRole('button', { name, exact: true })
+  const bounds = (locator: Locator) => locator.boundingBox().then((box) => box!)
+
+  for (const name of ['Music', 'Sounds']) {
+    const audio = chip(name)
+    await expect(audio).toBeVisible()
+    const inactive = () => audio.evaluate((el) => el.classList.contains('hub-chip--inactive'))
+    const initial = await inactive()
+    await audio.click()
+    await expect.poll(inactive).toBe(!initial)
+    await audio.click()
+    await expect.poll(inactive).toBe(initial)
+  }
+
+  await chip('Players').click()
+  const players = page.locator('#houseguestsModal')
+  const roster = players.locator('.houseguests-list')
+  const cards = roster.getByRole('button')
+  await expect(roster).toHaveCSS('display', 'grid')
+  expect((await bounds(players.locator('.houseguests-modal__content'))).width).toBeCloseTo(
+    (await bounds(page.locator('.homehub-frame'))).width,
+    0
+  )
+  expect((await bounds(cards.nth(1))).x).toBeGreaterThan((await bounds(cards.first())).x)
+  await players.getByRole('button', { name: 'View Finn Lund' }).click()
+  const bio = players.locator('.houseguests-detail')
+  const portrait = bio.locator('.houseguests-detail__avatar-section')
+  const story = bio.locator('.houseguests-detail__story')
+  await expect(story).toBeInViewport()
+  expect((await bounds(story)).x).toBeGreaterThan((await bounds(portrait)).x)
+  await players.getByRole('button', { name: 'Back to Players' }).click()
+  await page.setViewportSize({ width: 960, height: 548 })
+  await roster.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  await expect.poll(() => roster.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await expect(players.getByRole('button', { name: 'Back to Intro Hub' })).toBeInViewport()
+  await page.keyboard.press('Escape')
+  await expect(players).toBeHidden()
+
+  await chip('Feedback').click()
+  const feedback = page.getByRole('dialog', { name: 'Report a bug' })
+  const details = feedback.getByRole('textbox', { name: 'What happened?', exact: false })
+  const steps = feedback.getByRole('textbox', { name: 'How can we reproduce it?', exact: false })
+  await expect(details).toBeVisible()
+  expect((await bounds(details)).x).toBeLessThan((await bounds(steps)).x)
+  await expect(feedback.getByRole('button', { name: 'Copy report' })).toBeInViewport()
+  await feedback.getByRole('button', { name: 'Close dialog' }).click()
+
+  await chip('News').click()
+  const news = page.getByRole('dialog', { name: 'News' })
+  await expect(news.getByRole('button', { name: 'Close', exact: true })).toBeInViewport()
+  await news.getByRole('button', { name: 'Close', exact: true }).click()
+  await chip('Share').click()
+  const share = page.getByRole('dialog', { name: 'Share the game' })
+  expect((await bounds(share)).width).toBeGreaterThan(500)
+  await expect(share.getByRole('button', { name: 'Copy link' })).toBeInViewport()
+  await page.keyboard.press('Escape')
+
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await chip('Settings').click()
+  await expect(page.locator('.settings-content--flat')).toHaveCSS('display', 'grid')
+  await page.goto('./#/')
+  await chip('Hall of Fame').click()
+  await expect(page.locator('.hall-of-fame-screen')).toBeVisible()
+  expect((await bounds(page.locator('.hall-of-fame-screen'))).width).toBeGreaterThan(850)
+
+  await page.goto('./#/')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await chip('Players').click()
+  await expect(roster).toHaveCSS('display', 'flex')
+  await players.getByRole('button', { name: 'Back to Intro Hub' }).click()
+  await chip('Feedback').click()
+  await expect(details).toBeVisible()
+  expect((await bounds(details)).x).toBeCloseTo((await bounds(steps)).x, 0)
+})
+
 test('home destinations use their tablet layouts and preserve phone controls', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 1024, height: 768 })

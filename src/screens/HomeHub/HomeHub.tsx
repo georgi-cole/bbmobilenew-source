@@ -115,6 +115,7 @@ import {
 import { selectDebugExpansionUnlocks } from '../../store/uiSlice'
 import { getTabletHomeHubArtwork, isTabletHomeHubArtwork } from './tabletHomeHubArtwork'
 import './HomeHub.css'
+import './HomeHubUtilities.css'
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, '')
 
@@ -1124,15 +1125,19 @@ export default function HomeHub() {
         <HousematesBioCinematic onComplete={() => setHousematesBioOpen(false)} />
       )}
 
-      <ConfirmExitModal
-        open={newsOpen}
-        title="News"
-        description="No new updates right now. New features, modes, and major game changes will appear here."
-        confirmLabel="Close"
-        showCancel={false}
-        onConfirm={() => setNewsOpen(false)}
-        onCancel={() => setNewsOpen(false)}
-      />
+      {newsOpen && (
+        <div className="homehub-news">
+          <ConfirmExitModal
+            open
+            title="News"
+            description="No new updates right now. New features, modes, and major game changes will appear here."
+            confirmLabel="Close"
+            showCancel={false}
+            onConfirm={() => setNewsOpen(false)}
+            onCancel={() => setNewsOpen(false)}
+          />
+        </div>
+      )}
 
       <ConfirmExitModal
         open={survivorPrompt === 'resume-or-new'}
