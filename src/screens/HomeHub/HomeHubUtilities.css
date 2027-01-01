@@ -1,0 +1,253 @@
+/* Players, Feedback and Share mount their legacy dialogs on the body. */
+body:has(.homehub-frame--tablet) {
+  --hub-panel-surface: radial-gradient(ellipse at 15% 0%, #272041 0%, transparent 58%), #100f1a;
+  --hub-panel-edge: #baa8ed38;
+  --hub-roster-width: min(calc(100vw - 32px), 800px);
+  --hub-roster-height: 700px;
+}
+
+@media (min-width: 720px) and (max-width: 959px) and (min-height: 900px) {
+  body:has(.homehub-frame--tablet) {
+    --hub-roster-width: 620px;
+    --hub-roster-height: 960px;
+  }
+}
+
+@media (min-width: 960px) and (min-height: 640px) {
+  body:has(.homehub-frame--tablet) {
+    --hub-roster-width: calc(
+      min(100vw, 1316px) - max(18px, var(--safe-left, 0px)) - max(18px, var(--safe-right, 0px))
+    );
+  }
+}
+
+body:has(.homehub-frame--tablet) .houseguests-modal {
+  align-items: center;
+  justify-content: center;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-modal__content {
+  position: relative;
+  inset: auto;
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: var(--hub-roster-width);
+  max-width: none;
+  height: min(var(--hub-roster-height), calc(100vh - 32px));
+  height: min(var(--hub-roster-height), calc(100dvh - 32px));
+  max-height: none;
+  background: var(--hub-panel-surface);
+  border-color: var(--hub-panel-edge);
+  border-radius: 20px;
+  transform: translateY(12px);
+}
+
+body:has(.homehub-frame--tablet) .houseguests-modal--visible .houseguests-modal__content {
+  transform: none;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-modal__header {
+  padding: clamp(12px, 2vh, 20px) clamp(16px, 3cqw, 32px);
+}
+
+body:has(.homehub-frame--tablet) .houseguests-modal__body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  padding: clamp(10px, 2cqw, 24px) clamp(12px, 2.6cqw, 28px);
+  overflow: hidden;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-modal__body--detail {
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-modal__body--detail > button {
+  justify-self: start;
+}
+
+body:has(.homehub-frame--tablet) :is(.houseguests-list, .houseguests-detail) {
+  display: grid;
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  touch-action: pan-y;
+  padding: 4px;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@container (min-width: 780px) {
+  body:has(.homehub-frame--tablet) .houseguests-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+body:has(.homehub-frame--tablet) .houseguests-list__item {
+  min-width: 0;
+  padding: 10px;
+  gap: clamp(8px, 1.4cqw, 14px);
+}
+
+body:has(.homehub-frame--tablet) .houseguests-list__item:hover {
+  transform: none;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-list__item:active {
+  transform: scale(0.98);
+}
+
+body:has(.homehub-frame--tablet) .houseguests-list__avatar {
+  --roster-portrait: clamp(46px, 7cqw, 66px);
+  width: var(--roster-portrait);
+  height: var(--roster-portrait);
+  min-width: var(--roster-portrait);
+  min-height: var(--roster-portrait);
+  border-radius: 12px;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-list__name {
+  font-size: clamp(0.85rem, 1.7cqw, 1.0625rem);
+}
+
+body:has(.homehub-frame--tablet) .houseguests-list__location {
+  font-size: clamp(0.72rem, 1.45cqw, 0.875rem);
+}
+
+body:has(.homehub-frame--tablet) .houseguests-detail {
+  grid-template:
+    'portrait story' auto
+    'facts facts' auto / minmax(140px, 0.8fr) minmax(0, 2fr);
+  align-items: start;
+  gap: clamp(14px, 2.4cqw, 28px);
+}
+
+body:has(.homehub-frame--tablet) .houseguests-detail__avatar-section {
+  grid-area: portrait;
+  padding: clamp(10px, 1.6cqw, 18px);
+}
+
+body:has(.homehub-frame--tablet) .houseguests-detail__avatar {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  background-size: cover;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-detail__name {
+  display: none;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-detail__section:has(.houseguests-detail__story) {
+  grid-area: story;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-detail__section:has(.houseguests-detail__grid) {
+  grid-area: facts;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-detail__story {
+  max-inline-size: 68ch;
+  font-weight: 400;
+  text-align: start;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-detail__section-title {
+  color: #d3c5f9;
+  border-color: var(--hub-panel-edge);
+  font-size: 0.875rem;
+}
+
+body:has(.homehub-frame--tablet) .houseguests-detail__grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+}
+
+body:has(.homehub-frame--tablet) .houseguests-detail__field-value {
+  overflow-wrap: anywhere;
+}
+
+body:has(.homehub-frame--tablet) #hub-dialog-panel {
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  min-width: min(calc(100vw - 36px), 34rem);
+}
+
+body:has(.homehub-frame--tablet) #hub-dialog-panel:has([data-feedback-field]) {
+  min-width: min(calc(100vw - 36px), var(--hub-roster-width), 52rem);
+}
+
+body:has(.homehub-frame--tablet) #hub-dialog-panel form:has([data-feedback-field]) {
+  grid-template:
+    'kind steps'
+    'details steps'
+    'details expected' / minmax(0, 1.15fr) minmax(0, 1fr);
+}
+
+body:has(.homehub-frame--tablet) #hub-dialog-panel form:has([data-feedback-field]) > * {
+  grid-column: 1 / -1;
+}
+
+body:has(.homehub-frame--tablet) #hub-dialog-panel label:has([data-feedback-field='kind']) {
+  grid-area: kind;
+  max-width: 18rem;
+  align-self: start;
+}
+
+body:has(.homehub-frame--tablet) #hub-dialog-panel label:has([data-feedback-field='details']) {
+  grid-area: details;
+  grid-template-rows: auto 1fr;
+}
+
+body:has(.homehub-frame--tablet) #hub-dialog-panel label:has([data-feedback-field='steps']) {
+  grid-area: steps;
+}
+
+body:has(.homehub-frame--tablet) #hub-dialog-panel label:has([data-feedback-field='expected']) {
+  grid-area: expected;
+}
+
+body:has(.homehub-frame--tablet) #hub-dialog-panel form :is(button, a),
+body:has(.homehub-frame--tablet) #hub-dialog-panel > div:first-child > button {
+  min-height: 44px;
+}
+
+body:has(.homehub-frame--tablet) #hub-dialog-panel > div:first-child > button {
+  min-width: 44px;
+}
+
+@media (max-height: 660px) {
+  body:has(.homehub-frame--tablet) #hub-dialog-panel form > div:has([data-feedback-action]) {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    padding-block: 8px;
+    background: #100f19;
+  }
+}
+
+body:has(.homehub-frame--tablet) .homehub-news .confirm-modal__card {
+  box-sizing: border-box;
+  padding: 24px;
+  text-align: start;
+  border-color: var(--hub-panel-edge);
+  background: var(--hub-panel-surface);
+}
+
+body:has(.homehub-frame--tablet) .homehub-news .confirm-modal__actions {
+  align-items: flex-end;
+}
+
+body:has(.homehub-frame--tablet) .homehub-news .confirm-modal__btn {
+  min-width: 120px;
+  min-height: 44px;
+  width: auto;
+}
