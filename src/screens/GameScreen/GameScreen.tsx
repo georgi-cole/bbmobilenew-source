@@ -85,7 +85,7 @@ import {
 } from '../../services/presentation/presentationOwnership'
 import FloatingActionBar from '../../components/FloatingActionBar/FloatingActionBar'
 import { useHouseStoryLog } from '../../components/TVLog/useHouseStoryLog'
-import { shouldRenderGameControlDock } from './gameScreenUiGuards'
+import { getSpotlightLeader, shouldRenderGameControlDock } from './gameScreenUiGuards'
 import WeekendPartyAtmosphere from '../../components/WeekendPartyAtmosphere/WeekendPartyAtmosphere'
 import { resolveWeekendVisualTheme } from '../../utils/weekendVisualTheme'
 import FinaleQualifierTransition from '../../components/FinalThreeCompetitionBroadcast/FinaleQualifierTransition'
@@ -167,6 +167,8 @@ import {
 import { usePersistedPromptDate } from './gameScreenPersistence'
 import { requestFavoriteAudienceSurge } from './favoriteAudienceSurgeRequest'
 import { useResponsiveGameLayout } from './useResponsiveGameLayout'
+import { useGameCinematicFrame } from './useGameCinematicFrame'
+import GameScreenSpotlight from './GameScreenSpotlight'
 import { getCeremonyTileElement, getCeremonyTileRect } from './ceremonyTileMeasurement'
 import { useRefinedGameChrome } from '../../hooks/useRefinedGameChrome'
 import { useGameScreenImagePreloads } from './useGameScreenImagePreloads'
@@ -361,6 +363,7 @@ function FullGameScreen() {
   const adsState = useAppSelector(selectAdsState)
   const [previewPlayer, setPreviewPlayer] = useState<Player | null>(null)
   const [rosterLogOpen, setRosterLogOpen] = useState(false)
+  const [wideStatusHost, setWideStatusHost] = useState<HTMLDivElement | null>(null)
 
   // ── Ad prompt visibility state ─────────────────────────────────────────
   const [showEnergyRechargePrompt, setShowEnergyRechargePrompt] = useState(false)
@@ -1580,6 +1583,7 @@ function FullGameScreen() {
     })
   }
 
+  useGameCinematicFrame(gameScreenRef)
   const responsiveGameLayout = useResponsiveGameLayout(gameScreenRef, {
     hasDock: gameControlDockVisible,
     unifiedActionRail: true,
@@ -1589,11 +1593,19 @@ function FullGameScreen() {
     freezeLayout: flowCoordination.activeFlow !== null,
     presentationKey: pendingChallenge?.id ?? 'hub',
   })
+  const wideLayout = responsiveGameLayout.sideBySide
+  const leaderAwaitingReveal =
+    showAdvanceHohCeremony ||
+    (game.phase === 'loh_comp' && pendingWinnerCeremony?.winnerId === game.lohId)
+  const spotlightLeader = wideLayout
+    ? getSpotlightLeader(game, alivePlayers, leaderAwaitingReveal)
+    : undefined
+  const spotlightPlayer = spotlightLeader ?? humanPlayer
   const gameTvLogRows = responsiveGameLayout.tvLogRows
   // An inline log beneath the Faux TV is the House Feed presentation. It owns
   // the activity affordance and the occupancy count, so the roster must not
   // render a duplicate row beside its title.
-  const inlineHouseFeedVisible = gameTvLogRows > 0
+  const inlineHouseFeedVisible = !wideLayout && gameTvLogRows > 0
   const housemateOccupancyLabel = `${alivePlayers.length}/${game.mode === 'survival' ? 8 + (game.modeSpecific?.kind === 'survival' ? (game.modeSpecific.totalRoboContestantsEvicted ?? 0) : 0) : presentedRosterPlayers.length}`
   const showSurveyevalVoteModal =
     game.mode === 'survival' && game.phase === 'live_vote' && game.awaitingHumanVote
@@ -1644,9 +1656,16 @@ function FullGameScreen() {
         data-roster-header={responsiveGameLayout.rosterHeaderMode}
         data-layout-revision={responsiveGameLayout.revision}
         data-active-flow={flowCoordination.activeFlow ?? undefined}
-        data-game-mode={game.mode}
+        data-game-mode={game.mode ?? 'classic'}
+        data-game-phase={game.phase}
         data-weekend-theme={weekendVisualTheme ?? undefined}
       >
+        {wideLayout && (
+          <div className="game-wide-brand">
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" />
+            <span>The Big Eye</span>
+          </div>
+        )}
         <WeekendPartyAtmosphere
           active={weekendInterludeActive && game.weekendInterlude?.episode === 'party'}
           animate={settings.gameUX.animations && !settings.display.reduceMotion}
@@ -1679,6 +1698,8 @@ function FullGameScreen() {
                   : handlePreAdAnnouncementDismiss
             }
             mainLogMaxVisible={gameTvLogRows}
+            widePresentation={wideLayout}
+            wideStatusHost={wideStatusHost}
             houseFeedEnabled={settings.gameUX.houseFeed}
             rosterLogLauncher={responsiveGameLayout.rosterHeaderMode === 'persistent'}
             occupancyChip={rosterOccupancyChip}
@@ -1713,6 +1734,8 @@ function FullGameScreen() {
                   : handlePreAdAnnouncementDismiss
             }
             mainLogMaxVisible={gameTvLogRows}
+            widePresentation={wideLayout}
+            wideStatusHost={wideStatusHost}
             houseFeedEnabled={settings.gameUX.houseFeed}
             rosterLogLauncher={responsiveGameLayout.rosterHeaderMode === 'persistent'}
             occupancyChip={rosterOccupancyChip}
@@ -1751,6 +1774,8 @@ function FullGameScreen() {
                   : handlePreAdAnnouncementDismiss
             }
             mainLogMaxVisible={gameTvLogRows}
+            widePresentation={wideLayout}
+            wideStatusHost={wideStatusHost}
             houseFeedEnabled={settings.gameUX.houseFeed}
             rosterLogLauncher={responsiveGameLayout.rosterHeaderMode === 'persistent'}
             occupancyChip={rosterOccupancyChip}
@@ -1814,6 +1839,8 @@ function FullGameScreen() {
                           : handlePreAdAnnouncementDismiss
             }
             mainLogMaxVisible={gameTvLogRows}
+            widePresentation={wideLayout}
+            wideStatusHost={wideStatusHost}
             houseFeedEnabled={settings.gameUX.houseFeed}
             rosterLogLauncher={responsiveGameLayout.rosterHeaderMode === 'persistent'}
             occupancyChip={rosterOccupancyChip}
@@ -2628,6 +2655,7 @@ function FullGameScreen() {
         <AnimatePresence>
           {twinShockReveal && completedTwinShockIntroKey !== twinShockSequenceKey && (
             <TwinShockIntroCinematic
+              landscape={wideLayout}
               key={`${presentationRunKey}:intro-${twinShockSequenceKey}`}
               reveal={twinShockReveal}
               onComplete={handleTwinShockIntroDone}
@@ -3024,17 +3052,28 @@ function FullGameScreen() {
         )}
 
         {/* ── Houseguest grid (alive + evicted in one grid) ────────────────── */}
+        {wideLayout && spotlightPlayer && (
+          <GameScreenSpotlight
+            key={`${spotlightPlayer.id}:${spotlightPlayer.avatar ?? ''}`}
+            player={spotlightPlayer}
+            isLeader={Boolean(spotlightLeader)}
+            onOpenProfile={() => setPreviewPlayer(spotlightPlayer)}
+          />
+        )}
+        {wideLayout && <div ref={setWideStatusHost} className="game-wide-status" />}
         <HouseguestGrid
           houseguests={presentedRosterPlayers.map(playerToHouseguest)}
           overlaySelector=".game-control-dock"
           compact={responsiveGameLayout.compactRoster}
           rosterMode={responsiveGameLayout.rosterMode}
           headerMode={responsiveGameLayout.rosterHeaderMode}
+          heading={wideLayout ? 'Hubmates' : undefined}
           occupancyLabel={inlineHouseFeedVisible ? undefined : housemateOccupancyLabel}
           returningPlayerId={battleBackReturnId}
           onReturnAnimationDone={handleBattleBackReturnDone}
           showRosterLogLauncher={
             responsiveGameLayout.rosterHeaderMode === 'persistent' &&
+            !wideLayout &&
             !inlineHouseFeedVisible &&
             !showVoteResults &&
             !showPublicSaveReveal &&

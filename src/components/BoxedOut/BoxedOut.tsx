@@ -85,6 +85,7 @@ export default function BoxedOut({ seed = 0, participants, participantIds, onFin
   )
   const [handoff, setHandoff] = useState<{ label: string; stage: 'close' | 'open' } | null>(null)
   const handoffTimers = useRef<number[]>([])
+  const arenaRef = useRef<HTMLElement>(null)
   const reducedMotion = useReducedMotion() ?? false
   const [numericAnswer, setNumericAnswer] = useState('')
   const [announced, setAnnounced] = useState(false)
@@ -146,6 +147,10 @@ export default function BoxedOut({ seed = 0, participants, participantIds, onFin
   }, [game, handoff, playNewTurn, reducedMotion])
 
   useEffect(() => () => handoffTimers.current.forEach(window.clearTimeout), [])
+
+  useEffect(() => {
+    if (arenaRef.current) arenaRef.current.scrollTop = 0
+  }, [game?.phase, game?.round])
 
   useEffect(() => {
     if (!game || game.phase !== 'select' || handoff) return
@@ -372,6 +377,8 @@ export default function BoxedOut({ seed = 0, participants, participantIds, onFin
       : { scores: shownScores, lives: shownLives }
   const rank = standings({ ...game, ...rankingDisplay })
   const reveal = game.phase === 'reveal'
+  const canLock = awaitingHuman && selected !== null
+  const canAdvance = reveal && revealBeat === 'settled'
   const ended = game.phase === 'finished'
   const totalActive = activePlayerIds(game).length
   const winner = players.find((player) => player.id === game.winnerId)
@@ -414,6 +421,7 @@ export default function BoxedOut({ seed = 0, participants, participantIds, onFin
 
   return (
     <main
+      ref={arenaRef}
       className={[
         'boxed-out',
         `boxed-out--${game.phase}`,
@@ -583,41 +591,6 @@ export default function BoxedOut({ seed = 0, participants, participantIds, onFin
                 )}
             </AnimatePresence>
           </motion.div>
-          {reveal && latest && revealBeat === 'settled' && (
-            <div className="boxed-out__reveal" role="status" aria-live="polite">
-              <strong>
-                {latest.exploded === null
-                  ? 'EVERY BOX SURVIVES'
-                  : 'BOX ' + BOX_NAMES[latest.exploded] + ' EXPLODES'}
-              </strong>
-              <p>
-                {humanWasHit
-                  ? humanWasEliminated
-                    ? 'That was your last life. You are eliminated.'
-                    : 'You lose one life. Your points stay banked.'
-                  : human && latest.picks[human.id] !== undefined
-                    ? latest.exploded === latest.picks[human.id]
-                      ? 'No points this round.'
-                      : '+' +
-                        latest.rewards[latest.picks[human.id]].toLocaleString('en-US') +
-                        ' points banked.'
-                    : 'The decisions have been counted.'}
-              </p>
-              {latest.eliminated.length > 0 && (
-                <small>
-                  Eliminated:{' '}
-                  {latest.eliminated
-                    .map((id) => players.find((player) => player.id === id)?.name ?? id)
-                    .join(', ')}
-                </small>
-              )}
-            </div>
-          )}
-          {awaitingHuman && selected !== null && (
-            <button className="boxed-out__cta boxed-out__cta--lock" type="button" onClick={lock}>
-              LOCK MY BOX
-            </button>
-          )}
           {game.phase === 'select' && humanLocked && (
             <p className="bo-locked-note" role="status">
               Waiting for the other choices to be sealed…
@@ -628,17 +601,6 @@ export default function BoxedOut({ seed = 0, participants, participantIds, onFin
               players={game.players.filter((player) => game.lives[player.id] > 0)}
               readyIds={new Set([...readyAiIds, ...(humanLocked && human ? [human.id] : [])])}
             />
-          )}
-          {reveal && revealBeat === 'settled' && (
-            <button
-              className="boxed-out__cta boxed-out__cta--advance"
-              type="button"
-              onClick={nextRound}
-            >
-              {game.round === BOXED_OUT_ROUNDS || totalActive <= 1
-                ? 'SEE VERDICT'
-                : 'ROUND ' + (game.round + 1)}
-            </button>
           )}
         </>
       )}
@@ -860,6 +822,55 @@ export default function BoxedOut({ seed = 0, participants, participantIds, onFin
         >
           SKIP TO FINAL VERDICT
         </button>
+      )}
+      {(canLock || canAdvance) && (
+        <div className={`boxed-out__actions${canAdvance ? ' boxed-out__actions--results' : ''}`}>
+          {canAdvance && latest && (
+            <div className="boxed-out__reveal" role="status" aria-live="polite">
+              <strong>
+                {latest.exploded === null
+                  ? 'EVERY BOX SURVIVES'
+                  : 'BOX ' + BOX_NAMES[latest.exploded] + ' EXPLODES'}
+              </strong>
+              <p>
+                {humanWasHit
+                  ? humanWasEliminated
+                    ? 'That was your last life. You are eliminated.'
+                    : 'You lose one life. Your points stay banked.'
+                  : human && latest.picks[human.id] !== undefined
+                    ? latest.exploded === latest.picks[human.id]
+                      ? 'No points this round.'
+                      : '+' +
+                        latest.rewards[latest.picks[human.id]].toLocaleString('en-US') +
+                        ' points banked.'
+                    : 'The decisions have been counted.'}
+              </p>
+              {latest.eliminated.length > 0 && (
+                <small>
+                  Eliminated:{' '}
+                  {latest.eliminated
+                    .map((id) => players.find((player) => player.id === id)?.name ?? id)
+                    .join(', ')}
+                </small>
+              )}
+            </div>
+          )}
+          {canLock ? (
+            <button className="boxed-out__cta boxed-out__cta--lock" type="button" onClick={lock}>
+              LOCK MY BOX
+            </button>
+          ) : (
+            <button
+              className="boxed-out__cta boxed-out__cta--advance"
+              type="button"
+              onClick={nextRound}
+            >
+              {game.round === BOXED_OUT_ROUNDS || totalActive <= 1
+                ? 'SEE VERDICT'
+                : 'ROUND ' + (game.round + 1)}
+            </button>
+          )}
+        </div>
       )}
       {handoff && (
         <div className={`bo-handoff bo-handoff--${handoff.stage}`} role="status" aria-live="polite">

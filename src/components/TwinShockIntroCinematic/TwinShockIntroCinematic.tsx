@@ -35,6 +35,7 @@ const FALLBACK_IMAGE_STYLES = {
 type CinematicStage = 'signal' | 'childhood' | 'grown' | 'reveal' | 'verdict'
 
 interface TwinShockIntroCinematicProps {
+  landscape?: boolean
   reveal: TwinShockRevealAnimation
   onComplete: () => void
 }
@@ -58,9 +59,10 @@ function stageAt(elapsedMs: number): CinematicStage {
 export default function TwinShockIntroCinematic({
   reveal,
   onComplete,
+  landscape = false,
 }: TwinShockIntroCinematicProps) {
   const reducedMotion = usePresentationReducedMotion()
-  const useVideoPilot = isTwinShockVideoPilotEnabled() && !reducedMotion
+  const useVideoPilot = isTwinShockVideoPilotEnabled() && !reducedMotion && !landscape
   const { isOwner } = usePresentationOwner('twin-shock', PRESENTATION_PRIORITY.twinShock)
   const durationMs = TWIN_SHOCK_INTRO_DURATION_MS
   const [elapsedMs, setElapsedMs] = useState(0)
@@ -327,6 +329,7 @@ export default function TwinShockIntroCinematic({
       aria-label="Lia and Ali Twin Shock introduction"
       style={FALLBACK_IMAGE_STYLES}
       data-stage={stage}
+      data-layout={landscape ? 'landscape' : undefined}
       data-presentation-root="twin-shock-intro"
     >
       <CinematicVideo

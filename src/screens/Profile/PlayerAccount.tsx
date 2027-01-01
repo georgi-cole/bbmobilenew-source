@@ -265,195 +265,199 @@ export default function PlayerAccount() {
           <p className="player-account__eyebrow">{preview ? 'LOCAL PREVIEW' : 'PLAYER ACCOUNT'}</p>
           <h1 id="player-account-title">{account ? 'Your account' : 'Account sign-in'}</h1>
         </header>
-        {signInError && <p role="alert">{signInError}</p>}
-        {message && <p role="status">{message}</p>}
-        {manualAppleRevocation && (
-          <p>
-            To remove The Big Eye from your Apple sign-in list, open{' '}
-            <a href="https://support.apple.com/102571" target="_blank" rel="noreferrer">
-              Apple’s sign-in settings guide
-            </a>
-            .
-          </p>
-        )}
-        {!configured || !eligible ? (
-          <p>Account sign-in is unavailable. You can play with a local profile or as a guest.</p>
-        ) : account === undefined && !preview ? (
-          <p role="status">Checking sign-in…</p>
-        ) : account && previewReturnTo ? null : account ? (
-          <>
-            <p className="player-account__email">Signed in as {account.email}</p>
-            {profileSyncStatus === 'synced' && profiles.length === 0 && (
-              <>
-                <h2>Finish your game profile</h2>
-                <p>Choose your character to get started.</p>
-              </>
-            )}
-            {profiles.length > 0 && (
-              <button
-                type="button"
-                className={
-                  hasSelectedProfile
-                    ? 'game-button game-button--secondary'
-                    : 'game-button game-button--primary'
-                }
-                onClick={() =>
-                  navigate('/profile-picker', {
-                    state: { from: '/profile/account', manageOnly: true },
-                  })
-                }
-              >
-                {hasSelectedProfile ? 'Manage profiles' : 'Choose Profile'}
-              </button>
-            )}
-            {profiles.length < MAX_PROFILES && (
-              <button
-                type="button"
-                className={
-                  profiles.length > 0 && !hasSelectedProfile
-                    ? 'game-button game-button--secondary'
-                    : 'game-button game-button--primary'
-                }
-                disabled={busy || profileSyncStatus !== 'synced'}
-                onClick={createGameProfile}
-              >
-                {routeState?.liveChat && isGuest && gameInProgress
-                  ? 'Save this season & enable Live'
-                  : profiles.length === 0
-                    ? 'Create Profile'
-                    : 'Create another profile'}
-              </button>
-            )}
-            {profileSyncStatus === 'syncing' && <p role="status">Syncing profiles…</p>}
-            {profileSyncStatus === 'synced' && <p role="status">Profiles synced.</p>}
-            {profileSyncStatus === 'limit' && (
-              <p role="status">
-                You can sync up to {MAX_PROFILES} profiles. Delete a profile from the list to make
-                room.
-              </p>
-            )}
-            {profileSyncStatus === 'error' && (
-              <>
-                <p role="alert">Couldn’t sync profiles. Check your connection and try again.</p>
+        <div className="player-account__controls">
+          {signInError && <p role="alert">{signInError}</p>}
+          {message && <p role="status">{message}</p>}
+          {manualAppleRevocation && (
+            <p>
+              To remove The Big Eye from your Apple sign-in list, open{' '}
+              <a href="https://support.apple.com/102571" target="_blank" rel="noreferrer">
+                Apple’s sign-in settings guide
+              </a>
+              .
+            </p>
+          )}
+          {!configured || !eligible ? (
+            <p>Account sign-in is unavailable. You can play with a local profile or as a guest.</p>
+          ) : account === undefined && !preview ? (
+            <p role="status">Checking sign-in…</p>
+          ) : account && previewReturnTo ? null : account ? (
+            <>
+              <p className="player-account__email">Signed in as {account.email}</p>
+              {profileSyncStatus === 'synced' && profiles.length === 0 && (
+                <>
+                  <h2>Finish your game profile</h2>
+                  <p>Choose your character to get started.</p>
+                </>
+              )}
+              {profiles.length > 0 && (
                 <button
                   type="button"
-                  className="game-button game-button--secondary"
-                  onClick={retryAccountProfileSync}
+                  className={
+                    hasSelectedProfile
+                      ? 'game-button game-button--secondary'
+                      : 'game-button game-button--primary'
+                  }
+                  onClick={() =>
+                    navigate('/profile-picker', {
+                      state: { from: '/profile/account', manageOnly: true },
+                    })
+                  }
                 >
-                  Retry sync
+                  {hasSelectedProfile ? 'Manage profiles' : 'Choose Profile'}
                 </button>
-              </>
-            )}
-            <p className="player-account__detail">
-              Profile details sync across devices. Photos and saved games stay on this device.
-            </p>
-            <button
-              type="button"
-              className="game-button game-button--secondary"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await signOutPlayer()
+              )}
+              {profiles.length < MAX_PROFILES && (
+                <button
+                  type="button"
+                  className={
+                    profiles.length > 0 && !hasSelectedProfile
+                      ? 'game-button game-button--secondary'
+                      : 'game-button game-button--primary'
+                  }
+                  disabled={busy || profileSyncStatus !== 'synced'}
+                  onClick={createGameProfile}
+                >
+                  {routeState?.liveChat && isGuest && gameInProgress
+                    ? 'Save this season & enable Live'
+                    : profiles.length === 0
+                      ? 'Create Profile'
+                      : 'Create another profile'}
+                </button>
+              )}
+              {profileSyncStatus === 'syncing' && <p role="status">Syncing profiles…</p>}
+              {profileSyncStatus === 'synced' && <p role="status">Profiles synced.</p>}
+              {profileSyncStatus === 'limit' && (
+                <p role="status">
+                  You can sync up to {MAX_PROFILES} profiles. Delete a profile from the list to make
+                  room.
+                </p>
+              )}
+              {profileSyncStatus === 'error' && (
+                <>
+                  <p role="alert">Couldn’t sync profiles. Check your connection and try again.</p>
+                  <button
+                    type="button"
+                    className="game-button game-button--secondary"
+                    onClick={retryAccountProfileSync}
+                  >
+                    Retry sync
+                  </button>
+                </>
+              )}
+              <p className="player-account__detail">
+                Profile details sync across devices. Photos and saved games stay on this device.
+              </p>
+              <button
+                type="button"
+                className="game-button game-button--secondary"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await signOutPlayer()
+                    closeEmailForm()
+                    setMessage('Signed out.')
+                  }, 'Could not finish signing out. Please try again.')
+                }
+              >
+                Sign out
+              </button>
+              <button
+                type="button"
+                className="game-button game-button--secondary player-account__delete"
+                disabled={busy}
+                onClick={() => setConfirmDelete(true)}
+              >
+                Delete sign-in account
+              </button>
+            </>
+          ) : emailOpen ? (
+            <form onSubmit={submitEmail}>
+              {sentTo ? (
+                <>
+                  <p className="player-account__email">
+                    Enter the six-digit code sent to {sentTo}.
+                  </p>
+                  <label htmlFor="player-account-code">Sign-in code</label>
+                  <input
+                    id="player-account-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    required
+                    maxLength={6}
+                    pattern="[0-9]{6}"
+                    value={code}
+                    onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+                  />
+                </>
+              ) : (
+                <>
+                  <label htmlFor="player-account-email">Sign-in email</label>
+                  <input
+                    id="player-account-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    maxLength={254}
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </>
+              )}
+              <button type="submit" className="game-button player-account__gold" disabled={busy}>
+                {sentTo ? 'Verify and sign in' : 'Send sign-in code'}
+              </button>
+              <button
+                type="button"
+                className="game-button game-button--secondary"
+                disabled={busy}
+                onClick={() => {
                   closeEmailForm()
-                  setMessage('Signed out.')
-                }, 'Could not finish signing out. Please try again.')
-              }
-            >
-              Sign out
-            </button>
-            <button
-              type="button"
-              className="game-button game-button--secondary player-account__delete"
-              disabled={busy}
-              onClick={() => setConfirmDelete(true)}
-            >
-              Delete sign-in account
-            </button>
-          </>
-        ) : emailOpen ? (
-          <form onSubmit={submitEmail}>
-            {sentTo ? (
-              <>
-                <p className="player-account__email">Enter the six-digit code sent to {sentTo}.</p>
-                <label htmlFor="player-account-code">Sign-in code</label>
-                <input
-                  id="player-account-code"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  required
-                  maxLength={6}
-                  pattern="[0-9]{6}"
-                  value={code}
-                  onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
-                />
-              </>
-            ) : (
-              <>
-                <label htmlFor="player-account-email">Sign-in email</label>
-                <input
-                  id="player-account-email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  maxLength={254}
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                />
-              </>
-            )}
-            <button type="submit" className="game-button player-account__gold" disabled={busy}>
-              {sentTo ? 'Verify and sign in' : 'Send sign-in code'}
-            </button>
+                  clearError()
+                }}
+              >
+                Back to sign-in options
+              </button>
+            </form>
+          ) : (
+            <>
+              <p>
+                {routeState?.liveChat
+                  ? 'Sign in to unlock Live chat.'
+                  : 'Sign in to sync up to three profiles across your devices.'}
+              </p>
+              <div className="player-account__providers">
+                <button type="button" disabled={busy} onClick={() => chooseProvider('apple')}>
+                  <img src={appleButton} alt="Sign in with Apple" width={195} height={44} />
+                </button>
+                <button type="button" disabled={busy} onClick={() => chooseProvider('google')}>
+                  <img src={googleButton} alt="Sign in with Google" width={195} height={44} />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="game-button player-account__gold"
+                disabled={busy}
+                onClick={() => {
+                  clearError()
+                  setEmailOpen(true)
+                }}
+              >
+                Continue with email
+              </button>
+            </>
+          )}
+          {showGuestEntry && (
             <button
               type="button"
               className="game-button game-button--secondary"
-              disabled={busy}
-              onClick={() => {
-                closeEmailForm()
-                clearError()
-              }}
+              onClick={playWithoutSigningIn}
             >
-              Back to sign-in options
+              Play without signing in
             </button>
-          </form>
-        ) : (
-          <>
-            <p>
-              {routeState?.liveChat
-                ? 'Sign in to unlock Live chat.'
-                : 'Sign in to sync up to three profiles across your devices.'}
-            </p>
-            <div className="player-account__providers">
-              <button type="button" disabled={busy} onClick={() => chooseProvider('apple')}>
-                <img src={appleButton} alt="Sign in with Apple" width={195} height={44} />
-              </button>
-              <button type="button" disabled={busy} onClick={() => chooseProvider('google')}>
-                <img src={googleButton} alt="Sign in with Google" width={195} height={44} />
-              </button>
-            </div>
-            <button
-              type="button"
-              className="game-button player-account__gold"
-              disabled={busy}
-              onClick={() => {
-                clearError()
-                setEmailOpen(true)
-              }}
-            >
-              Continue with email
-            </button>
-          </>
-        )}
-        {showGuestEntry && (
-          <button
-            type="button"
-            className="game-button game-button--secondary"
-            onClick={playWithoutSigningIn}
-          >
-            Play without signing in
-          </button>
-        )}
+          )}
+        </div>
         <div className="player-account__footer">
           <GameBackButton
             className="player-account__back"

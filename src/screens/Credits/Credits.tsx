@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { usePresentationReducedMotion } from '../../services/presentation/usePresentationReducedMotion'
-import { useNavigate } from 'react-router'
+import { useNavigate, useOutletContext } from 'react-router'
 import { isCreditsVideoEnabled } from '../../config/featureFlags'
 import { getPublishedCreditsVideoUrl, USE_PUBLISHED_CONTENT } from '../../content/publishedContent'
 import {
@@ -16,6 +16,7 @@ import { CinematicVideo } from '../../cinematic/media/CinematicVideo'
 import {
   CINEMATIC_VIDEO_ASSETS,
   releaseCinematicVideoElement,
+  resolveCinematicMediaUrl,
 } from '../../cinematic/media/cinematicMedia'
 import '../../cinematic/components/cinematic.css'
 import {
@@ -32,7 +33,6 @@ import {
   PRESENTATION_PRIORITY,
   usePresentationOwner,
 } from '../../services/presentation/presentationOwnership'
-import { CREDITS_POSTER_SOURCES } from './creditsAssetPaths'
 import CreditsFallback from './CreditsFallback'
 import './Credits.css'
 
@@ -52,6 +52,14 @@ type CreditsProps = {
 
 export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
   const reducedMotion = usePresentationReducedMotion()
+  const wideFrame = useOutletContext<boolean>() === true && !onComplete
+  const stageRef = useRef<HTMLDivElement>(null)
+  const [cut, setCut] = useState<'portrait' | 'landscape' | null>(() =>
+    wideFrame ? null : 'portrait'
+  )
+  const landscape = cut === 'landscape'
+  const asset =
+    CINEMATIC_VIDEO_ASSETS[landscape ? 'credits-background-landscape' : 'credits-background']
   const useVideo = isCreditsVideoEnabled() && !reducedMotion
   const navigate = useNavigate()
   const presentationGroup = onComplete ? 'season-finale' : 'credits'
@@ -76,7 +84,9 @@ export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
   const [videoReady, setVideoReady] = useState(false)
   const [renderFailed, setRenderFailed] = useState(!useVideo)
   const [hostedVideoUrl, setHostedVideoUrl] = useState<string>()
-  const videoSourceAvailable = !USE_PUBLISHED_CONTENT || Boolean(hostedVideoUrl)
+  const bundledLandscape = landscape && import.meta.env.VITE_CINEMATIC_PACK_EXTERNAL !== 'true'
+  const useHostedVideo = USE_PUBLISHED_CONTENT && !bundledLandscape
+  const videoSourceAvailable = cut !== null && (!useHostedVideo || Boolean(hostedVideoUrl))
   const [creditCards, setCreditCards] = useState<readonly CreditCard[]>(CINEMATIC_CREDITS)
   const [contentState, setContentState] = useState<CreditsContentLoadResult>(() => ({
     cards: CINEMATIC_CREDITS,
@@ -84,8 +94,24 @@ export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
     url: 'bundled',
   }))
 
-  // Record this choice before committing the render so changing motion back
-  // cannot attach a fresh video and replay the opening of this credits run.
+  // Choose the cut using the game frame, which can be wide inside a tall browser.
+  // Hold that choice during playback so rotating a tablet cannot restart the video.
+  useLayoutEffect(() => {
+    if (cut !== null || !isOwner) return
+    const frame = window.requestAnimationFrame(() => {
+      const stage = stageRef.current
+      const fitsLandscape =
+        wideFrame &&
+        stage &&
+        stage.clientHeight > 0 &&
+        stage.clientWidth >= stage.clientHeight * 1.25
+      setCut(fitsLandscape ? 'landscape' : 'portrait')
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [cut, isOwner, wideFrame])
+
+  // Keep the illustrated timeline for the rest of the run after switching away
+  // from video so a resize or motion setting change cannot replay the opening.
   if (!useVideo && !renderFailed) setRenderFailed(true)
 
   const clearVideoTimeouts = useCallback(() => {
@@ -111,10 +137,10 @@ export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
   }, [clearVideoTimeouts, isExiting, isOwner])
 
   useEffect(() => {
-    if (!USE_PUBLISHED_CONTENT || !autoPlay || !isOwner || !useVideo || renderFailed || isExiting)
+    if (!useHostedVideo || !cut || !autoPlay || !isOwner || !useVideo || renderFailed || isExiting)
       return
     let active = true
-    void getPublishedCreditsVideoUrl().then((url) => {
+    void getPublishedCreditsVideoUrl(cut).then((url) => {
       if (!active) return
       if (url) setHostedVideoUrl(url)
       else fallbackToStaticScene()
@@ -122,7 +148,16 @@ export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
     return () => {
       active = false
     }
-  }, [autoPlay, fallbackToStaticScene, isExiting, isOwner, renderFailed, useVideo])
+  }, [
+    autoPlay,
+    cut,
+    fallbackToStaticScene,
+    isExiting,
+    isOwner,
+    renderFailed,
+    useHostedVideo,
+    useVideo,
+  ])
 
   const onExit = useCallback(
     (instantBlackout = false) => {
@@ -409,23 +444,26 @@ export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
 
   return (
     <div
-      className={`credits-container${isExiting ? ' is-exiting' : ''}`}
+      className={`credits-container${onComplete ? '' : ' credits-container--standalone'}${wideFrame ? ' credits-container--wide' : ''}${landscape ? ' credits-container--landscape' : ''}${isExiting ? ' is-exiting' : ''}`}
       data-presentation-root="credits"
       hidden={!isOwner}
       style={isOwner ? undefined : { display: 'none' }}
     >
-      <div className="credits-stage" aria-label="Credits cinematic">
+      <div ref={stageRef} className="credits-stage" aria-label="Credits cinematic">
         <div
           className="credits-media"
           data-content-source={contentState.source}
           data-cinematic-renderer="prerendered-video"
+          data-credits-cut={cut ?? undefined}
           data-video-ready={videoReady && useVideo ? 'true' : 'false'}
         >
-          {renderFailed && <CreditsFallback posterUrl={CREDITS_POSTER_SOURCES[0]} />}
+          {renderFailed && (
+            <CreditsFallback posterUrl={resolveCinematicMediaUrl(asset.posterPath)} />
+          )}
           {!renderFailed && (
             <CinematicVideo
               ref={videoRef}
-              asset={CINEMATIC_VIDEO_ASSETS['credits-background']}
+              asset={asset}
               prepare={autoPlay && isOwner && !renderFailed && useVideo && videoSourceAvailable}
               sourceUrl={hostedVideoUrl}
               className="credits-video is-ready"

@@ -13,7 +13,10 @@ const LEGACY_HUB_FILES = new Set([
   'js/ui/houseguestsModal.js',
   'js/ui/introHub.js',
 ])
-const HOSTED_FILES = new Set(['assets/credits/big-eye-cinematic-background.mp4'])
+const HOSTED_FILES = new Set([
+  'assets/credits/big-eye-cinematic-background.mp4',
+  'assets/credits/big-eye-cinematic-background-landscape.mp4',
+])
 const MEDIA_TYPES = /\.(?:svg|webp|wp2|jxl|png|jpe?g|mp3|wav|mp4|json)$/i
 const QA_CHUNK =
   /^assets\/(?:CinematicPreview|PhonePreviewPage|GameDebug|ConfessionalLab|BroadcastManager|GameManager|RemoteManager|SettingsAdmin(?:Route)?|DebugPanel|QaManagerShortcuts|TwistsTestPage)-/

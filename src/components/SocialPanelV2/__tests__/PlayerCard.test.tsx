@@ -62,6 +62,22 @@ describe('PlayerCard', () => {
     expect(screen.getByText('Nom')).toBeDefined()
   })
 
+  it('shows both current roles and the recorded place without assigning places to non-participants', () => {
+    render(
+      <PlayerList
+        players={[
+          makePlayer({ id: 'alice', status: 'nominated+pos' }),
+          makePlayer({ id: 'finn', name: 'Finn', status: 'loh' }),
+        ]}
+        rosterDetails={{ competitionPlacements: ['user', 'alice'] }}
+      />
+    )
+
+    expect(screen.getByText('NOM')).toBeInTheDocument()
+    expect(screen.getByText('POS')).toBeInTheDocument()
+    expect(screen.getByText('#2')).toHaveAttribute('title', 'Place 2 in the latest competition')
+  })
+
   it('labels eliminated players clearly', () => {
     const player = makePlayer({ status: 'evicted' })
     render(<PlayerCard player={player} selected={false} disabled={false} onSelect={() => {}} />)

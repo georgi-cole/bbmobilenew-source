@@ -64,7 +64,8 @@ export default function SocialPanelShell({
             data-reality-tutorial="resources"
           >
             <span className="sp2-energy-chip" aria-live="polite" aria-label={`Energy: ${energy}`}>
-              ⚡ {energy}
+              <span aria-hidden="true">⚡</span>
+              <span className="sp2-resource-label">Energy</span> {energy}
             </span>
             <button
               type="button"
@@ -73,7 +74,8 @@ export default function SocialPanelShell({
               aria-label={`Influence: ${influence}`}
               title="Influence"
             >
-              🤝 {influence}
+              <span aria-hidden="true">🤝</span>
+              <span className="sp2-resource-label">Influence</span> {influence}
             </button>
             <button
               type="button"
@@ -82,7 +84,8 @@ export default function SocialPanelShell({
               aria-label={`Info: ${info}`}
               title="Information"
             >
-              💡 {info}
+              <span aria-hidden="true">💡</span>
+              <span className="sp2-resource-label">Information</span> {info}
             </button>
           </div>
           <GameBackButton className="sp2-header__close" label={closeLabel} onClick={onClose} />

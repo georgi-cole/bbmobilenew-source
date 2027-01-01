@@ -5,9 +5,12 @@ body:has(.homehub-shell) .app-shell {
 }
 
 .app-shell__main:has(> .homehub-shell) {
-  padding-top: 0;
   overflow: clip;
   overscroll-behavior: none;
+}
+
+.app-shell:not(.app-shell--wide-game) > .app-shell__main:has(> .homehub-shell) {
+  padding-top: 0;
 }
 
 /* Shell fills the available space and owns its own decorative paint. */
@@ -46,6 +49,10 @@ body:has(.homehub-shell) .app-shell {
   background-repeat: no-repeat;
   pointer-events: none;
   transition: opacity 420ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.homehub-intro-bg__art {
+  display: none;
 }
 
 .homehub-intro-bg--active {
@@ -117,23 +124,6 @@ body:has(.homehub-shell) .app-shell {
 }
 
 /* Title */
-.home-hub__hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.home-hub__title {
-  margin: 0;
-  font-size: 2rem;
-  font-weight: 900;
-  letter-spacing: 1px;
-  color: var(--color-text, #fff);
-  text-transform: uppercase;
-  text-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
-}
-
 /* Buttons stack: centered, with entrance animation on first render */
 .home-hub__buttons {
   display: flex;
@@ -210,6 +200,314 @@ body:has(.homehub-shell) .app-shell {
   margin-top: 6px;
   color: rgba(255, 255, 255, 0.72);
   font-size: 0.88rem;
+}
+
+/* The wide Home Hub frames the menu and utility row around the landscape art. */
+.homehub-frame--tablet {
+  --hub-action-height: clamp(44px, 6.12vh, 49px);
+  --hub-play-height: clamp(52px, 7.75vh, 62px);
+  --hub-action-gap: clamp(5px, 1.12vh, 9px);
+  --hub-menu-width: 21.125rem;
+  --hub-chip-size: 44px;
+  --hub-chip-gap: clamp(2px, 0.55vw, 7px);
+  --hub-chip-bottom: max(1.2rem, var(--safe-bottom, 0px));
+  --hub-utility-gap: clamp(0.85rem, 5vh, 3.75rem);
+  --hub-glass: linear-gradient(90deg, #657bad49, #3b4b7850 41%, #29325a25 75%, transparent);
+  --hub-specular: linear-gradient(90deg, transparent 4%, #d7e8ff54 29%, #9aafff29 63%, transparent);
+  width: 100%;
+  align-items: flex-end;
+  container: home-hub / size;
+  isolation: isolate;
+  background: #080c22;
+}
+
+.homehub-frame--tablet .homehub-intro-bg--landscape {
+  background-size: 0;
+}
+
+.homehub-frame--tablet .homehub-intro-bg--landscape .homehub-intro-bg__art {
+  position: absolute;
+  inset: 0 0 auto;
+  display: block;
+  width: 100%;
+  height: min(60%, 36rem);
+  object-fit: cover;
+  object-position: 70% 50%;
+}
+
+.homehub-frame--tablet .homehub-intro-bg--landscape::after {
+  inset: 0;
+  height: auto;
+  background: linear-gradient(0deg, #080c22 40%, #080c22bd 56%, transparent 76%);
+}
+
+.homehub-frame--tablet .homehub-content {
+  width: min(100% - 1rem, 26rem);
+  margin-bottom: calc(var(--hub-chip-bottom) + var(--hub-chip-size) + var(--hub-utility-gap));
+  padding: 0;
+  gap: 0;
+}
+
+.homehub-frame--tablet .home-hub__buttons {
+  display: grid;
+  width: min(100%, var(--hub-menu-width));
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--hub-action-gap);
+  padding: 0;
+}
+
+.homehub-frame--tablet .home-hub__buttons > .game-btn {
+  width: 100%;
+  max-width: none;
+  min-height: var(--hub-action-height);
+  border-radius: 1rem 0.375rem 0.375rem 1rem;
+  transform: none;
+}
+
+.homehub-frame--tablet .home-hub__buttons .btn-bg,
+.homehub-frame--tablet .home-hub__buttons .btn-holiday-artwork {
+  display: none;
+}
+
+.homehub-frame--tablet .home-hub__buttons > .game-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    var(--hub-specular) left top / 100% 1px no-repeat,
+    linear-gradient(112deg, transparent 5%, #cbdcff1f 24%, transparent 58%) left top / 100% 65%
+      no-repeat,
+    var(--hub-glass);
+  mask-image: none;
+  -webkit-mask-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  filter: none;
+}
+
+.homehub-frame--tablet .home-hub__buttons > .game-btn::after {
+  content: none;
+}
+
+.homehub-frame--tablet .home-hub__buttons .btn-content {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 3.75rem minmax(0, 1fr) 3.75rem;
+  align-items: center;
+  justify-items: center;
+  gap: 0;
+  padding: 0.25rem 0;
+  white-space: normal;
+  text-align: center;
+}
+
+.homehub-frame--tablet .home-hub__buttons :is(.btn-label, .btn-text) {
+  grid-column: 2;
+}
+
+.homehub-frame--tablet .home-hub__buttons .btn-text .btn-label {
+  grid-column: auto;
+}
+
+.homehub-frame--tablet .home-hub__buttons .btn-label {
+  color: #f7f5ff;
+  font-size: 1.125rem;
+  font-weight: 660;
+  line-height: 1.15;
+  letter-spacing: 0.012em;
+  text-shadow: 0 1px 5px #060616;
+}
+
+.homehub-frame--tablet .home-hub__buttons .home-hub__button-icon {
+  width: 1.625rem;
+  height: 1.625rem;
+  filter: grayscale(0.7);
+}
+
+.homehub-frame--tablet .home-hub__buttons > .home-hub__play {
+  --hub-glass: linear-gradient(90deg, #8da7e095, #6478b875 41%, #49588d45 72%, transparent);
+  --hub-specular: linear-gradient(90deg, transparent 3%, #ebf5ffc2 23%, #b5caff57 63%, transparent);
+  min-height: var(--hub-play-height);
+  margin-bottom: 0.3rem;
+}
+
+.homehub-frame--tablet .home-hub__play .btn-label {
+  font-size: 1.25rem;
+  font-weight: 750;
+}
+
+.homehub-frame--tablet .home-hub__buttons--submenu {
+  max-height: min(49vh, 29rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem;
+}
+
+.homehub-frame--tablet .home-hub__buttons--submenu > .game-btn {
+  padding-block: 0.28rem;
+}
+
+.homehub-frame--tablet .home-hub__buttons > .game-btn:hover:not(.game-btn--disabled),
+.homehub-frame--tablet #intro-hub .hub-chip:hover {
+  filter: brightness(1.18);
+  transform: none;
+}
+
+.homehub-frame--tablet .home-hub__buttons > .game-btn:active:not(.game-btn--disabled),
+.homehub-frame--tablet #intro-hub .hub-chip:active {
+  filter: brightness(0.9);
+  transform: scale(0.98);
+}
+
+.homehub-frame--tablet #intro-hub:not([hidden]) {
+  position: absolute;
+  inset: auto auto var(--hub-chip-bottom) 50%;
+  display: flex;
+  justify-content: center;
+  gap: var(--hub-chip-gap);
+  width: max-content;
+  height: auto;
+  padding: 2px 6px;
+  border-radius: 0.95rem;
+  background:
+    linear-gradient(90deg, transparent 4%, #e4efff7a 25%, #c2d6ff41 66%, transparent 96%) center
+      top / 100% 1px no-repeat,
+    linear-gradient(112deg, #d6e7ff28, transparent 34%, #b9c9ff1a 49%, transparent 68%),
+    linear-gradient(160deg, #6f8abe45, #22325465 58%, #101a2d94);
+  backdrop-filter: blur(7px) saturate(135%);
+  box-shadow: 0 5px 18px #05071358;
+  transform: translateX(-50%);
+}
+
+.homehub-frame--tablet #intro-hub .hub-chip {
+  position: relative;
+  inset: auto;
+  flex: 0 0 var(--hub-chip-size);
+  width: var(--hub-chip-size);
+  height: var(--hub-chip-size);
+  border-radius: 0.6rem;
+  background: none;
+  box-shadow: none;
+}
+
+.homehub-frame--tablet #intro-hub .hub-chip:hover {
+  background: #b7caff22;
+}
+
+.homehub-frame--tablet #intro-hub .hub-chip::before {
+  content: none;
+}
+
+.homehub-frame--tablet #intro-hub .hub-chip__icon {
+  inset: 0;
+  width: 24px;
+  height: 24px;
+  margin: auto;
+  background-size: 0;
+  filter: none;
+  transform: none;
+}
+
+.homehub-frame--tablet #intro-hub .hub-chip__icon::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  background: var(--hub-chip-glyph, none) center / contain no-repeat;
+  pointer-events: none;
+}
+
+.homehub-frame--tablet .hub-chip__icon--music {
+  --hub-chip-glyph: url('/assets/side_utilities_button/tablet/music.svg');
+}
+
+.homehub-frame--tablet .hub-chip__icon--sound {
+  --hub-chip-glyph: url('/assets/side_utilities_button/tablet/sound.svg');
+}
+
+.homehub-frame--tablet .hub-chip__icon--housemates {
+  --hub-chip-glyph: url('/assets/side_utilities_button/tablet/players.svg');
+}
+
+.homehub-frame--tablet .hub-chip__icon--news {
+  --hub-chip-glyph: url('/assets/side_utilities_button/tablet/news.svg');
+}
+
+.homehub-frame--tablet .hub-chip__icon--feedback {
+  --hub-chip-glyph: url('/assets/side_utilities_button/tablet/feedback.svg');
+}
+
+.homehub-frame--tablet .hub-chip__icon--hall_of_fame {
+  --hub-chip-glyph: url('/assets/side_utilities_button/tablet/hall-of-fame.svg');
+}
+
+.homehub-frame--tablet .hub-chip__icon--settings {
+  --hub-chip-glyph: url('/assets/side_utilities_button/tablet/settings.svg');
+}
+
+.homehub-frame--tablet .hub-chip__icon--share {
+  --hub-chip-glyph: url('/assets/side_utilities_button/tablet/share.svg');
+}
+
+.homehub-frame--tablet #intro-hub .hub-chip::after {
+  content: none;
+}
+
+.homehub-frame--tablet #intro-hub .hub-chip:is(:hover, :focus-visible)::after {
+  content: attr(aria-label);
+  inset: auto auto calc(100% + 0.25rem) 50%;
+  z-index: 4;
+  transform: translateX(-50%);
+  padding: 0.35rem 0.55rem;
+  border: 1px solid #d6c5f848;
+  border-radius: 0.35rem;
+  background: #151631;
+  color: #fff;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+@container home-hub (max-aspect-ratio: 1/1) and (min-height: 900px) {
+  .homehub-frame--tablet .homehub-intro-bg--landscape .homehub-intro-bg__art {
+    object-position: 100% 50%;
+  }
+
+  .homehub-frame--tablet :is(.homehub-content, #intro-hub) {
+    --hub-chip-bottom: max(clamp(2rem, 9.5cqh, 7rem), var(--safe-bottom, 0px));
+  }
+}
+
+/* The game frame can be landscape even when the browser panel is portrait. */
+@container home-hub (min-width: 720px) and (min-height: 420px) and (min-aspect-ratio: 5/4) {
+  .homehub-frame--tablet .homehub-intro-bg--landscape .homehub-intro-bg__art {
+    inset: 0;
+    height: 100%;
+    object-position: 50% 50%;
+  }
+
+  .homehub-frame--tablet .homehub-intro-bg--landscape::after {
+    background: radial-gradient(ellipse 32% 42% at 23% 60%, #08081657, transparent);
+  }
+
+  .homehub-frame--tablet .homehub-content {
+    --hub-action-height: clamp(44px, 6.125cqh, 49px);
+    --hub-play-height: clamp(52px, 7.75cqh, 62px);
+    --hub-action-gap: clamp(5px, 1.125cqh, 9px);
+    --hub-menu-width: clamp(15rem, 26.4cqw, 21.125rem);
+    position: absolute;
+    inset-inline-start: 22%;
+    bottom: 20.5%;
+    margin-bottom: 0;
+    transform: translateX(-50%);
+  }
+
+  .homehub-frame--tablet #intro-hub:not([hidden]) {
+    --hub-chip-size: clamp(40px, 3.44cqw, 44px);
+    --hub-chip-gap: clamp(2px, 0.55cqw, 7px);
+    inset: auto clamp(1rem, 2.8cqw, 2.25rem) clamp(1rem, 4.25cqh, 2.125rem) auto;
+    transform: none;
+  }
 }
 
 /* Responsive: smaller screens */

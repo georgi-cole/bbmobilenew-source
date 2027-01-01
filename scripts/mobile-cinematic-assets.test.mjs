@@ -37,6 +37,7 @@ test('mobile packages keep runtime assets and omit hosted media, QA and source f
   ]
   const excluded = [
     'assets/credits/big-eye-cinematic-background.mp4',
+    'assets/credits/big-eye-cinematic-background-landscape.mp4',
     'assets/buttons/preview.html',
     'assets/sounds/README.md',
     'assets/audio.config.json',

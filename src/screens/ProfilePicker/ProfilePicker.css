@@ -502,3 +502,33 @@
 }
 
 /* Confirm-switch modal (reuses existing confirm-modal styles) */
+
+.app-shell--wide-game .profile-picker {
+  overflow: auto;
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+  container: profile-picker / inline-size;
+}
+
+@container profile-picker (min-width: 39rem) {
+  .profile-picker__list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  }
+
+  .profile-picker__card-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .profile-picker__actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    padding-top: 0.6rem;
+    border-top: 1px solid rgba(192, 173, 222, 0.13);
+  }
+
+  .profile-picker :is(.profile-picker__create, .profile-picker__guest) {
+    max-width: 42rem;
+    margin-inline: auto;
+  }
+}

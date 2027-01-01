@@ -123,6 +123,9 @@
   gap: 0.6rem;
   padding: 0 0.4rem;
 }
+.minigame-host .pp-header {
+  padding-inline-end: calc(0.4rem + var(--minigame-utility-orb-width, 44px));
+}
 .pp-header h2 {
   margin: 0;
   font-weight: 1000;
@@ -1135,5 +1138,131 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+.app-shell--wide-player .pp-shell {
+  container: pp-frame / size;
+  max-width: none;
+  overscroll-behavior: contain;
+}
+
+@container pp-frame (min-width: 35rem) {
+  .pp-stage {
+    align-content: start;
+    gap: clamp(0.45rem, 1.4cqh, 0.85rem);
+    padding: clamp(0.55rem, 1.25cqw, 0.9rem);
+  }
+
+  .pp-roster {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(4.65rem, 1fr));
+    gap: 0.3rem;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .pp-contestant {
+    grid-template:
+      'avatar name' auto
+      'avatar score' auto / auto minmax(0, 1fr);
+    justify-items: start;
+    align-items: center;
+    max-width: none;
+    min-width: 0;
+    gap: 0 0.28rem;
+    padding: 0.28rem;
+    border-radius: 0.48rem;
+  }
+
+  .pp-avatar {
+    grid-area: avatar;
+    width: clamp(1.35rem, 3.9cqw, 2rem);
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .pp-contestant__name {
+    grid-area: name;
+    text-align: start;
+  }
+
+  .pp-contestant strong {
+    grid-area: score;
+  }
+
+  .pp-contestant__style {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .pp-screen {
+    min-height: 0;
+    gap: 0.4rem;
+    padding: clamp(0.7rem, 1.5cqw, 1rem);
+  }
+
+  .pp-screen h3 {
+    font-size: clamp(1.05rem, 2.8cqw, 1.55rem);
+  }
+
+  .pp-console {
+    min-width: 0;
+    gap: 0.45rem;
+    padding: clamp(0.65rem, 1.35cqw, 0.9rem);
+  }
+
+  .pp-value {
+    font-size: clamp(1.9rem, 5cqw, 2.75rem);
+  }
+
+  .pp-stage:has(> .pp-console):is(
+      .pp-shell[data-phase='question'] .pp-stage,
+      .pp-shell[data-phase='duel'] .pp-stage
+    ) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
+    align-items: stretch;
+  }
+
+  .pp-stage > :is(.pp-header, .pp-roster) {
+    grid-column: 1 / -1;
+  }
+
+  .pp-picks {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.2rem;
+  }
+
+  .pp-picks button {
+    min-width: 0;
+    min-height: 38px;
+    padding: 0.2rem 0;
+    font-size: 0.69rem;
+  }
+
+  .pp-console .pp-primary {
+    min-height: 44px;
+    padding: 0.55rem 0.6rem;
+  }
+
+  .pp-history {
+    max-height: min(8rem, 16cqh);
+    overflow: auto;
+  }
+}
+
+@media (min-width: 960px) and (min-height: 640px) {
+  .app-shell--wide-player .minigame-host:has(.minigame-competition-header) .pp-header > div {
+    display: none;
+  }
+
+  .app-shell--wide-player .minigame-host .pp-header {
+    justify-content: flex-end;
+    padding-inline-end: 0;
   }
 }

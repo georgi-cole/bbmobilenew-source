@@ -95,7 +95,8 @@
 }
 
 .minigame-host--scrollable-game .minigame-host-playing > .gate-game,
-.minigame-host--scrollable-game .minigame-host-playing > .rw-root {
+.minigame-host--scrollable-game .minigame-host-playing > .rw-root,
+.minigame-host--scrollable-game .minigame-host-playing > .boxed-out {
   box-sizing: border-box;
   flex: 1 1 0;
   width: 100%;

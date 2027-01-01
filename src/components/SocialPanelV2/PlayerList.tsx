@@ -58,6 +58,7 @@ interface PlayerListProps {
   reality?: RealityDomainState
   /** Current game day, used to move unknown reads past the opening impression window. */
   currentDay?: number
+  rosterDetails?: { competitionPlacements?: readonly string[] }
   onOpenBetrayalEvent?: (eventId: string) => void
 }
 
@@ -89,6 +90,7 @@ export default function PlayerList({
   playerLimitedRead = false,
   reality,
   currentDay,
+  rosterDetails,
   onOpenBetrayalEvent,
 }: PlayerListProps) {
   const [internalSelectedIds, setInternalSelectedIds] = useState<Set<string>>(new Set())
@@ -165,6 +167,7 @@ export default function PlayerList({
   return (
     <div ref={containerRef} className="player-list" onKeyDown={handleContainerKeyDown}>
       {players.map((player, index) => {
+        const competitionIndex = rosterDetails?.competitionPlacements?.indexOf(player.id) ?? -1
         const disabled = disabledIds.includes(player.id)
         const isSelected = displaySelectedIds.has(player.id)
         const betrayalEvent =
@@ -271,6 +274,11 @@ export default function PlayerList({
               relationshipPulseDelta={relationshipPulseDeltas?.get(player.id)}
               relationshipTags={relationshipTags}
               relationshipBondLabels={relationshipBondLabels}
+              rosterDetails={
+                rosterDetails && {
+                  competitionPlace: competitionIndex >= 0 ? competitionIndex + 1 : undefined,
+                }
+              }
               onOpenBetrayalEvent={
                 betrayalEvent && onOpenBetrayalEvent
                   ? () => onOpenBetrayalEvent(betrayalEvent.id)

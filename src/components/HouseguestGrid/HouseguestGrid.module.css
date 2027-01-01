@@ -1180,7 +1180,7 @@
   bottom: 5px;
   right: 6px;
   left: 6px;
-  font-size: 10px;
+  font-size: var(--game-cast-name-size, 10px);
   color: #ffffff;
   opacity: 1;
   text-align: right;
@@ -1293,6 +1293,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: var(--game-cast-photo-position, center);
   display: block;
   background: transparent;
   pointer-events: none;
@@ -1526,7 +1527,7 @@
   left: 4px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--game-cast-badge-gap, 2px);
   z-index: 4;
   pointer-events: none;
 }
@@ -1535,7 +1536,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: var(--game-cast-badge-text-size, 11px);
   line-height: 1;
   background: rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(4px);
@@ -1548,15 +1549,15 @@
 
 .statusBadgeImage {
   display: block;
-  width: 14px;
-  height: 14px;
+  width: var(--game-cast-badge-icon-size, 14px);
+  height: var(--game-cast-badge-icon-size, 14px);
   object-fit: contain;
 }
 
 .cupidStatusIcon {
   display: block;
-  width: 15px;
-  height: 15px;
+  width: var(--game-cast-badge-icon-size, 15px);
+  height: var(--game-cast-badge-icon-size, 15px);
   overflow: visible;
   filter: drop-shadow(0 1px 1px rgba(20, 2, 13, 0.52));
 }
@@ -1621,8 +1622,8 @@
   border-color: rgba(239, 68, 68, 0.4);
 }
 .badge_jury {
-  width: 20px;
-  height: 18px;
+  width: calc(var(--game-cast-badge-icon-size, 14px) + 6px);
+  height: calc(var(--game-cast-badge-icon-size, 14px) + 4px);
   padding: 2px 3px;
   background: linear-gradient(145deg, rgba(86, 68, 112, 0.58), rgba(34, 27, 47, 0.48));
   border: 1px solid rgba(218, 203, 244, 0.3);
@@ -1632,8 +1633,6 @@
     inset 0 1px 0 rgba(255, 247, 226, 0.12);
 }
 .badge_jury .statusBadgeImage {
-  width: 14px;
-  height: 14px;
   filter: drop-shadow(0 1px 1px rgba(9, 5, 18, 0.66));
 }
 .badge_first {
@@ -1708,7 +1707,7 @@
 }
 
 .compact .statusBadge {
-  font-size: 9px;
+  font-size: var(--game-cast-badge-text-size, 9px);
   padding: 1px 2px;
 }
 

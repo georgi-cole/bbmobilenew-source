@@ -209,6 +209,8 @@ export default function FirstHouseWelcome() {
       className="house-welcome"
       aria-label={words.title}
       data-beat={beat}
+      data-shot={shot.art}
+      style={{ '--house-welcome-art': 'url(' + artUrl(shot.art) + ')' } as CSSProperties}
       data-motion={reducedMotion ? 'off' : 'on'}
       onCancel={(event) => {
         event.preventDefault()

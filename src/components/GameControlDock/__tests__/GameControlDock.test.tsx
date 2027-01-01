@@ -113,9 +113,12 @@ describe('GameControlDock', () => {
     expect(screen.getByRole('menu', { name: 'More destinations' })).toBeDefined()
     const menuItems = screen.getAllByRole('menuitem')
     expect(menuItems).toHaveLength(6)
-    expect(menuItems.every((item) => item.querySelector('img') && !item.textContent?.trim())).toBe(
-      true
-    )
+    for (const item of menuItems) {
+      expect(item.querySelector('img')).not.toBeNull()
+      expect(item.querySelector('.game-control-dock__caption')?.textContent).toBe(
+        item.getAttribute('aria-label')
+      )
+    }
 
     const hallOfFame = screen.getByRole('menuitem', { name: 'Hall of Fame' })
     expect(hallOfFame.querySelector('img')?.getAttribute('src')).toContain(

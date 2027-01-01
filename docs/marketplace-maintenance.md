@@ -44,6 +44,10 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2027-01-01 reviewed the tablet Home Hub backgrounds. The landscape artwork
+  and responsive menu are available on the Home Hub to all players. The
+  current Marketplace offer, prices, and entitlements still apply.
+
 - 2026-12-30 reviewed LIVE competition awareness, character reactions and
   private AI conversations. The game simulates background exchanges locally
   within its existing social budgets. Player replies use the current LIVE
@@ -958,6 +962,15 @@ store listings or change configured prices.
 - 2026-12-19. Reviewed the optional Android campaign measurement setting. It
   records gameplay milestones for consenting adults. Existing ad placement,
   rewards, products, prices, and VIP benefits continue to apply.
+
+- 2027-01-01. Reviewed the landscape presentation for in-game ceremonies,
+  including the Twin Shock introduction and Tribunal. The layout uses the
+  measured game frame and preserves the existing scenes and game decisions.
+  The Marketplace continues using the existing product and access rules.
+
+- 2027-01-01. Reviewed Boxpocalypse's scrollable arena and pinned round
+  controls. The minigame host applies the scrolling change to Boxpocalypse.
+  The competition uses its existing scoring, eligibility, and access rules.
 
 - 2026-12-29. Reviewed Public Mode replacement eligibility, LIVE chat nomination
   explanations, and Down Memory Lane question labels. The changes apply within

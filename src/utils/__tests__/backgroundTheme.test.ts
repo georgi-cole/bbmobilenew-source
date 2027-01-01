@@ -131,6 +131,16 @@ describe('current weather background resolution', () => {
     vi.useRealTimers()
   })
 
+  it('keeps the weather theme available alongside holiday artwork', async () => {
+    vi.setSystemTime(new Date(2027, 0, 1, 23))
+    fetchWeather.mockResolvedValue(weatherResponse({ weather_code: 61 }))
+
+    expect(await resolveTheme()).toMatchObject({
+      key: 'holiday:newYear:night',
+      ambientKey: 'weather:rain:night',
+    })
+  })
+
   it('requests current rain, showers, and snowfall and uses rain despite a cloudy code', async () => {
     fetchWeather.mockResolvedValue(
       weatherResponse({ weather_code: 2, wind_speed_10m: 5, rain: 0.2, showers: 0, snowfall: 0 })

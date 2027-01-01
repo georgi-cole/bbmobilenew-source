@@ -101,6 +101,7 @@ type Props = {
   rosterMode?: 'normal' | 'compact-small' | 'scroll'
   /** Whether the HOUSEMATES row stays above the board or moves into the TV chip. */
   headerMode?: 'tv-chip' | 'persistent'
+  heading?: string
   /** Optional alive/total chip shown beside the section heading. */
   occupancyLabel?: string
   /** Active player whose eviction cinematic is being played in reverse. */
@@ -142,6 +143,7 @@ export default function HouseguestGrid({
   compact = false,
   rosterMode = 'normal',
   headerMode = 'tv-chip',
+  heading = HOUSEMATES_SECTION_TITLE,
   occupancyLabel,
   returningPlayerId = null,
   onReturnAnimationDone,
@@ -375,7 +377,7 @@ export default function HouseguestGrid({
       >
         <div key={headerSignal} className={styles.headerRow} aria-live="polite">
           <h3 id="houseguests-heading" className={styles.header}>
-            {HOUSEMATES_SECTION_TITLE}
+            {heading}
             {showCountInHeader && (
               <span className={styles.count}> ({renderedHouseguests.length})</span>
             )}

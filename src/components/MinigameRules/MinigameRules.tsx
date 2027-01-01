@@ -68,32 +68,38 @@ export default function MinigameRules({
       aria-label={`${resolvedGame.title} rules`}
     >
       <div
-        className={`minigame-rules-modal ${isReference ? 'minigame-rules-modal--reference' : ''} ${
+        className={`minigame-rules-modal minigame-rules-modal--briefing ${isReference ? 'minigame-rules-modal--reference' : ''} ${
           resolvedGame.key === 'gatesOfTheEye' ? 'minigame-rules-modal--obsidian' : ''
         }`}
       >
-        <p className="minigame-rules-kicker">
-          {isReference ? 'Quick reference' : 'Competition briefing'}
-        </p>
-        <h2 className="minigame-rules-title">
-          {emoji} {resolvedGame.title}
-        </h2>
-        <p className="minigame-rules-description">{description}</p>
+        <div className="minigame-rules-overview">
+          <p className="minigame-rules-kicker">
+            {isReference ? 'Quick reference' : 'Competition briefing'}
+          </p>
+          <h2 className="minigame-rules-title">
+            {emoji} {resolvedGame.title}
+          </h2>
+          <p className="minigame-rules-description">{description}</p>
 
-        {!isReference && (
-          <div className="minigame-rules-meta">
-            {resolvedGame.key !== 'tetris' && <span>⏱ {formatTime(resolvedGame.timeLimitMs)}</span>}
-            <span>📊 {resolvedGame.metricLabel}</span>
-            <span>🏷️ {resolvedGame.category}</span>
-          </div>
-        )}
+          {!isReference && (
+            <div className="minigame-rules-meta">
+              {resolvedGame.key !== 'tetris' && (
+                <span>⏱ {formatTime(resolvedGame.timeLimitMs)}</span>
+              )}
+              <span>📊 {resolvedGame.metricLabel}</span>
+              <span>🏷️ {resolvedGame.category}</span>
+            </div>
+          )}
+        </div>
 
-        <p className="minigame-rules-section-title">How to Play</p>
-        <ul className="minigame-rules-list">
-          {instructions.map((instruction, index) => (
-            <li key={index}>{instruction}</li>
-          ))}
-        </ul>
+        <div className="minigame-rules-steps">
+          <p className="minigame-rules-section-title">How to Play</p>
+          <ul className="minigame-rules-list">
+            {instructions.map((instruction, index) => (
+              <li key={index}>{instruction}</li>
+            ))}
+          </ul>
+        </div>
 
         <div className="minigame-rules-actions">
           <button className="minigame-rules-btn-start" onClick={onConfirm} autoFocus>

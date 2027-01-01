@@ -18,6 +18,7 @@ import sheet4 from './approved/cinema-refinement.css?raw'
 import sheet5 from './approved/cinema-finesse.css?raw'
 import decisionExitStyles from './approved/decision-exit.css?raw'
 import fittingStyles from './fitting.css?raw'
+import landscapeStyles from './landscape.css?raw'
 import recapExcerptStyles from './recap-excerpt.css?raw'
 import { decorateShock, animateShockTheme } from './shock-themes.js'
 import { CEREMONIES, SHOCK_VARIANTS } from './approved/ceremony-player.js'
@@ -842,7 +843,7 @@ export function createClip() {
       parent.append(host)
       const shadow = host.attachShadow({ mode: 'open' }),
         style = document.createElement('style')
-      style.textContent = css + (options.excerpt ? '\n' + recapExcerptStyles : '')
+      style.textContent = css + '\n' + (options.excerpt ? recapExcerptStyles : landscapeStyles)
       const stage = document.createElement('div')
       stage.className = 'stage is-playing'
       root = royalPower

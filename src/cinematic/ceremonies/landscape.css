@@ -1,0 +1,61 @@
+.stage {
+  width: var(--game-cinematic-width, min(100vw, 56.25dvh)) !important;
+  height: var(--game-cinematic-height, 100dvh) !important;
+  container: ceremony-frame / size;
+}
+
+@container ceremony-frame (min-aspect-ratio: 5/4) {
+  .loh-figure,
+  .loh-seated,
+  .nom-decision-figure {
+    width: min(40%, 47cqh);
+    height: auto;
+    left: 50%;
+    margin-left: max(-20%, -23.5cqh);
+  }
+
+  .paired-film.fitted-loh .loh-figure,
+  .paired-film.fitted-loh .loh-seated {
+    width: min(32%, 42cqh);
+    margin-left: max(-16%, -21cqh);
+  }
+
+  .paired-film.fitted-loh .pair-first {
+    left: 36%;
+  }
+
+  .paired-film.fitted-loh .pair-second {
+    left: 64%;
+  }
+
+  .c-nominations .nom-pod {
+    top: 23%;
+    max-width: 45cqh;
+  }
+
+  .c-nominations:not(.nom-three, .nom-solo) .nom-first {
+    left: 12%;
+  }
+
+  .c-nominations:not(.nom-three, .nom-solo) .nom-second {
+    right: 12%;
+  }
+
+  .c-nominations .nom-label {
+    font-size: clamp(0.82rem, 1.5cqw, 1.1rem);
+  }
+
+  .cine-person {
+    max-width: 48cqh;
+  }
+
+  .cine-voting {
+    max-width: 35cqh;
+  }
+
+  .c-caption,
+  .loh-titles,
+  .cine-caption {
+    padding-inline: 5cqw;
+  }
+}

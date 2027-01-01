@@ -102,6 +102,7 @@ export function timeOfDayKey(date: Date): TimeOfDayKey {
 
 export interface ResolvedTheme {
   key: ThemeKey
+  ambientKey?: ThemeKey
   url: string
   reason: string
   assetFile: string
@@ -234,9 +235,12 @@ export function getHolidayTheme(date: Date): HolidayThemeKey | null {
 }
 
 /** Picks the most specific available art, then falls back to local time. */
-export function selectThemeKey(weather: WeatherThemeKey | null, date: Date): ThemeKey {
+export function selectThemeKey(
+  weather: WeatherThemeKey | null,
+  date: Date,
+  holiday = getHolidayTheme(date)
+): ThemeKey {
   const timeKey = timeOfDayKey(date)
-  const holiday = getHolidayTheme(date)
   const candidates: ThemeKey[] = []
   const weatherForTime = weather === 'rainbow' && timeKey === 'night' ? 'rain' : weather
 
@@ -359,6 +363,9 @@ export async function resolveTheme({
 
   return {
     key: resolvedAsset.key,
+    ambientKey: selectedKey.startsWith('holiday:')
+      ? selectThemeKey(weatherKey, now, null)
+      : resolvedAsset.key,
     url: resolvedAsset.url,
     reason: resolvedReason,
     assetFile: resolvedAsset.file,

@@ -75,7 +75,15 @@ const CinematicThunder = () => {
   )
 }
 
-const LightningOverlay = ({ frame, opacity }: { frame: number; opacity: number }) => {
+const LightningOverlay = ({
+  frame,
+  opacity,
+  landscape,
+}: {
+  frame: number
+  opacity: number
+  landscape: boolean
+}) => {
   if (opacity <= 0.001) return null
   const draw = Math.min(1, opacity * 2.2)
   const shift = frame < 520 ? -90 : frame < 650 ? 75 : -18
@@ -94,7 +102,12 @@ const LightningOverlay = ({ frame, opacity }: { frame: number; opacity: number }
       }}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 1080 1920" width="100%" height="100%" preserveAspectRatio="none">
+      <svg
+        viewBox="0 0 1080 1920"
+        width="100%"
+        height="100%"
+        preserveAspectRatio={landscape ? 'xMidYMin meet' : 'none'}
+      >
         <defs>
           <filter id="cinematic-lightning-glow" x="-80%" y="-30%" width="260%" height="180%">
             <feGaussianBlur stdDeviation="12" result="blur" />
@@ -200,7 +213,11 @@ export const CinematicComposition = ({
         <CinematicCamera frame={state.frame} progress={state.progress} />
       </ThreeCanvas>
 
-      <LightningOverlay frame={state.frame} opacity={state.lightningBolt} />
+      <LightningOverlay
+        frame={state.frame}
+        opacity={state.lightningBolt}
+        landscape={width > height}
+      />
       <div
         className="big-eye-cinematic__grain"
         style={{ backgroundPosition: `${grainFrame % 7}px ${grainFrame % 11}px` }}
