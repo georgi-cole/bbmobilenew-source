@@ -937,3 +937,8 @@ store listings or change configured prices.
 - 2026-12-19. Reviewed the optional Android campaign measurement setting. It
   records gameplay milestones for consenting adults. Existing ad placement,
   rewards, products, prices, and VIP benefits continue to apply.
+
+- 2027-01-01. Reviewed the landscape presentation for in-game ceremonies,
+  including the Twin Shock introduction and Tribunal. The layout uses the
+  measured game frame and preserves the existing scenes and game decisions.
+  The Marketplace continues using the existing product and access rules.

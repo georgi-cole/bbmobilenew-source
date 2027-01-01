@@ -83,12 +83,18 @@ describe('published game content', () => {
     const fetchContent = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         schemaVersion: 1,
-        entries: { 'credits-video': { revision: 'a'.repeat(64), bytes: 8_000_000 } },
+        entries: {
+          'credits-video': { revision: 'a'.repeat(64), bytes: 8_000_000 },
+          'credits-video-landscape': { revision: 'b'.repeat(64), bytes: 9_000_000 },
+        },
       })
     )
     const installed = createPublishedContentClient(base, fetchContent)
     expect(fetchContent).not.toHaveBeenCalled()
     expect(await installed.getCreditsVideoUrl()).toBe(`${base}credits-video/${'a'.repeat(64)}.mp4`)
+    expect(await installed.getCreditsVideoUrl('landscape')).toBe(
+      base + 'credits-video-landscape/' + 'b'.repeat(64) + '.mp4'
+    )
     expect(fetchContent).toHaveBeenCalledTimes(1)
   })
 })

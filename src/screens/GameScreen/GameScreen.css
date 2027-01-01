@@ -490,7 +490,7 @@ html.is-capacitor-ios .game-screen {
     .game-screen-shell
     > .game-control-dock-navigation
     > .game-control-dock:not(.game-control-dock--finale-overlay)
-    :is(.dock-hit-area:not(.hit-play), .game-control-dock__more-menu button) {
+    .dock-hit-area:not(.hit-play) {
     border: 1px solid #d5c7ff2e;
     border-radius: 12px;
     background: linear-gradient(180deg, #d2c3ff11, #1d173519 55%, #09081533);
@@ -540,23 +540,37 @@ html.is-capacitor-ios .game-screen {
     --more-menu-button-size: var(--dock-side-hit-height);
     right: auto;
     left: calc(50% + 3 * var(--dock-column-step));
-    bottom: calc(100% - var(--dock-side-hit-top) + 4px);
+    bottom: calc(100% - var(--dock-side-hit-top) - 1px);
     translate: -50% 0;
     width: var(--dock-side-hit-width);
     grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-    padding: 0;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    scrollbar-width: none;
+    gap: 3px;
+    padding: 4px 4px 3px;
+    border: 1px solid #8271ac;
+    border-bottom: 0;
+    border-radius: 12px 12px 0 0;
+    background: linear-gradient(160deg, #302448, #211933 80%);
+    box-shadow: 0 10px 24px #080611b8;
+    backdrop-filter: none;
+    scrollbar-width: thin;
     max-height: min(58svh, 380px);
   }
 
   .app-shell--wide-player .game-screen-shell .game-control-dock__more-menu button {
     width: 100%;
     min-width: 0;
-    background: linear-gradient(180deg, #332852, #19142e);
+    background: linear-gradient(180deg, #3c2f59, #29203f);
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell
+    > .game-control-dock-navigation
+    > .game-control-dock:not(.game-control-dock--finale-overlay)
+    .hit-more[aria-expanded='true'] {
+    border-color: #8271ac;
+    border-top-color: transparent;
+    border-radius: 0 0 12px 12px;
+    background: linear-gradient(180deg, #211933, #32264c);
   }
 
   .app-shell--wide-player .game-screen-shell .game-control-dock__more-menu button:hover {

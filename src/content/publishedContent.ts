@@ -1,7 +1,7 @@
 import catalog from './contentCatalog.json'
 
 type ContentId = keyof typeof catalog
-type JsonContentId = Exclude<ContentId, 'credits-video'>
+type JsonContentId = Exclude<ContentId, 'credits-video' | 'credits-video-landscape'>
 type ContentEntry = { revision: string; bytes: number }
 type Manifest = Partial<Record<ContentId, ContentEntry>>
 
@@ -138,9 +138,10 @@ export function createPublishedContentClient(
 
   return {
     loadJson,
-    async getCreditsVideoUrl(): Promise<string | null> {
-      const entry = (await getManifest())?.['credits-video']
-      return entry ? urlFor('credits-video', entry) : null
+    async getCreditsVideoUrl(cut: 'portrait' | 'landscape' = 'portrait'): Promise<string | null> {
+      const id = cut === 'landscape' ? 'credits-video-landscape' : 'credits-video'
+      const entry = (await getManifest())?.[id]
+      return entry ? urlFor(id, entry) : null
     },
   }
 }

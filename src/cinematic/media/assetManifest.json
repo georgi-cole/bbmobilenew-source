@@ -41,6 +41,35 @@
         "fastStart": true
       }
     },
+    "credits-background-landscape": {
+      "revision": "credits-background-landscape-v1",
+      "filePath": "public/assets/credits/big-eye-cinematic-background-landscape.mp4",
+      "sourceFile": "src/cinematic/components/CinematicComposition.tsx",
+      "runtimePath": "assets/credits/big-eye-cinematic-background-landscape.mp4",
+      "posterPath": "assets/credits/credits-background-landscape-poster.webp",
+      "posterWidth": 1280,
+      "posterHeight": 720,
+      "posterFormat": "webp",
+      "width": 1280,
+      "height": 720,
+      "durationSeconds": 54,
+      "frameRate": 30,
+      "encodedBytes": 8202663,
+      "codec": "avc1",
+      "audioTrackCount": 0,
+      "fastStart": true,
+      "phase": "credits",
+      "fallback": "credits-landscape-poster",
+      "audioPolicy": "no-video-audio-track-separate-soundtrack",
+      "encoding": {
+        "profile": "high",
+        "crf": 25,
+        "maximumBitrateKbps": 1850,
+        "keyframeIntervalFrames": 60,
+        "pixelFormat": "yuv420p",
+        "fastStart": true
+      }
+    },
     "twin-shock-intro-background": {
       "revision": "twin-shock-intro-v1",
       "filePath": "public/assets/twin-shock/twin-shock-intro-v1.mp4",

@@ -51,6 +51,25 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
     .getByRole('navigation', { name: 'Play menu' })
     .getByRole('button', { name: 'Classic', exact: true })
     .click()
+  const welcome = page.locator('dialog.house-welcome')
+  await expect(welcome).toBeVisible({ timeout: 15_000 })
+  const portraitWelcome = (await welcome.boundingBox())!
+  expect(portraitWelcome.width).toBeLessThan(portraitWelcome.height)
+
+  await page.setViewportSize({ width: 1170, height: 1344 })
+  await expect(page.locator('html')).toHaveAttribute('data-game-cinematic-frame', 'landscape')
+  const welcomeFrame = (await page.locator('.game-screen-shell').boundingBox())!
+  const wideWelcome = (await welcome.boundingBox())!
+  for (const edge of ['x', 'y', 'width', 'height'] as const) {
+    expect(wideWelcome[edge]).toBeCloseTo(welcomeFrame[edge], 0)
+  }
+  await expect(welcome).toHaveAttribute('data-beat', 'lia')
+  await expect(welcome.getByText('Come sit with us.', { exact: false })).toBeVisible()
+  if (process.env.VISUAL_AUDIT_WRITE === '1') {
+    await welcome.screenshot({ path: test.info().outputPath('wide-house-welcome.png') })
+  }
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await expect(page.locator('html')).not.toHaveAttribute('data-game-cinematic-frame', 'landscape')
   await skipHouseWelcome(page)
   await skipOpeningTour(page)
   const game = page.locator('.game-screen-shell')
@@ -164,8 +183,10 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
     const menuBox = (await moreMenu.boundingBox())!
     const firstItem = (await moreMenu.getByRole('menuitem').first().boundingBox())!
     expect(menuBox.x).toBeCloseTo(moreBox.x, 0)
-    expect(moreBox.y - menuBox.y - menuBox.height).toBeCloseTo(4, 0)
-    expect(firstItem.width).toBeCloseTo(moreBox.width, 0)
+    expect(moreBox.y - menuBox.y - menuBox.height).toBeCloseTo(-1, 0)
+    expect(firstItem.x).toBeGreaterThan(menuBox.x)
+    expect(firstItem.x + firstItem.width).toBeLessThan(menuBox.x + menuBox.width)
+    await expect(moreMenu).toHaveCSS('background-image', /linear-gradient/)
     expect(firstItem.height).toBeCloseTo(moreBox.height, 0)
     await clickVisibleCenter(page, more)
     await expect(moreMenu).toBeHidden()
@@ -250,6 +271,34 @@ test('a competition reflows its briefing, arena, reference and results on wide s
   await expect.poll(async () => (await timingBar.boundingBox())?.width ?? 0).toBeGreaterThan(650)
 })
 
+test('Percentage Panic fits the question, all contestants and lock button on tablet', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto(
+    './#/minigame-lab?game=percentagePanic&players=16&skipRules=0&skipCountdown=1&freeze=1'
+  )
+  await closeDebugPanelIfOpen(page)
+  const briefing = page.getByRole('dialog', { name: 'Percentage Panic rules' })
+  const start = briefing.getByRole('button', { name: 'Start competition' })
+  const actions = briefing.locator('.minigame-rules-actions')
+  await expect(start).toBeVisible()
+  const [buttonBox, actionBox] = await Promise.all([start.boundingBox(), actions.boundingBox()])
+  expect(buttonBox!.x + buttonBox!.width / 2).toBeCloseTo(actionBox!.x + actionBox!.width / 2, 0)
+  await start.click()
+
+  const studio = page.getByRole('region', { name: 'Percentage Panic studio' })
+  const roster = studio.locator('.pp-roster')
+  const lock = studio.getByRole('button', { name: 'Lock guess' })
+  await expect(roster.locator('.pp-contestant')).toHaveCount(16)
+  await expect(lock).toBeInViewport()
+  await expect.poll(() => visibleHitPoint(lock)).not.toBeNull()
+  expect(await roster.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await page.setViewportSize({ width: 960, height: 640 })
+  await expect(lock).toBeInViewport()
+  await expect.poll(() => visibleHitPoint(lock)).not.toBeNull()
+})
+
 test('the rules handbook places the broadcast and reference side by side on desktop', async ({
   page,
 }) => {
@@ -292,6 +341,18 @@ test('home destinations use their tablet layouts and preserve phone controls', a
   await expect(home).toHaveCSS('display', 'grid')
   await expect(page.locator('#intro-hub')).toHaveCSS('display', 'flex')
   await expect(page.getByRole('heading', { name: 'The Big Eye' })).toHaveCount(0)
+  await home.getByRole('button', { name: 'How to play', exact: true }).click()
+  const guideMenu = page.getByRole('navigation', { name: 'How to play menu' })
+  await expect(guideMenu.getByRole('button', { name: 'Read the rules' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'How to play menu' })).toHaveCount(0)
+  await guideMenu.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(home).toBeVisible()
+  await home.getByRole('button', { name: 'Play', exact: true }).click()
+  const playMenu = page.getByRole('navigation', { name: 'Play menu' })
+  await expect(playMenu.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Play menu' })).toHaveCount(0)
+  await playMenu.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(home).toBeVisible()
   const frame = (await page.locator('.homehub-shell').boundingBox())!
   async function expectGameFrame(screen: Locator) {
     await expect(screen).toBeVisible()
@@ -432,26 +493,37 @@ test('home destinations use their tablet layouts and preserve phone controls', a
   await page.setViewportSize({ width: 800, height: 1280 })
   await expect(page.locator('.rules-broadcast')).toHaveCSS('display', 'block')
 
-  await page.route('**/*', (route) =>
-    route.request().resourceType() === 'media' ? route.fulfill({ status: 204 }) : route.continue()
-  )
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('./#/credits')
-  await expect(page.locator('.credits-panorama')).toBeVisible()
+  const film = page.locator('.credits-media')
+  await expect(film).toHaveAttribute('data-credits-cut', 'portrait')
+  await expect(page.getByTestId('credits-background-video')).toHaveAttribute(
+    'src',
+    /big-eye-cinematic-background\.mp4$/
+  )
+  await page.getByRole('button', { name: 'Skip credits' }).click()
+  await expect(home).toBeVisible()
+
   await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('./#/credits')
+  await expect(film).toHaveAttribute('data-credits-cut', 'landscape')
   await expectGameFrame(page.locator('.credits-container--standalone'))
-  await expectGameFrame(page.locator('.credits-media'))
+  await expectGameFrame(film)
   await expect(page.getByRole('complementary', { name: 'Credits' })).toHaveCount(0)
-  await expect(page.getByTestId('credits-background-video')).toHaveCount(0)
+  await expect(page.getByTestId('credits-background-video')).toHaveAttribute(
+    'src',
+    /big-eye-cinematic-background-landscape\.mp4$/
+  )
   await expect(page.getByRole('button', { name: 'Skip credits' })).toBeInViewport()
   await page.getByRole('button', { name: 'Skip credits' }).click()
   await expect(home).toBeVisible()
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('./#/credits')
-  await expect(page.locator('.credits-panorama')).toHaveCount(0)
+  await expect(film).toHaveAttribute('data-credits-cut', 'portrait')
   await expect(page.getByRole('button', { name: 'Skip credits' })).toBeInViewport()
-  const film = (await page.locator('.credits-media').boundingBox())!
-  expect(film.width / film.height).toBeCloseTo(9 / 16, 2)
+  const phoneFilm = (await film.boundingBox())!
+  expect(phoneFilm.width / phoneFilm.height).toBeCloseTo(9 / 16, 2)
 
   await page.goto('./#/settings')
   await expect(settings).toHaveCSS('display', 'flex')

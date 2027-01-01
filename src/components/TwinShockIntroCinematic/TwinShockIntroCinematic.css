@@ -449,3 +449,24 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+:root[data-game-cinematic-frame='landscape'] .twin-intro[data-layout='landscape'] {
+  inset: var(--game-cinematic-top) auto auto var(--game-cinematic-left);
+  width: var(--game-cinematic-width);
+  height: var(--game-cinematic-height);
+  container: twin-film / size;
+}
+
+@container twin-film (min-aspect-ratio: 5/4) {
+  .twin-intro__photo {
+    background-position: center 28%;
+  }
+
+  .twin-intro__chapter,
+  .twin-intro__verdict {
+    width: min(76%, 46rem);
+    left: 0;
+    right: 0;
+    margin-inline: auto;
+  }
+}

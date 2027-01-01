@@ -104,13 +104,18 @@
     margin-top: 0;
   }
 
+  .minigame-rules-steps .minigame-rules-list {
+    line-height: 1.45;
+  }
+
   .minigame-rules-steps li {
-    margin-bottom: 9px;
+    margin-bottom: 5px;
+    font-size: clamp(0.82rem, 1.45cqw, 0.94rem);
   }
 
   .minigame-rules-modal--briefing .minigame-rules-actions {
     grid-column: 1 / -1;
-    justify-content: flex-end;
+    justify-content: center;
     margin-top: 0;
     padding-top: 16px;
     border-top: 1px solid #d6bd8b38;

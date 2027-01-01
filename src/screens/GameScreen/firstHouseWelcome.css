@@ -530,3 +530,107 @@
     display: none;
   }
 }
+
+:root[data-game-cinematic-frame='landscape'] .house-welcome {
+  inset: var(--game-cinematic-top) auto auto var(--game-cinematic-left);
+  inline-size: var(--game-cinematic-width);
+  block-size: var(--game-cinematic-height);
+  margin: 0;
+  container: house-welcome / size;
+}
+
+@container house-welcome (min-aspect-ratio: 5/4) {
+  .house-welcome__scene::before {
+    content: '';
+    position: absolute;
+    inset: -6%;
+    background:
+      linear-gradient(90deg, #090d1a26, #0b0c1db8 48%, #080914ee 100%),
+      var(--house-welcome-art) center 30% / cover no-repeat;
+    filter: blur(1.35rem);
+  }
+
+  .house-welcome__plate {
+    left: 7%;
+    width: min(52%, 72cqh);
+    object-position: center 22%;
+    mask-image: linear-gradient(90deg, transparent, #000 12% 81%, transparent);
+  }
+
+  .house-welcome:is([data-shot='arrival'], [data-shot='host'], [data-shot='wheel'])
+    .house-welcome__plate {
+    left: 0;
+    width: 100%;
+    mask-image: none;
+  }
+
+  .house-welcome__plate[data-art='arrival'] {
+    object-position: center 27%;
+  }
+
+  .house-welcome__plate[data-art='host'],
+  .house-welcome__tv-awakening img {
+    object-position: center top;
+  }
+
+  .house-welcome__plate[data-art='wheel'] {
+    object-position: center 58%;
+  }
+
+  .house-welcome__tv-awakening {
+    clip-path: polygon(20% 5%, 88% 5%, 88% 52%, 20% 52%);
+  }
+
+  .house-welcome__caption {
+    inset: 20% 7% 21% 55%;
+    align-content: center;
+    justify-items: start;
+    gap: 0.6rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: clamp(1.15rem, 2.45cqw, 2rem);
+    line-height: 1.35;
+    text-align: start;
+    text-wrap: pretty;
+  }
+
+  .house-welcome__caption strong {
+    font-size: 0.86rem;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+  }
+
+  .house-welcome:is([data-shot='host'], [data-beat='blackout']) .house-welcome__caption {
+    inset: auto 16% 6%;
+    justify-items: center;
+    font-size: clamp(1rem, 1.8cqw, 1.5rem);
+    text-align: center;
+  }
+
+  .house-welcome__wheel-stage {
+    grid-template: 'wheel heading' 1fr / 1fr 1fr;
+    column-gap: 4%;
+    padding: 6% 9% 12%;
+  }
+
+  .house-welcome__wheel-heading {
+    grid-area: heading;
+    align-self: center;
+    padding-bottom: 20%;
+  }
+
+  .house-wheel {
+    grid-area: wheel;
+    --wheel-width: min(40cqw, 61cqh, 26rem);
+  }
+
+  .house-welcome__choice,
+  .house-welcome__decision {
+    inset: auto 8% 17% 52%;
+  }
+
+  .house-welcome__title {
+    font-size: clamp(1.6rem, 3.1cqw, 3rem);
+  }
+}

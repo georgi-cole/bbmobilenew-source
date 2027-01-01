@@ -165,6 +165,7 @@ import {
 import { usePersistedPromptDate } from './gameScreenPersistence'
 import { requestFavoriteAudienceSurge } from './favoriteAudienceSurgeRequest'
 import { useResponsiveGameLayout } from './useResponsiveGameLayout'
+import { useGameCinematicFrame } from './useGameCinematicFrame'
 import GameScreenSpotlight from './GameScreenSpotlight'
 import { getCeremonyTileElement, getCeremonyTileRect } from './ceremonyTileMeasurement'
 import { useRefinedGameChrome } from '../../hooks/useRefinedGameChrome'
@@ -1578,6 +1579,7 @@ function FullGameScreen() {
     })
   }
 
+  useGameCinematicFrame(gameScreenRef)
   const responsiveGameLayout = useResponsiveGameLayout(gameScreenRef, {
     hasDock: gameControlDockVisible,
     unifiedActionRail: true,
@@ -2642,6 +2644,7 @@ function FullGameScreen() {
         <AnimatePresence>
           {twinShockReveal && completedTwinShockIntroKey !== twinShockSequenceKey && (
             <TwinShockIntroCinematic
+              landscape={wideLayout}
               key={`${presentationRunKey}:intro-${twinShockSequenceKey}`}
               reveal={twinShockReveal}
               onComplete={handleTwinShockIntroDone}

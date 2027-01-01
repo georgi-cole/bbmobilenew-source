@@ -3290,8 +3290,12 @@
   }
 
   #sp2-body .pc__roster-badge--place {
-    color: #bfb0f4;
-    background: #9c7ee218;
+    margin-inline-start: auto;
+    border-color: transparent;
+    border-radius: 999px;
+    background: #ab91e026;
+    color: #eadcff;
+    font-size: 0.7rem;
     font-variant-numeric: tabular-nums;
   }
 

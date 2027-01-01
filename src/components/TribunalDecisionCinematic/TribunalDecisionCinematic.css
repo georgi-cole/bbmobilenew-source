@@ -687,3 +687,47 @@
     animation: none !important;
   }
 }
+
+:root[data-game-cinematic-frame='landscape'] .tdc-dialog {
+  position: absolute;
+  top: var(--game-cinematic-top);
+  left: var(--game-cinematic-left);
+  width: var(--game-cinematic-width);
+  height: var(--game-cinematic-height);
+  container: tribunal-film / size;
+}
+
+@container tribunal-film (min-aspect-ratio: 5/4) {
+  .tdc-scene {
+    right: auto;
+    width: min(57cqw, 66cqh);
+  }
+
+  .tdc-dialog[data-presentation='film']::before {
+    position: absolute;
+    inset: 0;
+    content: '';
+    background:
+      linear-gradient(90deg, #11101c35, #100e1ab0 53%, #100e18ec),
+      url('/assets/ceremonies/shared/hub-city.webp') center / cover no-repeat;
+  }
+
+  .tdc-stage-plane {
+    mask-image: linear-gradient(90deg, #000 80%, transparent);
+  }
+
+  .tdc-dialog[data-presentation='film'] .tdc-copy {
+    inset: 20% 6% 14% 52%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 0;
+    background: transparent;
+    text-align: start;
+  }
+
+  .tdc-dialog[data-presentation='film'] .tdc-copy h2 {
+    font-size: clamp(1.7rem, 3.4cqw, 3rem);
+  }
+}

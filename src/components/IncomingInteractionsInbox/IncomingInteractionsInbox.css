@@ -923,6 +923,7 @@
 
 @media (min-width: 720px) {
   .app-shell--wide-player .inbox-panel {
+    container: incoming-inbox / inline-size;
     width: calc(100% - 2rem);
     max-width: var(--game-frame-width, 66rem);
     height: var(--game-frame-height, auto);
@@ -969,10 +970,22 @@
   }
 }
 
-@media (min-width: 900px) {
-  .app-shell--wide-player .inbox-section__list:has(> :nth-child(2)) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.65rem;
+@container incoming-inbox (min-width: 36rem) {
+  .inbox-item :is(.inbox-item__actions, .inbox-item__actions--stacked) {
+    display: flex;
+    flex-flow: row nowrap;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+
+  .inbox-item :is(.inbox-item__actions, .inbox-item__actions--stacked) .inbox-action {
+    flex: 1 1 0;
+    min-height: 44px;
+    padding-inline: 0.45rem;
+    border-radius: 0.65rem;
+    font-size: 0.76rem;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

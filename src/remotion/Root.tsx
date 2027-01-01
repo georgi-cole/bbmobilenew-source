@@ -23,6 +23,15 @@ export const RemotionRoot = () => (
       defaultProps={{ audioMode: 'silent', credits: [] }}
     />
     <Composition
+      id="BigEyeCinematicBackgroundLandscape"
+      component={CinematicComposition}
+      durationInFrames={CINEMATIC_CONFIG.durationInFrames}
+      fps={CINEMATIC_CONFIG.fps}
+      width={1280}
+      height={720}
+      defaultProps={{ audioMode: 'silent', credits: [] }}
+    />
+    <Composition
       id="TwinShockIntroBackground"
       component={TwinShockIntroBackground}
       durationInFrames={486}

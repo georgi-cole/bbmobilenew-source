@@ -199,7 +199,7 @@ export default function PlayerCard({
                 className="pc__roster-badge pc__roster-badge--place"
                 title={`Place ${rosterDetails.competitionPlace} in the latest competition`}
               >
-                Comp #{rosterDetails.competitionPlace}
+                #{rosterDetails.competitionPlace}
               </span>
             )}
           </div>

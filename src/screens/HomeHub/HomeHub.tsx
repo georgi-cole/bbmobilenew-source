@@ -224,9 +224,6 @@ function HomeHubAssetLayer({
   return (
     <>
       <div className="homehub-content home-hub">
-        <div className="home-hub__hero">
-          {menuVisible && submenu && <h1 className="home-hub__tablet-title">{submenu.label}</h1>}
-        </div>
         {menuVisible && (
           <nav
             className={`home-hub__buttons ${submenu ? 'home-hub__buttons--submenu' : 'home-hub__buttons--main'}`}

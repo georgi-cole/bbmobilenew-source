@@ -124,24 +124,6 @@ body:has(.homehub-shell) .app-shell {
 }
 
 /* Title */
-.home-hub__hero {
-  margin-bottom: 4px;
-}
-
-.home-hub__tablet-title {
-  display: none;
-}
-
-.home-hub__title {
-  margin: 0;
-  font-size: 2rem;
-  font-weight: 900;
-  letter-spacing: 1px;
-  color: var(--color-text, #fff);
-  text-transform: uppercase;
-  text-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
-}
-
 /* Buttons stack: centered, with entrance animation on first render */
 .home-hub__buttons {
   display: flex;
@@ -264,24 +246,6 @@ body:has(.homehub-shell) .app-shell {
   margin-bottom: calc(var(--hub-chip-bottom) + var(--hub-chip-size) + var(--hub-utility-gap));
   padding: 0;
   gap: 0;
-}
-
-.homehub-frame--tablet .home-hub__hero:empty {
-  display: none;
-}
-
-.homehub-frame--tablet .home-hub__hero {
-  margin-bottom: 0.6rem;
-}
-
-.homehub-frame--tablet .home-hub__tablet-title {
-  display: block;
-  margin: 0;
-  color: #fbf3ff;
-  font:
-    400 clamp(1.5rem, 3.6vw, 2.45rem) / 1.05 Georgia,
-    serif;
-  text-shadow: 0 0.2rem 1.2rem #10091b93;
 }
 
 .homehub-frame--tablet .home-hub__buttons {

@@ -75,8 +75,7 @@ describe('PlayerCard', () => {
 
     expect(screen.getByText('NOM')).toBeInTheDocument()
     expect(screen.getByText('POS')).toBeInTheDocument()
-    expect(screen.getByText('Comp #2')).toBeInTheDocument()
-    expect(screen.getAllByText(/Comp #/)).toHaveLength(1)
+    expect(screen.getByText('#2')).toHaveAttribute('title', 'Place 2 in the latest competition')
   })
 
   it('labels eliminated players clearly', () => {

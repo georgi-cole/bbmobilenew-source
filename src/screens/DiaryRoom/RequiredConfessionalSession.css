@@ -764,3 +764,29 @@
     transition: none;
   }
 }
+
+@media (min-width: 720px) {
+  .app-shell--wide-player .required-confessional__confess {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 68rem;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .app-shell--wide-player .required-confessional__chat {
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .app-shell--wide-player .required-confessional__chat::before {
+    content: none;
+  }
+
+  .app-shell--wide-player .required-confessional__decision-bubble {
+    width: 100%;
+    max-width: 43rem;
+    flex-shrink: 0;
+    margin-inline: auto;
+  }
+}
