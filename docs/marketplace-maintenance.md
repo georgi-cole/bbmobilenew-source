@@ -987,3 +987,11 @@ store listings or change configured prices.
 - 2026-12-31: Reviewed the voluntary country measurement and test-installation
   controls in Advertising privacy. These affect gameplay analytics only; ad
   treatment, purchase eligibility, prices, rewards and VIP benefits are unchanged.
+
+- 2027-01-01. Reviewed the landscape layout threshold for games and Settings
+  so the tablet browser toolbar can remain visible. Existing products, prices,
+  and access rules apply.
+
+- 2027-01-01. Reviewed the Game Modes and Extras layouts and the pinned
+  competition controls. The cards use existing catalog descriptions and open
+  the existing purchase details. Prices, eligibility, and access rules apply.

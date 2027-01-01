@@ -939,7 +939,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.vip-store__product-details {
+.vip-store__product-details,
+.vip-store__product-details-link {
   display: none;
 }
 
@@ -1217,5 +1218,94 @@
 
   .vip-store__product-grid--featured .vip-store__product-tagline {
     display: none;
+  }
+}
+
+@container marketplace (min-width: 34rem) {
+  .vip-store__product-grid--extras > .vip-store__product {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'icon' 'copy' 'action';
+    grid-template-rows: auto 1fr auto;
+    gap: 0.75rem;
+    padding: clamp(0.9rem, 2cqw, 1.4rem);
+  }
+
+  .vip-store__product-grid--extras .vip-store__product-icon {
+    width: 3rem;
+    height: 3rem;
+  }
+
+  .vip-store__product-grid--extras .vip-store__product-title {
+    font-size: clamp(1.05rem, 2.2cqw, 1.35rem);
+  }
+
+  .vip-store__product-grid--extras .vip-store__product-description {
+    margin-top: 0.35rem;
+    font-size: 0.88rem;
+    line-height: 1.45;
+  }
+
+  .vip-store__product-grid--extras .vip-store__product-tagline {
+    display: none;
+  }
+
+  .vip-store__product-grid--extras .vip-store__product-details {
+    display: inline;
+  }
+
+  .vip-store__product-grid--extras .vip-store__product-details-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 0.45rem;
+    color: #e8deff;
+    background: #b6a0fa20;
+    font-size: 0.78rem;
+    font-weight: 750;
+  }
+}
+
+@container marketplace (min-width: 48rem) {
+  .vip-store__standalone--extras {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 0.65rem;
+  }
+
+  .vip-store__standalone--extras > .vip-store__section-heading {
+    grid-column: 1 / -1;
+    margin-bottom: 0;
+  }
+
+  .vip-store__standalone--extras > .vip-store__product-grid--extras {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .vip-store__standalone--extras > .vip-store__survival-runs {
+    min-width: 0;
+    margin-top: 0;
+  }
+
+  .vip-store__standalone--extras .vip-store__survival-runs-heading {
+    flex-wrap: wrap;
+  }
+}
+
+@container marketplace (min-width: 48rem) and (max-height: 42rem) {
+  .vip-store__product-grid--game-modes > .vip-store__product {
+    min-height: clamp(13.5rem, 52cqh, 20rem);
+  }
+
+  .vip-store__product-grid--game-modes > .vip-store__product[data-theme] .vip-store__product-icon {
+    height: clamp(5rem, 23cqh, 9.5rem);
+  }
+
+  .vip-store__product-grid--game-modes .vip-store__product-icon .store-product-icon {
+    width: clamp(3.75rem, 7.5cqw, 6rem);
   }
 }

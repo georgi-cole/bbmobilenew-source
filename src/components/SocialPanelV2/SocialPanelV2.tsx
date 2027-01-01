@@ -2978,6 +2978,7 @@ export default function SocialPanelV2() {
                       onClick={() => {
                         clearCurrentOutcome()
                         setMoveFilter(filter.id)
+                        if (movesRef.current) movesRef.current.scrollTop = 0
                         if (filter.id !== 'alliances') {
                           setSelectedAllianceId(null)
                           setSelectedAllianceHistoryEventId(null)

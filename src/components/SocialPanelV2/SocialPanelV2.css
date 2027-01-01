@@ -3324,12 +3324,15 @@
   #sp2-body > .sp2-moves {
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-padding-block-start: 5rem;
   }
 
   #sp2-body .sp2-moves__top {
     position: sticky;
     top: -0.52rem;
-    z-index: 1;
+    z-index: 2;
+    padding-block: 0.3rem;
     background: #17101e;
   }
 
@@ -3340,6 +3343,13 @@
 
   #sp2-body .ac-card__description {
     font-size: 0.75rem;
+  }
+
+  #sp2-body .sp2-moves .ac-card {
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: 0.25rem;
+    min-height: 4.75rem;
+    padding: 0.45rem 0.55rem;
   }
 
   .sp2-modal > .sp2-footer--unified .ra-content {
@@ -3354,5 +3364,19 @@
 
   #sp2-body .sp2-moves .sp2-action-grid:has(> :nth-child(3)) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  #sp2-body .sp2-moves .ac-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+
+  #sp2-body .sp2-moves .ac-card__chips {
+    justify-content: flex-end;
+  }
+
+  #sp2-body .sp2-moves .ac-card > :not(.ac-card__header, .ac-card__chips) {
+    grid-column: 1 / -1;
   }
 }

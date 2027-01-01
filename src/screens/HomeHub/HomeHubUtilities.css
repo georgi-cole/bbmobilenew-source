@@ -13,7 +13,7 @@ body:has(.homehub-frame--tablet) {
   }
 }
 
-@media (min-width: 960px) and (min-height: 640px) {
+@media (min-width: 960px) and (min-height: 600px) {
   body:has(.homehub-frame--tablet) {
     --hub-roster-width: calc(
       min(100vw, 1316px) - max(18px, var(--safe-left, 0px)) - max(18px, var(--safe-right, 0px))
