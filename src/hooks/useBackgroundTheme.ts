@@ -12,6 +12,7 @@ import { resolveSkinAsset } from '../utils/skinAssets'
 interface BackgroundState {
   url: string | null
   key: ThemeKey | null
+  ambientKey?: ThemeKey
   reason: string | null
 }
 
@@ -47,7 +48,12 @@ export default function useBackgroundTheme(
 
     const applyTheme = (resolved: ResolvedTheme) => {
       if (cancelled) return
-      setState({ url: resolved.url, key: resolved.key, reason: resolved.reason })
+      setState({
+        url: resolved.url,
+        key: resolved.key,
+        ambientKey: resolved.ambientKey,
+        reason: resolved.reason,
+      })
       if (attachToRoot) {
         document.documentElement.style.setProperty('--intro-bg-image', `url("${resolved.url}")`)
       }

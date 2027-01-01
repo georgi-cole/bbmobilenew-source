@@ -283,6 +283,7 @@ test('the rules handbook places the broadcast and reference side by side on desk
 test('home destinations use their tablet layouts and preserve phone controls', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 1024, height: 768 })
+  await page.clock.setFixedTime(new Date('2027-01-01T00:30:00Z'))
   await page.goto('./')
   const home = page.getByRole('navigation', { name: 'Main menu' })
   await expect(home).toBeVisible({ timeout: 45_000 })
@@ -290,7 +291,7 @@ test('home destinations use their tablet layouts and preserve phone controls', a
   await dismissPermissionPromptIfPresent(page)
   await expect(home).toHaveCSS('display', 'grid')
   await expect(page.locator('#intro-hub')).toHaveCSS('display', 'flex')
-  await expect(page.getByRole('heading', { name: 'The Big Eye' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'The Big Eye' })).toHaveCount(0)
   const frame = (await page.locator('.homehub-shell').boundingBox())!
   async function expectGameFrame(screen: Locator) {
     await expect(screen).toBeVisible()
@@ -301,8 +302,37 @@ test('home destinations use their tablet layouts and preserve phone controls', a
   }
   const homeArtwork = page.locator('.homehub-intro-bg--active .homehub-intro-bg__art')
   await expect(homeArtwork).toBeVisible()
-  await expect(homeArtwork).toHaveCSS('object-fit', 'contain')
-  const settingsChip = page.getByRole('group', { name: 'Home utilities' }).getByRole('button', {
+  await expect(homeArtwork).toHaveCSS('object-fit', 'cover')
+  await expect(homeArtwork).toHaveAttribute('src', /\/assets\/skins\/tablet\/violet-haze\.webp$/)
+  const utilities = page.getByRole('group', { name: 'Home utilities' })
+  const chips = utilities.getByRole('button')
+  await expect(chips).toHaveCount(8)
+  const menuBounds = (await home.boundingBox())!
+  const utilityBounds = (await utilities.boundingBox())!
+  expect(utilityBounds.y).toBeGreaterThan(menuBounds.y + menuBounds.height)
+  expect(utilityBounds.x).toBeGreaterThan(menuBounds.x + menuBounds.width)
+  expect(frame.x + frame.width - utilityBounds.x - utilityBounds.width).toBeCloseTo(
+    frame.width * 0.028,
+    0
+  )
+  const chipRows = await chips.evaluateAll((elements) =>
+    elements.map((element) => element.getBoundingClientRect().top)
+  )
+  expect(new Set(chipRows).size).toBe(1)
+  const utilityGlyphs = await chips.evaluateAll((elements) =>
+    elements.map((element) => {
+      const icon = element.querySelector('.hub-chip__icon')
+      return icon && getComputedStyle(icon, '::after').backgroundImage
+    })
+  )
+  expect(utilityGlyphs.every((glyph) => glyph?.includes('/side_utilities_button/tablet/'))).toBe(
+    true
+  )
+  for (const glyph of utilityGlyphs) {
+    const url = glyph!.slice(5, -2)
+    expect((await page.request.get(url)).ok()).toBe(true)
+  }
+  const settingsChip = utilities.getByRole('button', {
     name: 'Settings',
   })
   await expect(settingsChip).toBeVisible()
@@ -311,6 +341,29 @@ test('home destinations use their tablet layouts and preserve phone controls', a
   await expect.poll(tooltipContent).toBe('none')
   await settingsChip.hover()
   await expect.poll(tooltipContent).toContain('Settings')
+
+  // The app preview can have a tall viewport around a landscape game frame.
+  await page.setViewportSize({ width: 1170, height: 1344 })
+  const tallFrame = (await page.locator('.homehub-frame').boundingBox())!
+  const tallMenu = (await home.boundingBox())!
+  const tallArtwork = (await homeArtwork.boundingBox())!
+  const tallUtilities = (await utilities.boundingBox())!
+  expect(tallArtwork.height).toBeCloseTo(tallFrame.height, 0)
+  expect(tallMenu.x + tallMenu.width / 2 - tallFrame.x).toBeCloseTo(tallFrame.width * 0.22, 0)
+  expect(tallUtilities.y).toBeGreaterThan(tallMenu.y + tallMenu.height)
+  expect(tallUtilities.x).toBeGreaterThan(tallMenu.x + tallMenu.width)
+  await page.setViewportSize({ width: 1024, height: 768 })
+
+  await page.goto('./#/profile/account')
+  const account = page.locator('.player-account')
+  await expect(account.getByRole('heading', { name: 'Account sign-in' })).toBeVisible()
+  await expectGameFrame(account)
+  const accountHeader = (await account.locator('header').boundingBox())!
+  const accountControls = (await account.locator('.player-account__controls').boundingBox())!
+  expect(accountHeader.x + accountHeader.width).toBeLessThanOrEqual(accountControls.x)
+  await page.goto('./#/profile-picker')
+  await expectGameFrame(page.locator('.profile-picker'))
+  await page.goto('./#/')
 
   await openProfileCreationForm(page)
   await page.getByLabel('Display Name').fill('Tablet Profile')
@@ -347,11 +400,31 @@ test('home destinations use their tablet layouts and preserve phone controls', a
   await expect(marketplace).toHaveCSS('flex-wrap', 'wrap')
   const membership = page.locator('.vip-store__vip-showcase')
   await expect(membership).toBeVisible()
-  await expectGameFrame(page.locator('.vip-store'))
+  const store = page.locator('.vip-store')
+  await expectGameFrame(store)
   await expect(membership).toHaveCSS(
     'grid-template-areas',
     '"intro collection" "purchase collection"'
   )
+  for (const category of ['VIP', 'Game Modes', 'Expansion', 'Extras', 'Powers']) {
+    await marketplace.getByRole('button', { name: category, exact: true }).click()
+    if (category === 'Game Modes' || category === 'Expansion') {
+      const firstProduct = store.getByRole('button', { name: /^Open / }).first()
+      const productBounds = (await firstProduct.boundingBox())!
+      expect(productBounds.height).toBeGreaterThan(frame.height * 0.5)
+      await expect(firstProduct.locator('.vip-store__product-details')).toBeVisible()
+    }
+    await expect
+      .poll(() => store.evaluate((el) => el.scrollHeight - el.clientHeight))
+      .toBeLessThanOrEqual(1)
+  }
+
+  await page.setViewportSize({ width: 960, height: 640 })
+  await expect(store).toBeVisible()
+  await expect
+    .poll(() => store.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeLessThanOrEqual(1)
+  await page.setViewportSize({ width: 1024, height: 768 })
 
   await page.goto('./#/rules')
   await expect(page.locator('.rules-broadcast')).toHaveCSS('display', 'grid')
@@ -363,17 +436,33 @@ test('home destinations use their tablet layouts and preserve phone controls', a
     route.request().resourceType() === 'media' ? route.fulfill({ status: 204 }) : route.continue()
   )
   await page.goto('./#/credits')
-  const creditList = page.getByRole('complementary', { name: 'Credits' })
-  await expect(creditList).toBeVisible()
+  await expect(page.locator('.credits-panorama')).toBeVisible()
   await page.setViewportSize({ width: 1024, height: 768 })
   await expectGameFrame(page.locator('.credits-container--standalone'))
+  await expectGameFrame(page.locator('.credits-media'))
+  await expect(page.getByRole('complementary', { name: 'Credits' })).toHaveCount(0)
+  await expect(page.getByTestId('credits-background-video')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Skip credits' })).toBeInViewport()
+  await page.getByRole('button', { name: 'Skip credits' }).click()
+  await expect(home).toBeVisible()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('./#/credits')
+  await expect(page.locator('.credits-panorama')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Skip credits' })).toBeInViewport()
   const film = (await page.locator('.credits-media').boundingBox())!
   expect(film.width / film.height).toBeCloseTo(9 / 16, 2)
-  await page.setViewportSize({ width: 390, height: 844 })
-  await expect(creditList).toBeHidden()
-  await expect(page.getByRole('button', { name: 'Skip credits' })).toBeInViewport()
 
   await page.goto('./#/settings')
   await expect(settings).toHaveCSS('display', 'flex')
   await expect(settings.getByRole('checkbox', { name: 'Toggle Replay tutorials' })).toBeVisible()
+
+  await page.goto('./#/')
+  await expect(home).toBeVisible()
+  await expect(home).toHaveCSS('display', 'flex')
+  await expect(homeArtwork).toHaveAttribute(
+    'src',
+    /\/assets\/skins\/themes\/holiday-new-year-night\.webp$/
+  )
+  await expect(utilities).toHaveCSS('position', 'fixed')
 })

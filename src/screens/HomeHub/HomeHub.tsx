@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import { useLocation, useNavigate, type NavigateFunction } from 'react-router'
+import { useLocation, useNavigate, useOutletContext, type NavigateFunction } from 'react-router'
 import { useAppSelector, useAppDispatch } from '../../store/hooks'
 import {
   resetGame,
@@ -112,6 +112,7 @@ import {
   selectHasVoxPopuliAccess,
 } from '../../store/vipSlice'
 import { selectDebugExpansionUnlocks } from '../../store/uiSlice'
+import { getTabletHomeHubArtwork, isTabletHomeHubArtwork } from './tabletHomeHubArtwork'
 import './HomeHub.css'
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -224,9 +225,7 @@ function HomeHubAssetLayer({
     <>
       <div className="homehub-content home-hub">
         <div className="home-hub__hero">
-          {menuVisible && (
-            <h1 className="home-hub__tablet-title">{submenu?.label ?? 'The Big Eye'}</h1>
-          )}
+          {menuVisible && submenu && <h1 className="home-hub__tablet-title">{submenu.label}</h1>}
         </div>
         {menuVisible && (
           <nav
@@ -303,6 +302,7 @@ export default function HomeHub() {
   } | null
   const autoStartGame = routeState?.autoStartGame === true
   const navigate = useNavigate()
+  const tabletLayout = useOutletContext<boolean>() === true
   const dispatch = useAppDispatch()
   const gameId = useAppSelector((state) => state.game.gameId)
   const season = useAppSelector((state) => state.game.season)
@@ -352,7 +352,12 @@ export default function HomeHub() {
   )
   const awaitingRestoredProfiles = !hasProfiles && accountProfileSync === 'syncing'
   const needsProfileEntry = !isGuest && !currentProfile && (hasProfiles || awaitingRestoredProfiles)
-  const { url: bgUrl, requestWeatherLocation } = useBackgroundTheme()
+  const {
+    url: bgUrl,
+    key: backgroundTheme,
+    ambientKey,
+    requestWeatherLocation,
+  } = useBackgroundTheme()
   const playButtonHolidayTheme = getHolidayTheme(new Date())
   const remoteBgUrl = useAppSelector(selectRemoteIntroHubBg)
   const remoteOverlayOpacity = useAppSelector(selectRemoteIntroHubOverlay)
@@ -367,7 +372,12 @@ export default function HomeHub() {
       }),
     [dayCount, introHubPlayer, phase, seasonArchives]
   )
-  const effectiveBgUrl = introHubBgUrl ?? remoteBgUrl ?? bgUrl
+  const fallbackBgUrl = introHubBgUrl ?? remoteBgUrl ?? bgUrl
+  const tabletBgUrl =
+    tabletLayout && fallbackBgUrl === bgUrl
+      ? getTabletHomeHubArtwork(ambientKey ?? backgroundTheme)
+      : null
+  const effectiveBgUrl = tabletBgUrl ?? fallbackBgUrl
   useEffect(() => {
     // Warm just the next Profile scene after the hub has painted, never all looks.
     const timer = window.setTimeout(() => {
@@ -384,38 +394,48 @@ export default function HomeHub() {
   })
   const hubFrame = useRef<HTMLDivElement>(null)
   const displayedBackgroundUrl = useRef<string | null>(null)
+  const revealBackgroundTimer = useRef<number | undefined>(undefined)
   const clearPreviousBackgroundTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
     if (!effectiveBgUrl) return
 
     let cancelled = false
-    let revealTimer: number | undefined
+    const loadBackground = async () => {
+      const preferred = await preloadImage(effectiveBgUrl)
+      if (!cancelled && preferred.status !== 'loaded' && tabletBgUrl && fallbackBgUrl) {
+        return preloadImage(fallbackBgUrl)
+      }
+      return preferred
+    }
 
-    void preloadImage(effectiveBgUrl).then((result) => {
+    void loadBackground().then((result) => {
       if (cancelled || result.status !== 'loaded') return
 
+      const { url } = result
       const previousUrl = displayedBackgroundUrl.current
-      if (previousUrl === effectiveBgUrl) return
+      if (previousUrl === url) return
 
-      displayedBackgroundUrl.current = effectiveBgUrl
+      displayedBackgroundUrl.current = url
       setBackgroundLayers({
-        currentUrl: effectiveBgUrl,
+        currentUrl: url,
         previousUrl,
         currentVisible: previousUrl == null,
         ready: true,
       })
 
       if (previousUrl) {
+        window.clearTimeout(revealBackgroundTimer.current)
         if (clearPreviousBackgroundTimer.current != null) {
           window.clearTimeout(clearPreviousBackgroundTimer.current)
         }
-        revealTimer = window.setTimeout(() => {
-          if (displayedBackgroundUrl.current !== effectiveBgUrl) return
+        revealBackgroundTimer.current = window.setTimeout(() => {
+          if (displayedBackgroundUrl.current !== url) return
           setBackgroundLayers((current) => ({ ...current, currentVisible: true }))
+          revealBackgroundTimer.current = undefined
         }, 16)
         clearPreviousBackgroundTimer.current = window.setTimeout(() => {
-          if (displayedBackgroundUrl.current !== effectiveBgUrl) return
+          if (displayedBackgroundUrl.current !== url) return
           setBackgroundLayers((current) => ({ ...current, previousUrl: null }))
           clearPreviousBackgroundTimer.current = undefined
         }, 440)
@@ -424,12 +444,12 @@ export default function HomeHub() {
 
     return () => {
       cancelled = true
-      if (revealTimer != null) window.clearTimeout(revealTimer)
     }
-  }, [effectiveBgUrl])
+  }, [effectiveBgUrl, fallbackBgUrl, tabletBgUrl])
 
   useEffect(
     () => () => {
+      window.clearTimeout(revealBackgroundTimer.current)
       if (clearPreviousBackgroundTimer.current != null) {
         window.clearTimeout(clearPreviousBackgroundTimer.current)
       }
@@ -1143,10 +1163,13 @@ export default function HomeHub() {
       )}
 
       <div className="homehub-shell">
-        <div ref={hubFrame} className="homehub-frame">
+        <div
+          ref={hubFrame}
+          className={`homehub-frame${tabletLayout ? ' homehub-frame--tablet' : ''}`}
+        >
           {backgroundLayers.previousUrl && (
             <div
-              className={`homehub-intro-bg homehub-intro-bg--previous${backgroundLayers.currentVisible ? ' homehub-intro-bg--fading' : ''}`}
+              className={`homehub-intro-bg homehub-intro-bg--previous${isTabletHomeHubArtwork(backgroundLayers.previousUrl) ? ' homehub-intro-bg--landscape' : ''}${backgroundLayers.currentVisible ? ' homehub-intro-bg--fading' : ''}`}
               style={{ backgroundImage: `url("${backgroundLayers.previousUrl}")` }}
               aria-hidden="true"
             >
@@ -1155,7 +1178,7 @@ export default function HomeHub() {
           )}
           {backgroundLayers.currentUrl && (
             <div
-              className={`homehub-intro-bg homehub-intro-bg--active${backgroundLayers.currentVisible ? ' homehub-intro-bg--visible' : ''}`}
+              className={`homehub-intro-bg homehub-intro-bg--active${isTabletHomeHubArtwork(backgroundLayers.currentUrl) ? ' homehub-intro-bg--landscape' : ''}${backgroundLayers.currentVisible ? ' homehub-intro-bg--visible' : ''}`}
               style={{ backgroundImage: `url("${backgroundLayers.currentUrl}")` }}
               aria-hidden="true"
             >

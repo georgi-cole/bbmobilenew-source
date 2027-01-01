@@ -8,12 +8,27 @@ type Point = { x: number; y: number }
 type Box = Point & { width: number; height: number }
 type Fragment = Box & { tint: string; codon?: string }
 type Eye = Point & { halfWidth: number; halfHeight: number; iris: number }
-type EyeArtwork = Omit<Eye, keyof Point> & { centerY: number; glow: string }
+type EyeArtwork = Omit<Eye, keyof Point> & {
+  centerY: number
+  glow: string
+  landscape?: boolean
+}
 type Layout = { viewport: Box; logo: Box; eye: Eye }
 
 // The shipped portrait backgrounds share two compositions. These coordinates
 // are fractions of the original artwork, before HomeHub's cover crop.
 export function getEyeArtwork(url: string | null | undefined): EyeArtwork | null {
+  if (/(?:^|\/)assets\/skins\/tablet\/[^/?#]+\.webp(?=[?#]|$)/.test(url ?? '')) {
+    return {
+      centerY: 0.278,
+      halfWidth: 0.115,
+      halfHeight: 0.052,
+      iris: 0.045,
+      glow: '#b0baff',
+      landscape: true,
+    }
+  }
+
   const theme = url?.match(/(?:^|\/)assets\/skins\/([^?#]+)\.(?:jpg|webp)(?=[?#]|$)/)?.[1]
   if (
     !theme ||
@@ -100,9 +115,22 @@ function measure(
 ): Layout {
   const viewport = canvas.getBoundingClientRect()
   const logoRect = logo.getBoundingClientRect()
-  const frame = hubFrame.getBoundingClientRect()
-  const imageWidth = Math.max(frame.width, (frame.height * 2) / 3)
-  const imageHeight = (imageWidth * 3) / 2
+  const image = artwork.landscape
+    ? hubFrame.querySelector<HTMLImageElement>('.homehub-intro-bg--active .homehub-intro-bg__art')
+    : null
+  const frame = (image ?? hubFrame).getBoundingClientRect()
+  const aspect = artwork.landscape
+    ? image && image.naturalHeight
+      ? image.naturalWidth / image.naturalHeight
+      : 16 / 9
+    : 2 / 3
+  const imageWidth = Math.max(frame.width, frame.height * aspect)
+  const imageHeight = imageWidth / aspect
+  const [offsetX, offsetY] = image
+    ? getComputedStyle(image)
+        .objectPosition.split(' ')
+        .map((position) => parseFloat(position) / 100)
+    : [0.5, 0.5]
   return {
     viewport,
     logo: {
@@ -112,9 +140,16 @@ function measure(
       height: logoRect.height,
     },
     eye: {
-      x: frame.left - viewport.left + frame.width / 2,
+      x:
+        frame.left -
+        viewport.left +
+        (frame.width - imageWidth) * offsetX +
+        imageWidth * (artwork.landscape ? 0.72 : 0.5),
       y:
-        frame.top - viewport.top + (frame.height - imageHeight) / 2 + imageHeight * artwork.centerY,
+        frame.top -
+        viewport.top +
+        (frame.height - imageHeight) * offsetY +
+        imageHeight * artwork.centerY,
       halfWidth: imageWidth * artwork.halfWidth,
       halfHeight: imageHeight * artwork.halfHeight,
       iris: imageWidth * artwork.iris,

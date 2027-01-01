@@ -29,6 +29,8 @@ const GAME_FRAME_ROUTES = new Set([
   '/diary-room',
   '/settings',
   '/profile',
+  '/profile/account',
+  '/profile-picker',
   '/rules',
   '/vox-populi-rules',
   '/leaderboard',
@@ -232,7 +234,7 @@ export default function AppShell() {
         ref={mainRef}
         className={`app-shell__main${practiceDayOpen ? ' app-shell__main--practice' : ''}`}
       >
-        <Outlet />
+        <Outlet context={canUseWideLayout} />
       </main>
       <NavBar />
       {debugToolsVisible && DebugPanel && QaManagerShortcuts && (

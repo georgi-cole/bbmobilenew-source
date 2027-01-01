@@ -578,7 +578,7 @@ export default function Store() {
             <p>Three distinct ways to change how the season plays.</p>
           </div>
 
-          <div className="vip-store__product-grid">
+          <div className="vip-store__product-grid vip-store__product-grid--featured">
             {GAME_MODE_PRODUCT_KEYS.map((productKey) => {
               const definition = getStoreProductDefinition(productKey)
               const product = storeState.products[productKey]
@@ -603,7 +603,10 @@ export default function Store() {
                       {product?.title || definition.title}
                     </span>
                     <span className="vip-store__product-description">
-                      {definition.shortTagline}
+                      <span className="vip-store__product-tagline">{definition.shortTagline}</span>
+                      <span className="vip-store__product-details">
+                        {definition.fullDescription}
+                      </span>
                     </span>
                   </span>
                   <span className="vip-store__product-footer">
@@ -632,7 +635,7 @@ export default function Store() {
             <p>Audience pressure or a sharper social game, whenever you want it.</p>
           </div>
 
-          <div className="vip-store__product-grid">
+          <div className="vip-store__product-grid vip-store__product-grid--featured">
             {EXPANSION_PRODUCT_KEYS.map((productKey) => {
               const definition = getStoreProductDefinition(productKey)
               const product = storeState.products[productKey]
@@ -655,7 +658,10 @@ export default function Store() {
                   <span className="vip-store__product-copy">
                     <span className="vip-store__product-title">{definition.title}</span>
                     <span className="vip-store__product-description">
-                      {definition.shortTagline}
+                      <span className="vip-store__product-tagline">{definition.shortTagline}</span>
+                      <span className="vip-store__product-details">
+                        {definition.fullDescription}
+                      </span>
                     </span>
                   </span>
                   <span className="vip-store__product-footer">

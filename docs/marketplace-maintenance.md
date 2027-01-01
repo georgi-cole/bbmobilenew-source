@@ -44,6 +44,10 @@ store listings or change configured prices.
 
 ## Review log
 
+- 2027-01-01 reviewed the tablet Home Hub backgrounds. The landscape artwork
+  and responsive menu are available on the Home Hub to all players. The
+  current Marketplace offer, prices, and entitlements still apply.
+
 - 2026-12-22 reviewed the VIP Live reply allowances and optional ad recharge.
   The included game-day allowance follows the remaining cast, with a 90-reply
   UTC ceiling. After five free Social turns, Live Social replies cost one Energy.

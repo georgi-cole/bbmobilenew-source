@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePresentationReducedMotion } from '../../services/presentation/usePresentationReducedMotion'
-import { useNavigate } from 'react-router'
+import { useNavigate, useOutletContext } from 'react-router'
 import { isCreditsVideoEnabled } from '../../config/featureFlags'
 import { getPublishedCreditsVideoUrl, USE_PUBLISHED_CONTENT } from '../../content/publishedContent'
 import {
@@ -52,7 +52,9 @@ type CreditsProps = {
 
 export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
   const reducedMotion = usePresentationReducedMotion()
-  const useVideo = isCreditsVideoEnabled() && !reducedMotion
+  const wideLayout = useOutletContext<boolean>() === true
+  const panoramic = wideLayout && !onComplete
+  const useVideo = isCreditsVideoEnabled() && !reducedMotion && !panoramic
   const navigate = useNavigate()
   const presentationGroup = onComplete ? 'season-finale' : 'credits'
   const presentationPriority = onComplete
@@ -84,8 +86,8 @@ export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
     url: 'bundled',
   }))
 
-  // Record this choice before committing the render so changing motion back
-  // cannot attach a fresh video and replay the opening of this credits run.
+  // Keep the illustrated timeline for the rest of the run after switching away
+  // from video so a resize or motion setting change cannot replay the opening.
   if (!useVideo && !renderFailed) setRenderFailed(true)
 
   const clearVideoTimeouts = useCallback(() => {
@@ -409,7 +411,7 @@ export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
 
   return (
     <div
-      className={`credits-container${onComplete ? '' : ' credits-container--standalone'}${isExiting ? ' is-exiting' : ''}`}
+      className={`credits-container${onComplete ? '' : ' credits-container--standalone'}${panoramic ? ' credits-container--panoramic' : ''}${isExiting ? ' is-exiting' : ''}`}
       data-presentation-root="credits"
       hidden={!isOwner}
       style={isOwner ? undefined : { display: 'none' }}
@@ -418,10 +420,14 @@ export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
         <div
           className="credits-media"
           data-content-source={contentState.source}
-          data-cinematic-renderer="prerendered-video"
+          data-cinematic-renderer={panoramic ? 'panoramic-scene' : 'prerendered-video'}
           data-video-ready={videoReady && useVideo ? 'true' : 'false'}
         >
-          {renderFailed && <CreditsFallback posterUrl={CREDITS_POSTER_SOURCES[0]} />}
+          {panoramic ? (
+            <div className="credits-panorama" aria-hidden="true" />
+          ) : renderFailed ? (
+            <CreditsFallback posterUrl={CREDITS_POSTER_SOURCES[0]} />
+          ) : null}
           {!renderFailed && (
             <CinematicVideo
               ref={videoRef}
@@ -473,22 +479,6 @@ export default function Credits({ autoPlay = true, onComplete }: CreditsProps) {
             />
           </div>
         </div>
-        {!onComplete && (
-          <aside className="credits-reading-panel" aria-labelledby="credits-reading-title">
-            <h1 id="credits-reading-title">Credits</h1>
-            <ul>
-              {creditCards.map((card) => (
-                <li key={card.id}>
-                  {card.lines.map((line, index) => (
-                    <p key={`${index}-${line.text}`} data-credit-style={line.style}>
-                      {line.text}
-                    </p>
-                  ))}
-                </li>
-              ))}
-            </ul>
-          </aside>
-        )}
       </div>
 
       <button
