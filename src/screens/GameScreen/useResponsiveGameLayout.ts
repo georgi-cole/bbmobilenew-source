@@ -518,7 +518,7 @@ function readViewportInput<TStage extends HTMLElement>(
       : undefined
   const sideBySide =
     wideLayout === 'side-by-side' &&
-    window.matchMedia('(min-width: 960px) and (min-height: 640px)').matches
+    window.matchMedia('(min-width: 960px) and (min-height: 600px)').matches
   const rosterHeight =
     sideBySide && roster && rosterStyle
       ? roster.clientHeight - readPx(rosterStyle.paddingTop) - readPx(rosterStyle.paddingBottom)

@@ -85,7 +85,7 @@ export default function BoxedOut({ seed = 0, participants, participantIds, onFin
   )
   const [handoff, setHandoff] = useState<{ label: string; stage: 'close' | 'open' } | null>(null)
   const handoffTimers = useRef<number[]>([])
-  const arenaRef = useRef<HTMLElement>(null)
+  const arenaRef = useRef<HTMLDivElement>(null)
   const reducedMotion = useReducedMotion() ?? false
   const [numericAnswer, setNumericAnswer] = useState('')
   const [announced, setAnnounced] = useState(false)
@@ -421,7 +421,6 @@ export default function BoxedOut({ seed = 0, participants, participantIds, onFin
 
   return (
     <main
-      ref={arenaRef}
       className={[
         'boxed-out',
         `boxed-out--${game.phase}`,
@@ -441,387 +440,406 @@ export default function BoxedOut({ seed = 0, participants, participantIds, onFin
       data-human-result={humanWasHit ? 'hit' : 'safe'}
       style={rootStyle}
     >
-      <header className="boxed-out__topbar">
-        <span className="boxed-out__logo">
-          THE BIG EYE <span>·</span> BOXPOCALYPSE
-        </span>
-        <span className="boxed-out__round">
-          ROUND {game.round} / {BOXED_OUT_ROUNDS}
-        </span>
-      </header>
-      <div className="boxed-out__status">
-        <div>
-          <span className="boxed-out__stat-label">YOUR LIVES</span>
-          <div
-            className="boxed-out__lives"
-            aria-label={
-              (human ? shownLives[human.id] : 0) + ' of ' + BOXED_OUT_LIVES + ' lives remaining'
-            }
-          >
-            {Array.from({ length: BOXED_OUT_LIVES }, (_, i) => (
-              <span
-                key={i}
-                className={[
-                  human && i < shownLives[human.id] ? 'is-live' : 'is-spent',
-                  reveal &&
-                  revealBeat === 'consequence' &&
-                  humanWasHit &&
-                  human &&
-                  i === game.lives[human.id]
-                    ? 'is-loss'
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              >
-                ◉
-              </span>
-            ))}
-          </div>
-        </div>
-        <div className="boxed-out__status-center">
-          <span className="boxed-out__stat-label">{allOutFinish ? 'FINAL GROUP' : 'STILL IN'}</span>
-          <strong>{allOutFinish ? (latest?.participants.length ?? 0) : shownActive}</strong>
-        </div>
-        <div className="boxed-out__status-right">
-          <span className="boxed-out__stat-label">YOUR SCORE</span>
-          <strong>
-            <ScoreCounter value={human ? shownScores[human.id] : 0} />
-          </strong>
-        </div>
-      </div>
-
-      {(game.phase === 'select' || game.phase === 'reveal') && (
-        <>
-          <div className={`boxed-out__instruction${!reveal && remaining <= 5 ? ' is-urgent' : ''}`}>
-            {reveal
-              ? revealBeat === 'sealing'
-                ? 'CHOICE SEALED'
-                : revealBeat.startsWith('crowd-')
-                  ? 'WHERE DID EVERYONE GO?'
-                  : revealBeat === 'danger'
-                    ? 'THE CROWD HAS A PRICE'
-                    : revealBeat === 'impact'
-                      ? 'JUDGMENT'
-                      : revealBeat === 'consequence'
-                        ? humanWasHit
-                          ? 'ONE LIGHT LOST'
-                          : 'FORTUNE FAVOURS YOU'
-                        : revealBeat === 'elimination'
-                          ? 'THE FALLEN'
-                          : 'ROUND COMPLETE'
-              : humanLocked
-                ? 'Your choice is sealed.'
-                : humanAlive
-                  ? 'Pick a box. Avoid the crowd.'
-                  : 'The contestants are choosing…'}
-            {!reveal && awaitingHuman && <span className="boxed-out__timer">{remaining}s</span>}
-          </div>
-          <motion.div
-            layout="size"
-            className="bo-board"
-            key={game.round}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{
-              layout: { duration: 0.55, ease: [0.16, 1, 0.3, 1] },
-              opacity: { duration: 0.45 },
-            }}
-          >
-            <div
-              className="boxed-out__boxes"
-              data-selection={!reveal ? (selected ?? undefined) : undefined}
-            >
-              {([0, 1, 2] as const).map((box) => (
-                <BoxedOutBox
-                  key={box}
-                  box={box}
-                  value={game.rewards[box]}
-                  selected={
-                    reveal
-                      ? human?.id !== undefined && latest?.picks[human.id] === box
-                      : selected === box
-                  }
-                  locked={reveal || !humanAlive || Boolean(handoff) || humanLocked}
-                  reveal={reveal}
-                  beat={revealBeat}
-                  names={
-                    reveal && latest
-                      ? latest.participants
-                          .filter((id) => latest.picks[id] === box)
-                          .map((id) => players.find((p) => p.id === id)?.name ?? id)
-                      : []
-                  }
-                  occupancy={latest?.occupancy[box]}
-                  exploded={Boolean(reveal && latest?.exploded === box)}
-                  onSelect={() => {
-                    if (selected !== box)
-                      void SoundManager.play('ui:wildcard_select', { volume: 0.4, durationMs: 250 })
-                    const choice = selected === box ? null : box
-                    chosenBoxRef.current = choice
-                    setSelected(choice)
-                  }}
-                />
-              ))}
-            </div>
-            <AnimatePresence>
-              {reveal &&
-                (revealBeat === 'consequence' || revealBeat === 'elimination') &&
-                latest && (
-                  <motion.div
-                    className="bo-event-wrap"
-                    key={revealBeat}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: reducedMotion ? 0 : 0.3 }}
-                  >
-                    <RoundEvent
-                      beat={revealBeat}
-                      hit={humanWasHit}
-                      eliminated={humanWasEliminated}
-                      lives={human ? game.lives[human.id] : 0}
-                      gain={gain}
-                      split={latest.exploded === null}
-                      eliminatedNames={latest.eliminated.map(
-                        (id) => players.find((p) => p.id === id)?.name ?? id
-                      )}
-                    />
-                  </motion.div>
-                )}
-            </AnimatePresence>
-          </motion.div>
-          {game.phase === 'select' && humanLocked && (
-            <p className="bo-locked-note" role="status">
-              Waiting for the other choices to be sealed…
-            </p>
-          )}
-          {game.phase === 'select' && (
-            <BoxedOutReadiness
-              players={game.players.filter((player) => game.lives[player.id] > 0)}
-              readyIds={new Set([...readyAiIds, ...(humanLocked && human ? [human.id] : [])])}
-            />
-          )}
-        </>
-      )}
-
-      {game.phase === 'tiebreak' && question && (
-        <section className="boxed-out__panel">
-          <span className="boxed-out__eyebrow">
-            SUDDEN DEATH · QUESTION {game.questionIndex + 1}
+      <div className="boxed-out__playfield" ref={arenaRef}>
+        <header className="boxed-out__topbar">
+          <span className="boxed-out__logo">
+            THE BIG EYE <span>·</span> BOXPOCALYPSE
           </span>
-          <h2>{question.prompt}</h2>
-          <p>Closest without going over wins. Equal answers are decided by response time.</p>
-          {awaitingTiebreak ? (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault()
-                submitTiebreak()
-              }}
+          <span className="boxed-out__round">
+            ROUND {game.round} / {BOXED_OUT_ROUNDS}
+          </span>
+        </header>
+        <div className="boxed-out__status">
+          <div>
+            <span className="boxed-out__stat-label">YOUR LIVES</span>
+            <div
+              className="boxed-out__lives"
+              aria-label={
+                (human ? shownLives[human.id] : 0) + ' of ' + BOXED_OUT_LIVES + ' lives remaining'
+              }
             >
-              <label htmlFor="boxed-out-number">Your answer</label>
-              <input
-                id="boxed-out-number"
-                type="number"
-                min="0"
-                step="1"
-                inputMode="numeric"
-                value={numericAnswer}
-                onChange={(event) => setNumericAnswer(event.target.value)}
-              />
-              <button className="boxed-out__cta" type="submit" disabled={!numericAnswer.trim()}>
-                LOCK ANSWER
-              </button>
-            </form>
-          ) : (
-            <p>The finalists are answering…</p>
-          )}
-        </section>
-      )}
-
-      {(ended || (allOutFinish && finaleBeat === 'apocalypse')) && (
-        <div
-          className={`bo-final-stage bo-final-stage--${finaleBeat}${reducedMotion ? ' bo-final-stage--reduced-motion' : ''}`}
-        >
-          <div className="bo-final-rays" aria-hidden="true">
-            {Array.from({ length: 9 }, (_, i) => (
-              <i key={i} style={{ '--ray': i } as CSSProperties} />
-            ))}
-          </div>
-          <AnimatePresence>
-            {allOutFinish && finaleBeat === 'apocalypse' && (
-              <motion.div
-                key="boxpocalypse"
-                className="bo-boxpocalypse-flash"
-                role="status"
-                aria-live="assertive"
-                initial={{ opacity: 0, scale: 1.22, filter: 'blur(12px)' }}
-                animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                exit={{ opacity: 0, scale: 0.92, filter: 'blur(6px)' }}
-                transition={{ duration: reducedMotion ? 0 : 0.6, ease: [0.16, 1, 0.3, 1] }}
-              >
-                <span>THE LAST BOXES FALL</span>
-                <strong>BOXPOCALYPSE</strong>
-              </motion.div>
-            )}
-          </AnimatePresence>
-          <AnimatePresence>
-            {finaleBeat === 'judgment' && (
-              <motion.section
-                key="judgment"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: reducedMotion ? 0 : 0.45 }}
-                className="boxed-out__panel boxed-out__judgment"
-                role="status"
-                aria-live="assertive"
-              >
-                <span className="boxed-out__eyebrow">
-                  {allOutFinish ? 'THE LAST GROUP HAS FALLEN' : 'THE EYE WEIGHS THE SCORES'}
-                </span>
-                <span className="boxed-out__judgment-eye" aria-hidden="true">
-                  <EyeGlyph />
-                </span>
-                <h2>{allOutFinish ? 'Every life is gone.' : 'The verdict is sealed.'}</h2>
-                <p>
-                  {allOutFinish
-                    ? `The final group fell in Round ${latest?.round ?? game.round}. Banked score decides the last stand.`
-                    : 'The Eye has counted every life and every point.'}
-                </p>
-              </motion.section>
-            )}
-
-            {finaleBeat === 'winner' && (
-              <motion.section
-                key="winner"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: reducedMotion ? 0 : 0.5 }}
-                className="boxed-out__panel boxed-out__winner"
-                role="status"
-              >
-                <span className="boxed-out__eyebrow">
-                  {allOutFinish ? 'THE LAST STAND SCORE VERDICT' : 'THE BIG EYE DECLARES'}
-                </span>
-                <span className="boxed-out__winner-seal" aria-hidden="true">
-                  <img src={`${BOX_ASSET_BASE}champion-crest.webp`} alt="" draggable={false} />
-                </span>
-                <h2 aria-label={winner?.name ?? 'Winner'}>
-                  {Array.from(winner?.name ?? 'Winner').map((letter, i) => (
-                    <span aria-hidden="true" key={i} style={{ '--letter': i } as CSSProperties}>
-                      {letter === ' ' ? ' ' : letter}
-                    </span>
-                  ))}
-                </h2>
-                <p>
-                  {allOutFinish ? 'LAST STAND CHAMPION' : 'BOXPOCALYPSE CHAMPION'}
-                  {allOutFinish && (
-                    <span className="boxed-out__winner-detail">
-                      Everyone in the final group lost their last life in Round{' '}
-                      {latest?.round ?? game.round}. {winner?.name ?? 'The winner'} had the highest
-                      banked score with{' '}
-                      {game.winnerId ? game.scores[game.winnerId].toLocaleString('en-US') : 0}{' '}
-                      points.
-                    </span>
-                  )}
-                </p>
-                <button
-                  className="boxed-out__cta"
-                  type="button"
-                  disabled={announced || !onFinish}
-                  onClick={() => {
-                    setAnnounced(true)
-                    complete()
-                  }}
-                >
-                  CONTINUE
-                </button>
-              </motion.section>
-            )}
-          </AnimatePresence>
-        </div>
-      )}
-      {((reveal && revealBeat === 'settled') || ended || game.phase === 'tiebreak') && (
-        <motion.section
-          key="standings"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          layout="position"
-          transition={{ duration: reducedMotion ? 0 : 0.5 }}
-          className="boxed-out__leaderboard"
-          aria-label="Contestant standings"
-        >
-          <div className="boxed-out__leaderboard-title">
-            STANDINGS <span>{game.players.length} CONTESTANTS</span>
-          </div>
-          <div className="boxed-out__rankings">
-            {rank.map((id, i) => {
-              const p = players.find((player) => player.id === id)
-              return (
-                <motion.div
-                  key={id}
-                  layout="position"
-                  transition={{ duration: reducedMotion ? 0 : 0.65, ease: [0.2, 0.8, 0.2, 1] }}
+              {Array.from({ length: BOXED_OUT_LIVES }, (_, i) => (
+                <span
+                  key={i}
                   className={[
-                    'boxed-out__ranking',
-                    shownLives[id] === 0 &&
-                    (!reveal ||
-                      !latest?.eliminated.includes(id) ||
-                      reached(revealBeat, 'elimination'))
-                      ? 'is-out'
-                      : '',
-                    ended && finaleBeat === 'winner' && game.winnerId === id ? 'is-champion' : '',
+                    human && i < shownLives[human.id] ? 'is-live' : 'is-spent',
                     reveal &&
                     revealBeat === 'consequence' &&
-                    latest?.exploded !== null &&
-                    latest?.exploded !== undefined &&
-                    latest.picks[id] === latest.exploded
-                      ? 'is-losing-life'
-                      : '',
-                    reveal && revealBeat === 'elimination' && latest?.eliminated.includes(id)
-                      ? 'is-eliminating'
+                    humanWasHit &&
+                    human &&
+                    i === game.lives[human.id]
+                      ? 'is-loss'
                       : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
                 >
-                  <span>{i + 1}</span>
-                  <span className="boxed-out__contestant">
-                    {p?.name ?? id}
-                    {p?.isHuman ? ' (YOU)' : ''}
-                    {shownLives[id] === 0 &&
+                  ◉
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="boxed-out__status-center">
+            <span className="boxed-out__stat-label">
+              {allOutFinish ? 'FINAL GROUP' : 'STILL IN'}
+            </span>
+            <strong>{allOutFinish ? (latest?.participants.length ?? 0) : shownActive}</strong>
+          </div>
+          <div className="boxed-out__status-right">
+            <span className="boxed-out__stat-label">YOUR SCORE</span>
+            <strong>
+              <ScoreCounter value={human ? shownScores[human.id] : 0} />
+            </strong>
+          </div>
+        </div>
+
+        {(game.phase === 'select' || game.phase === 'reveal') && (
+          <>
+            <div
+              className={`boxed-out__instruction${!reveal && remaining <= 5 ? ' is-urgent' : ''}`}
+            >
+              {reveal
+                ? revealBeat === 'sealing'
+                  ? 'CHOICE SEALED'
+                  : revealBeat.startsWith('crowd-')
+                    ? 'WHERE DID EVERYONE GO?'
+                    : revealBeat === 'danger'
+                      ? 'THE CROWD HAS A PRICE'
+                      : revealBeat === 'impact'
+                        ? 'JUDGMENT'
+                        : revealBeat === 'consequence'
+                          ? humanWasHit
+                            ? 'ONE LIGHT LOST'
+                            : 'FORTUNE FAVOURS YOU'
+                          : revealBeat === 'elimination'
+                            ? 'THE FALLEN'
+                            : 'ROUND COMPLETE'
+                : humanLocked
+                  ? 'Your choice is sealed.'
+                  : humanAlive
+                    ? 'Pick a box. Avoid the crowd.'
+                    : 'The contestants are choosing…'}
+              {!reveal && awaitingHuman && <span className="boxed-out__timer">{remaining}s</span>}
+            </div>
+            <motion.div
+              layout="size"
+              className="bo-board"
+              key={game.round}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{
+                layout: { duration: 0.55, ease: [0.16, 1, 0.3, 1] },
+                opacity: { duration: 0.45 },
+              }}
+            >
+              <div
+                className="boxed-out__boxes"
+                data-selection={!reveal ? (selected ?? undefined) : undefined}
+              >
+                {([0, 1, 2] as const).map((box) => (
+                  <BoxedOutBox
+                    key={box}
+                    box={box}
+                    value={game.rewards[box]}
+                    selected={
+                      reveal
+                        ? human?.id !== undefined && latest?.picks[human.id] === box
+                        : selected === box
+                    }
+                    locked={reveal || !humanAlive || Boolean(handoff) || humanLocked}
+                    reveal={reveal}
+                    beat={revealBeat}
+                    names={
+                      reveal && latest
+                        ? latest.participants
+                            .filter((id) => latest.picks[id] === box)
+                            .map((id) => players.find((p) => p.id === id)?.name ?? id)
+                        : []
+                    }
+                    occupancy={latest?.occupancy[box]}
+                    exploded={Boolean(reveal && latest?.exploded === box)}
+                    onSelect={() => {
+                      if (selected !== box)
+                        void SoundManager.play('ui:wildcard_select', {
+                          volume: 0.4,
+                          durationMs: 250,
+                        })
+                      const choice = selected === box ? null : box
+                      chosenBoxRef.current = choice
+                      setSelected(choice)
+                    }}
+                  />
+                ))}
+              </div>
+              <AnimatePresence>
+                {reveal &&
+                  (revealBeat === 'consequence' || revealBeat === 'elimination') &&
+                  latest && (
+                    <motion.div
+                      className="bo-event-wrap"
+                      key={revealBeat}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: reducedMotion ? 0 : 0.3 }}
+                    >
+                      <RoundEvent
+                        beat={revealBeat}
+                        hit={humanWasHit}
+                        eliminated={humanWasEliminated}
+                        lives={human ? game.lives[human.id] : 0}
+                        gain={gain}
+                        split={latest.exploded === null}
+                        eliminatedNames={latest.eliminated.map(
+                          (id) => players.find((p) => p.id === id)?.name ?? id
+                        )}
+                      />
+                    </motion.div>
+                  )}
+              </AnimatePresence>
+            </motion.div>
+            {game.phase === 'select' && humanLocked && (
+              <p className="bo-locked-note" role="status">
+                Waiting for the other choices to be sealed…
+              </p>
+            )}
+            {game.phase === 'select' && (
+              <BoxedOutReadiness
+                players={game.players.filter((player) => game.lives[player.id] > 0)}
+                readyIds={new Set([...readyAiIds, ...(humanLocked && human ? [human.id] : [])])}
+              />
+            )}
+          </>
+        )}
+
+        {game.phase === 'tiebreak' && question && (
+          <section className="boxed-out__panel">
+            <span className="boxed-out__eyebrow">
+              SUDDEN DEATH · QUESTION {game.questionIndex + 1}
+            </span>
+            <h2>{question.prompt}</h2>
+            <p>Closest without going over wins. Equal answers are decided by response time.</p>
+            {awaitingTiebreak ? (
+              <form
+                id="boxed-out-tiebreak"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  submitTiebreak()
+                }}
+              >
+                <label htmlFor="boxed-out-number">Your answer</label>
+                <input
+                  id="boxed-out-number"
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="numeric"
+                  value={numericAnswer}
+                  onChange={(event) => setNumericAnswer(event.target.value)}
+                />
+              </form>
+            ) : (
+              <p>The finalists are answering…</p>
+            )}
+          </section>
+        )}
+
+        {(ended || (allOutFinish && finaleBeat === 'apocalypse')) && (
+          <div
+            className={`bo-final-stage bo-final-stage--${finaleBeat}${reducedMotion ? ' bo-final-stage--reduced-motion' : ''}`}
+          >
+            <div className="bo-final-rays" aria-hidden="true">
+              {Array.from({ length: 9 }, (_, i) => (
+                <i key={i} style={{ '--ray': i } as CSSProperties} />
+              ))}
+            </div>
+            <AnimatePresence>
+              {allOutFinish && finaleBeat === 'apocalypse' && (
+                <motion.div
+                  key="boxpocalypse"
+                  className="bo-boxpocalypse-flash"
+                  role="status"
+                  aria-live="assertive"
+                  initial={{ opacity: 0, scale: 1.22, filter: 'blur(12px)' }}
+                  animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+                  exit={{ opacity: 0, scale: 0.92, filter: 'blur(6px)' }}
+                  transition={{ duration: reducedMotion ? 0 : 0.6, ease: [0.16, 1, 0.3, 1] }}
+                >
+                  <span>THE LAST BOXES FALL</span>
+                  <strong>BOXPOCALYPSE</strong>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <AnimatePresence>
+              {finaleBeat === 'judgment' && (
+                <motion.section
+                  key="judgment"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: reducedMotion ? 0 : 0.45 }}
+                  className="boxed-out__panel boxed-out__judgment"
+                  role="status"
+                  aria-live="assertive"
+                >
+                  <span className="boxed-out__eyebrow">
+                    {allOutFinish ? 'THE LAST GROUP HAS FALLEN' : 'THE EYE WEIGHS THE SCORES'}
+                  </span>
+                  <span className="boxed-out__judgment-eye" aria-hidden="true">
+                    <EyeGlyph />
+                  </span>
+                  <h2>{allOutFinish ? 'Every life is gone.' : 'The verdict is sealed.'}</h2>
+                  <p>
+                    {allOutFinish
+                      ? `The final group fell in Round ${latest?.round ?? game.round}. Banked score decides the last stand.`
+                      : 'The Eye has counted every life and every point.'}
+                  </p>
+                </motion.section>
+              )}
+
+              {finaleBeat === 'winner' && (
+                <motion.section
+                  key="winner"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: reducedMotion ? 0 : 0.5 }}
+                  className="boxed-out__panel boxed-out__winner"
+                  role="status"
+                >
+                  <span className="boxed-out__eyebrow">
+                    {allOutFinish ? 'THE LAST STAND SCORE VERDICT' : 'THE BIG EYE DECLARES'}
+                  </span>
+                  <span className="boxed-out__winner-seal" aria-hidden="true">
+                    <img src={`${BOX_ASSET_BASE}champion-crest.webp`} alt="" draggable={false} />
+                  </span>
+                  <h2 aria-label={winner?.name ?? 'Winner'}>
+                    {Array.from(winner?.name ?? 'Winner').map((letter, i) => (
+                      <span aria-hidden="true" key={i} style={{ '--letter': i } as CSSProperties}>
+                        {letter === ' ' ? ' ' : letter}
+                      </span>
+                    ))}
+                  </h2>
+                  <p>
+                    {allOutFinish ? 'LAST STAND CHAMPION' : 'BOXPOCALYPSE CHAMPION'}
+                    {allOutFinish && (
+                      <span className="boxed-out__winner-detail">
+                        Everyone in the final group lost their last life in Round{' '}
+                        {latest?.round ?? game.round}. {winner?.name ?? 'The winner'} had the
+                        highest banked score with{' '}
+                        {game.winnerId ? game.scores[game.winnerId].toLocaleString('en-US') : 0}{' '}
+                        points.
+                      </span>
+                    )}
+                  </p>
+                  <button
+                    className="boxed-out__cta"
+                    type="button"
+                    disabled={announced || !onFinish}
+                    onClick={() => {
+                      setAnnounced(true)
+                      complete()
+                    }}
+                  >
+                    CONTINUE
+                  </button>
+                </motion.section>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+        {((reveal && revealBeat === 'settled') || ended || game.phase === 'tiebreak') && (
+          <motion.section
+            key="standings"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            layout="position"
+            transition={{ duration: reducedMotion ? 0 : 0.5 }}
+            className="boxed-out__leaderboard"
+            aria-label="Contestant standings"
+          >
+            <div className="boxed-out__leaderboard-title">
+              STANDINGS <span>{game.players.length} CONTESTANTS</span>
+            </div>
+            <div className="boxed-out__rankings">
+              {rank.map((id, i) => {
+                const p = players.find((player) => player.id === id)
+                return (
+                  <motion.div
+                    key={id}
+                    layout="position"
+                    transition={{ duration: reducedMotion ? 0 : 0.65, ease: [0.2, 0.8, 0.2, 1] }}
+                    className={[
+                      'boxed-out__ranking',
+                      shownLives[id] === 0 &&
                       (!reveal ||
                         !latest?.eliminated.includes(id) ||
-                        reached(revealBeat, 'elimination')) && (
-                        <span className="boxed-out__eliminated-stamp">OUT</span>
+                        reached(revealBeat, 'elimination'))
+                        ? 'is-out'
+                        : '',
+                      ended && finaleBeat === 'winner' && game.winnerId === id ? 'is-champion' : '',
+                      reveal &&
+                      revealBeat === 'consequence' &&
+                      latest?.exploded !== null &&
+                      latest?.exploded !== undefined &&
+                      latest.picks[id] === latest.exploded
+                        ? 'is-losing-life'
+                        : '',
+                      reveal && revealBeat === 'elimination' && latest?.eliminated.includes(id)
+                        ? 'is-eliminating'
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    <span>{i + 1}</span>
+                    <span className="boxed-out__contestant">
+                      {p?.name ?? id}
+                      {p?.isHuman ? ' (YOU)' : ''}
+                      {shownLives[id] === 0 &&
+                        (!reveal ||
+                          !latest?.eliminated.includes(id) ||
+                          reached(revealBeat, 'elimination')) && (
+                          <span className="boxed-out__eliminated-stamp">OUT</span>
+                        )}
+                      {ended && finaleBeat === 'winner' && game.winnerId === id && (
+                        <span className="boxed-out__champion-stamp">WIN</span>
                       )}
-                    {ended && finaleBeat === 'winner' && game.winnerId === id && (
-                      <span className="boxed-out__champion-stamp">WIN</span>
-                    )}
-                  </span>
-                  <span className="boxed-out__rank-lives">
-                    {'◉'.repeat(shownLives[id])}
-                    {'○'.repeat(BOXED_OUT_LIVES - shownLives[id])}
-                  </span>
-                  <strong>
-                    <ScoreCounter value={shownScores[id]} />
-                  </strong>
-                </motion.div>
-              )
-            })}
-          </div>
-        </motion.section>
-      )}
-      {!humanAlive && !ended && game.phase !== 'reveal' && (
-        <button
-          className="boxed-out__secondary"
-          type="button"
-          onClick={() => setGame((current) => (current ? autoFinishBoxedOut(current) : current))}
-        >
-          SKIP TO FINAL VERDICT
-        </button>
+                    </span>
+                    <span className="boxed-out__rank-lives">
+                      {'◉'.repeat(shownLives[id])}
+                      {'○'.repeat(BOXED_OUT_LIVES - shownLives[id])}
+                    </span>
+                    <strong>
+                      <ScoreCounter value={shownScores[id]} />
+                    </strong>
+                  </motion.div>
+                )
+              })}
+            </div>
+          </motion.section>
+        )}
+        {!humanAlive && !ended && game.phase !== 'reveal' && (
+          <button
+            className="boxed-out__secondary"
+            type="button"
+            onClick={() => setGame((current) => (current ? autoFinishBoxedOut(current) : current))}
+          >
+            SKIP TO FINAL VERDICT
+          </button>
+        )}
+      </div>
+      {game.phase === 'tiebreak' && question && awaitingTiebreak && (
+        <div className="boxed-out__actions">
+          <button
+            className="boxed-out__cta"
+            type="submit"
+            form="boxed-out-tiebreak"
+            disabled={!numericAnswer.trim()}
+          >
+            LOCK ANSWER
+          </button>
+        </div>
       )}
       {(canLock || canAdvance) && (
         <div className={`boxed-out__actions${canAdvance ? ' boxed-out__actions--results' : ''}`}>

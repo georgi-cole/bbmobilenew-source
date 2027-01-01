@@ -119,6 +119,11 @@
     height: 4.25rem;
   }
 
+  .app-shell--wide-player .diary-room__submit {
+    min-height: 44px;
+    min-width: 88px;
+  }
+
   .app-shell--wide-player .diary-room__locked {
     width: 100%;
     max-width: 34rem;

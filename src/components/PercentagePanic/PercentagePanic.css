@@ -15,7 +15,7 @@
     max(0.5rem, var(--minigame-safe-padding-right, 0.5rem))
     max(0.5rem, var(--minigame-safe-padding-bottom, 0.5rem))
     max(0.5rem, var(--minigame-safe-padding-left, 0.5rem));
-  overflow: auto;
+  overflow: hidden;
   color: #f5edff;
   font-family: inherit;
 }
@@ -107,14 +107,42 @@
   right: 0;
   transform: rotate(28deg);
 }
+.pp-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
 .pp-stage {
   width: 100%;
-  min-height: 100%;
-  margin: auto;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
   padding: 0.65rem;
   display: grid;
-  align-content: center;
+  align-content: safe center;
   gap: 0.8rem;
+}
+
+.pp-controls {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: center;
+  padding: 0.45rem 0.65rem;
+  border-top: 1px solid #9a78c84d;
+  border-radius: 0 0 1rem 1rem;
+  background: #100d20;
+}
+
+.pp-controls:empty {
+  display: none;
+}
+
+.pp-controls > .pp-primary {
+  width: min(100%, 20rem);
 }
 .pp-header {
   display: flex;
@@ -1256,7 +1284,7 @@
   }
 }
 
-@media (min-width: 960px) and (min-height: 640px) {
+@media (min-width: 960px) and (min-height: 600px) {
   .app-shell--wide-player .minigame-host:has(.minigame-competition-header) .pp-header > div {
     display: none;
   }

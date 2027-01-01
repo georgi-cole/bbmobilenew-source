@@ -578,7 +578,7 @@ export default function Store() {
             <p>Three distinct ways to change how the season plays.</p>
           </div>
 
-          <div className="vip-store__product-grid vip-store__product-grid--featured">
+          <div className="vip-store__product-grid vip-store__product-grid--featured vip-store__product-grid--game-modes">
             {GAME_MODE_PRODUCT_KEYS.map((productKey) => {
               const definition = getStoreProductDefinition(productKey)
               const product = storeState.products[productKey]
@@ -683,14 +683,17 @@ export default function Store() {
       )}
 
       {activeShelf === 'extras' && (
-        <section className="vip-store__standalone" aria-labelledby="extras-title">
+        <section
+          className="vip-store__standalone vip-store__standalone--extras"
+          aria-labelledby="extras-title"
+        >
           <div className="vip-store__section-heading">
             <p className="vip-store__eyebrow">Finish your setup</p>
             <h2 id="extras-title">Extras</h2>
             <p>Premium challenges, fewer interruptions, and extra Survival recoveries.</p>
           </div>
 
-          <div className="vip-store__product-grid">
+          <div className="vip-store__product-grid vip-store__product-grid--extras">
             {UTILITY_PRODUCT_KEYS.map((productKey) => {
               const definition = getStoreProductDefinition(productKey)
               const product = storeState.products[productKey]
@@ -713,7 +716,10 @@ export default function Store() {
                   <span className="vip-store__product-copy">
                     <span className="vip-store__product-title">{definition.title}</span>
                     <span className="vip-store__product-description">
-                      {definition.shortTagline}
+                      <span className="vip-store__product-tagline">{definition.shortTagline}</span>
+                      <span className="vip-store__product-details">
+                        {definition.fullDescription}
+                      </span>
                     </span>
                   </span>
                   <span className="vip-store__product-footer">
@@ -726,6 +732,9 @@ export default function Store() {
                             ? 'Owned'
                             : product?.price || 'Price unavailable'}
                     </strong>
+                    <span className="vip-store__product-details-link" aria-hidden="true">
+                      View details <span aria-hidden="true">›</span>
+                    </span>
                   </span>
                 </button>
               )

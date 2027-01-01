@@ -10,6 +10,11 @@ import { openProfileCreationForm, skipHouseWelcome, skipOpeningTour } from './su
 
 test.use({ reducedMotion: 'reduce', deviceScaleFactor: 1 })
 
+const eeePadViewports = [
+  { width: 1280, height: 624 },
+  { width: 800, height: 1096 },
+]
+
 function visibleHitPoint(locator: Locator) {
   return locator.evaluate((element) => {
     const rect = element.getBoundingClientRect()
@@ -93,6 +98,7 @@ test('Classic reflows from tablet portrait to a wide browser and back to a phone
 
   for (const viewport of [
     { width: 1024, height: 768 },
+    { width: 1280, height: 624 },
     { width: 1440, height: 900 },
   ]) {
     await page.setViewportSize(viewport)
@@ -294,9 +300,17 @@ test('Percentage Panic fits the question, all contestants and lock button on tab
   await expect(lock).toBeInViewport()
   await expect.poll(() => visibleHitPoint(lock)).not.toBeNull()
   expect(await roster.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-  await page.setViewportSize({ width: 960, height: 640 })
+  for (const viewport of eeePadViewports) {
+    await page.setViewportSize(viewport)
+    await expect(lock).toBeInViewport({ ratio: 0.99 })
+    await expect.poll(() => visibleHitPoint(lock)).not.toBeNull()
+  }
+  await clickVisibleCenter(page, lock)
+  const next = studio.getByRole('button', { name: 'Next round' })
+  await expect(next).toBeInViewport({ ratio: 0.99, timeout: 15_000 })
+  await page.setViewportSize(eeePadViewports[0])
+  await clickVisibleCenter(page, next)
   await expect(lock).toBeInViewport()
-  await expect.poll(() => visibleHitPoint(lock)).not.toBeNull()
 })
 
 test('Boxpocalypse keeps the next round reachable on a short tablet', async ({ page }) => {
@@ -312,14 +326,66 @@ test('Boxpocalypse keeps the next round reachable on a short tablet', async ({ p
   await expect(nextRound).toBeInViewport({ ratio: 0.99, timeout: 15_000 })
   await expect.poll(() => visibleHitPoint(nextRound)).not.toBeNull()
 
-  await page.setViewportSize({ width: 1024, height: 548 })
-  await expect(nextRound).toBeInViewport({ ratio: 0.99 })
-  await expect(arena).toHaveCSS('overflow-y', 'auto')
-  await arena.evaluate((element) => element.scrollBy({ top: 340, behavior: 'instant' }))
-  await expect.poll(() => arena.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+  for (const viewport of [...eeePadViewports, { width: 1024, height: 548 }]) {
+    await page.setViewportSize(viewport)
+    await expect(nextRound).toBeInViewport({ ratio: 0.99 })
+    await expect.poll(() => visibleHitPoint(nextRound)).not.toBeNull()
+  }
+  const playfield = arena.locator('.boxed-out__playfield')
+  await expect(playfield).toHaveCSS('overflow-y', 'auto')
+  await playfield.evaluate((element) => element.scrollBy({ top: 340, behavior: 'instant' }))
+  await expect.poll(() => playfield.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
   await clickVisibleCenter(page, nextRound)
   await expect(arena.locator('.boxed-out__round')).toHaveText('ROUND 2 / 10')
   await expect(arena.getByRole('button', { name: /^Box A:/ })).toBeEnabled()
+})
+
+test('the required elimination vote stays tappable when rotating the Eee Pad', async ({ page }) => {
+  await page.setViewportSize(eeePadViewports[0])
+  await page.goto('./')
+  await page.getByRole('navigation', { name: 'Main menu' }).waitFor()
+  await closeDebugPanelIfOpen(page)
+  const moduleBase = new URL('./', page.url()).href
+  await page.evaluate(async (base) => {
+    const { store } = await import(`${base}src/store/store.ts`)
+    const { createInitialGameState, hydrateGame } = await import(`${base}src/store/gameSlice.ts`)
+    const game = createInitialGameState({ seed: 8312 })
+    const nomineeIds = game.players
+      .filter((player: { isUser: boolean }) => !player.isUser)
+      .slice(2, 4)
+      .map((player: { id: string }) => player.id)
+    store.dispatch(
+      hydrateGame({
+        ...game,
+        status: 'active',
+        phase: 'live_vote',
+        nomineeIds,
+        awaitingHumanVote: true,
+      })
+    )
+    window.location.hash = '/diary-room'
+  }, moduleBase)
+
+  const room = page.getByTestId('required-confessional-shell')
+  const choices = page.getByRole('group', { name: 'Elimination vote', exact: true })
+  const nominees = choices.getByRole('button')
+  const confirm = page.getByRole('button', { name: 'Confirm', exact: true })
+  await expect(room).toBeVisible()
+  await expect(nominees).toHaveCount(2)
+  await expect(confirm).toBeDisabled()
+  for (const [index, viewport] of eeePadViewports.entries()) {
+    await page.setViewportSize(viewport)
+    for (const nominee of await nominees.all()) {
+      await expect(nominee).toBeInViewport({ ratio: 0.99 })
+      await expect.poll(() => visibleHitPoint(nominee)).not.toBeNull()
+    }
+    await clickVisibleCenter(page, nominees.nth(index))
+    await expect(confirm).toBeEnabled()
+    await expect(confirm).toBeInViewport({ ratio: 0.99 })
+    await expect.poll(() => visibleHitPoint(confirm)).not.toBeNull()
+  }
+  await clickVisibleCenter(page, confirm)
+  await expect.poll(async () => (await readAppState(page)).game.awaitingHumanVote).toBe(false)
 })
 
 test('the rules handbook places the broadcast and reference side by side on desktop', async ({
@@ -578,8 +644,7 @@ test('home destinations use their tablet layouts and preserve phone controls', a
     await marketplace.getByRole('button', { name: category, exact: true }).click()
     if (category === 'Game Modes' || category === 'Expansion') {
       const firstProduct = store.getByRole('button', { name: /^Open / }).first()
-      const productBounds = (await firstProduct.boundingBox())!
-      expect(productBounds.height).toBeGreaterThan(frame.height * 0.5)
+      await expect(firstProduct).toBeInViewport({ ratio: 0.99 })
       await expect(firstProduct.locator('.vip-store__product-details')).toBeVisible()
     }
     await expect
@@ -587,6 +652,18 @@ test('home destinations use their tablet layouts and preserve phone controls', a
       .toBeLessThanOrEqual(1)
   }
 
+  await page.setViewportSize(eeePadViewports[0])
+  for (const category of ['Game Modes', 'Extras']) {
+    await marketplace.getByRole('button', { name: category, exact: true }).click()
+    for (const product of await store.getByRole('button', { name: /^Open / }).all()) {
+      await expect(product).toBeInViewport({ ratio: 0.99 })
+      await expect(product.locator('.vip-store__product-details')).toBeVisible()
+    }
+    await expect
+      .poll(() => store.evaluate((el) => el.scrollHeight - el.clientHeight))
+      .toBeLessThanOrEqual(1)
+  }
+  await marketplace.getByRole('button', { name: 'Powers', exact: true }).click()
   await page.setViewportSize({ width: 960, height: 640 })
   await expect(store).toBeVisible()
   await expect

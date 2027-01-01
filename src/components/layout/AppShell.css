@@ -110,7 +110,7 @@ body:has(.game-screen-shell) .app-shell {
   }
 }
 
-@media (min-width: 960px) and (min-height: 640px) {
+@media (min-width: 960px) and (min-height: 600px) {
   .app-shell--wide-game {
     --game-frame-top: max(16px, var(--app-safe-area-top, 0px));
     --game-frame-bottom: max(16px, var(--safe-bottom, 0px));
