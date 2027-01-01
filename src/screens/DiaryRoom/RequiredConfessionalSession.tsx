@@ -34,6 +34,8 @@ interface Props {
 interface CompletedDecisionState {
   decision: ActiveConfessionalDecision
   presentation: RequiredConfessionalPresentation
+  summary: string
+  playerIds: readonly string[]
 }
 
 const CLASSIC_ENTRY_MS = 1320
@@ -62,7 +64,6 @@ export default function RequiredConfessionalSession({
     ActiveConfessionalDecision['type'] | null
   >(decision?.type ?? null)
   const [completedDecision, setCompletedDecision] = useState<CompletedDecisionState | null>(null)
-  const [completedSummary, setCompletedSummary] = useState<string | null>(null)
   const cinematicNavigationAllowed = useRef(false)
   const navigationBlocker = useBlocker(
     ({ nextLocation }) =>
@@ -76,14 +77,9 @@ export default function RequiredConfessionalSession({
   const displayDecision = decision ?? completedDecision?.decision ?? null
   const displayPresentation = presentation ?? completedDecision?.presentation ?? null
   const decisionComplete = decision === null && completedDecision !== null
-  const confirmedPlayers = useMemo(() => {
-    if (!completedSummary) return []
-    return game.players.filter((player) =>
-      new RegExp(`\\b${player.name.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\b`, 'i').test(
-        completedSummary
-      )
-    )
-  }, [completedSummary, game.players])
+  const confirmedPlayers = [...new Set(completedDecision?.playerIds)].flatMap((id) =>
+    game.players.filter((player) => player.id === id)
+  )
 
   const entryDuration = survival ? SURVIVAL_ENTRY_MS : CLASSIC_ENTRY_MS
 
@@ -202,62 +198,67 @@ export default function RequiredConfessionalSession({
                   <strong className="required-confessional__decision-title">
                     {displayPresentation.title}
                   </strong>
-                  <span className="diary-room__bubble-text">{displayPresentation.prompt}</span>
+                  {!decisionComplete && (
+                    <span className="diary-room__bubble-text">{displayPresentation.prompt}</span>
+                  )}
                   {isPracticeDayRuntime && !decisionComplete && (
                     <div data-practice-decision-coach />
                   )}
 
-                  {decisionComplete ? (
+                  {decisionComplete && completedDecision ? (
                     <section
-                      className={`required-confessional__decision-reveal${completedDecision?.decision.type === 'eviction_vote' ? ' required-confessional__decision-reveal--elimination' : ''}`}
+                      className={`required-confessional__decision-reveal${VOTE_DECISION_TYPES.has(completedDecision.decision.type) ? ' required-confessional__decision-reveal--elimination' : ''}`}
                       aria-label="Confirmed decision"
                     >
-                      <span className="required-confessional__decision-reveal-label">
-                        {completedDecision?.decision.type === 'eviction_vote'
-                          ? 'Ballot sealed'
-                          : '✓ Locked in'}
-                      </span>
-                      <p className="required-confessional__decision-complete required-confessional__decision-complete--summary">
-                        {completedSummary ?? 'Your choice has been recorded.'}
-                      </p>
-                      {confirmedPlayers.length > 0 && (
-                        <div
-                          className="required-confessional__confirmed-players"
-                          aria-label="Confirmed selection"
-                        >
-                          {confirmedPlayers.map((player) => {
-                            return (
-                              <div
+                      <div className="required-confessional__receipt">
+                        {confirmedPlayers.length > 0 && (
+                          <div
+                            className="required-confessional__confirmed-players"
+                            aria-hidden="true"
+                          >
+                            {confirmedPlayers.map((player) => (
+                              <PlayerAvatar
                                 key={player.id}
-                                className="required-confessional__confirmed-player"
-                              >
-                                <PlayerAvatar
-                                  player={player}
-                                  size="sm"
-                                  showRelationshipOutline={false}
-                                />
-                                <span>{player.name}</span>
-                              </div>
-                            )
-                          })}
+                                player={player}
+                                size="lg"
+                                showRelationshipOutline={false}
+                                showEvictedStyle={false}
+                              />
+                            ))}
+                          </div>
+                        )}
+                        <div className="required-confessional__receipt-copy">
+                          <span className="required-confessional__decision-reveal-label">
+                            {VOTE_DECISION_TYPES.has(completedDecision.decision.type)
+                              ? 'Ballot sealed'
+                              : 'Locked in'}
+                          </span>
+                          <p className="required-confessional__receipt-summary">
+                            {completedDecision.summary}
+                          </p>
                         </div>
-                      )}
-                      <p className="required-confessional__decision-complete required-confessional__decision-complete--return">
-                        Return to the Hub to continue the ceremony.
-                      </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="required-confessional__receipt-return"
+                        onClick={handleReturnToGame}
+                      >
+                        Continue ceremony
+                      </button>
                     </section>
                   ) : (
                     <RequiredConfessionalDecision
                       key={displayPresentation.key}
                       decision={displayDecision}
                       presentation={displayPresentation}
-                      onDecisionCommitted={(summary) => {
+                      onDecisionCommitted={(summary, playerIds = []) => {
                         setLastReturnCue(displayPresentation.returnCue)
                         setLastDecisionType(displayDecision.type)
-                        setCompletedSummary(summary)
                         setCompletedDecision({
                           decision: displayDecision,
                           presentation: displayPresentation,
+                          summary,
+                          playerIds,
                         })
                         if (VOTE_DECISION_TYPES.has(displayDecision.type)) {
                           dispatch(setConfessionalMusicMode('vote-committed'))

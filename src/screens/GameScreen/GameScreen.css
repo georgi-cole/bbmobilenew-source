@@ -409,7 +409,89 @@ html.is-capacitor-ios .game-screen {
     --daily-tv-surface:
       linear-gradient(180deg, #100c121a 20%, #120c1452 53%, #100a13ec 100%),
       url('/assets/cinematic-backgrounds/rules-hub-morning.webp') left bottom / cover no-repeat;
-    background: var(--daily-tv-surface);
+    background: var(--daily-tv-surface) !important;
+  }
+
+  .app-shell--wide-player
+    .game-screen-shell[data-game-mode='classic']:not(.game-screen--cupid-active)
+    .tv-zone__viewport--daily-transition:not(.tv-zone__viewport--weekend):has(
+      .tv-zone__daily-card .tv-zone__now:not(.tv-zone__now--hidden, .tv-zone__now--depression-shock)
+    )
+    .tv-zone__daily-atmosphere {
+    /* Match the photograph's exact cover crop so the mullions and furniture stay in front. */
+    -webkit-mask: url('/assets/cinematic-backgrounds/rules-hub-window-mask.svg') left bottom / cover
+      no-repeat;
+    mask: url('/assets/cinematic-backgrounds/rules-hub-window-mask.svg') left bottom / cover
+      no-repeat;
+    background:
+      var(--window-phenomenon, none),
+      linear-gradient(
+        180deg,
+        var(--window-sky, #778b9cbb) 16%,
+        var(--window-haze, #68798a5c) 70%,
+        transparent
+      );
+  }
+
+  .tv-zone__daily-atmosphere:is(
+    .tv-zone__daily-atmosphere--sunny,
+    .tv-zone__daily-atmosphere--mostly_sunny
+  ) {
+    --window-sky: #729cca2b;
+    --window-haze: #8eb6e418;
+  }
+
+  .tv-zone__daily-atmosphere:is(
+    .tv-zone__daily-atmosphere--overcast,
+    .tv-zone__daily-atmosphere--drizzle,
+    .tv-zone__daily-atmosphere--light_showers,
+    .tv-zone__daily-atmosphere--rainy
+  ) {
+    --window-sky: #5c6e7bf2;
+    --window-haze: #627586c2;
+  }
+
+  .tv-zone__daily-atmosphere:is(
+    .tv-zone__daily-atmosphere--heavy_rain,
+    .tv-zone__daily-atmosphere--stormy
+  ) {
+    --window-sky: #233344f8;
+    --window-haze: #384957ce;
+  }
+
+  .tv-zone__daily-atmosphere:is(
+    .tv-zone__daily-atmosphere--misty,
+    .tv-zone__daily-atmosphere--foggy,
+    .tv-zone__daily-atmosphere--snow_showers,
+    .tv-zone__daily-atmosphere--snowy
+  ) {
+    --window-sky: #adbfcbf2;
+    --window-haze: #c3ced4b8;
+  }
+
+  .tv-zone__daily-atmosphere--sunset {
+    --window-sky: #653e6880;
+    --window-haze: #db69489c;
+  }
+
+  .tv-zone__daily-atmosphere--starry {
+    --window-sky: #161831fa;
+    --window-haze: #272948e6;
+  }
+
+  .tv-zone__daily-atmosphere--rainbow {
+    --window-sky: #8ca4bc8c;
+    --window-haze: #a7bcca4d;
+    --window-phenomenon: radial-gradient(
+      ellipse at 65% 54%,
+      transparent 42%,
+      #a594ff5c 43%,
+      #72caff66 44%,
+      #8bdd9f70 45%,
+      #ffe18d78 46%,
+      #ff997e73 47%,
+      transparent 48%
+    );
   }
 
   .app-shell--wide-player

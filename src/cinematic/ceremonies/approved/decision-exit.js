@@ -253,8 +253,16 @@ export function animateDecisionScene(
             [850, 1, 'translateX(0) translateY(0) scale(1)', 'cubic-bezier(.45,0,.25,1)'],
             [1750, 1, 'translateX(8%) translateY(2%) scale(1.18)'],
             [2250, 1, 'translateX(8%) translateY(2%) scale(1.18)', 'cubic-bezier(.45,0,.25,1)'],
-            [3150, 1, 'translateX(-24%) translateY(5%) scale(1.42)'],
-            [e, 1, 'translateX(-27%) translateY(6%) scale(1.5)'],
+            [
+              3150,
+              1,
+              'translateX(var(--decision-verdict-pan, -24%)) translateY(5%) scale(var(--decision-verdict-zoom, 1.42))',
+            ],
+            [
+              e,
+              1,
+              'translateX(var(--decision-verdict-pan, -27%)) translateY(6%) scale(var(--decision-verdict-zoom, 1.5))',
+            ],
           ]
         : [
             [0, 1, 'translateY(2%) scale(1.13)', smooth],
@@ -411,7 +419,7 @@ export function animateDecisionScene(
     [0, 1, 'scale(1.02)'],
     [e + 3300, 1, 'scale(1.02)'],
     [e + 3900, 1, 'scale(1.05)', 'cubic-bezier(.6,.05,.55,1)'],
-    [z + 140, 1, 'scale(4.8)'],
+    [z + 140, 1, 'scale(var(--exit-door-push, 4.8))'],
   ])
   hold('.exit-light', [
     [0, 0.5],

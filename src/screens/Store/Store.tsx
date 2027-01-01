@@ -45,6 +45,9 @@ import {
   TEMPORARY_STORE_UNLOCKS_ENABLED,
 } from '../../vip/effectiveEntitlements'
 import { resolveVipUpgradeOffer } from '../../vip/vipUpgrade'
+import { LOCAL_WEB_STORE_SANDBOX } from '../../config/localWebStoreSandbox'
+import { resetLocalWebStoreEntitlements } from '../../vip/vipStorage'
+import { resetLocalWebSurvivalRuns } from '../../vip/survivalRunStorage'
 import { trackProductEvent } from '../../services/liveOps/productTelemetry'
 import { classifyPurchaseFailure } from '../../vip/purchaseFailureReason'
 import { RealityModePreviewContext } from '../../vip/realityModePreviewContext'
@@ -187,6 +190,27 @@ export default function Store() {
     navigate({ search: params.toString() }, { replace: true, state: location.state })
   }
 
+  async function resetTestPurchases() {
+    if (
+      !LOCAL_WEB_STORE_SANDBOX ||
+      busy ||
+      purchaseLockRef.current ||
+      !window.confirm('Reset VIP, add-ons and Survival credits in this test store?')
+    )
+      return
+    purchaseLockRef.current = true
+    try {
+      await resetLocalWebSurvivalRuns()
+      resetLocalWebStoreEntitlements()
+      await dispatch(initializeVip()).unwrap()
+      setNotice('Test purchases reset.')
+    } catch (error) {
+      setNotice(typeof error === 'string' ? error : 'Test purchases could not be reset.')
+    } finally {
+      purchaseLockRef.current = false
+    }
+  }
+
   async function handlePurchase(productKey: StoreProductKey) {
     if (purchaseLockRef.current || busy || ownsProduct(productKey)) return
     purchaseLockRef.current = true
@@ -208,7 +232,11 @@ export default function Store() {
         if (productKey === 'dramaMode' || productKey === 'vip') {
           dispatch(setGameUX({ dramaMode: true }))
         }
-        setNotice(`${definition.title} is now permanently unlocked and active.`)
+        setNotice(
+          LOCAL_WEB_STORE_SANDBOX
+            ? `Test purchase complete. ${definition.title} is unlocked in this browser.`
+            : `${definition.title} is now permanently unlocked and active.`
+        )
         if (productKey === 'vip' && result.payload.isActive) {
           closeProduct()
           requestCinematicPack()
@@ -334,7 +362,9 @@ export default function Store() {
     <main className="vip-store">
       <header className="vip-store__header">
         <h1>BIGEYE MARKETFACE</h1>
-        {developerAccess ? (
+        {LOCAL_WEB_STORE_SANDBOX ? (
+          <span className="vip-store__active-badge">Test Store · No Charge</span>
+        ) : developerAccess ? (
           <span className="vip-store__active-badge">VIP Dev Access</span>
         ) : (
           storeState.isActive && <span className="vip-store__active-badge">VIP Owned</span>
@@ -760,6 +790,16 @@ export default function Store() {
                   ? 'Reconnect to Store'
                   : 'Restore Purchases'}
           </button>
+          {LOCAL_WEB_STORE_SANDBOX && (
+            <button
+              type="button"
+              className="vip-store__restore"
+              onClick={() => void resetTestPurchases()}
+              disabled={busy}
+            >
+              Reset test purchases
+            </button>
+          )}
 
           {!developerAccess && !storeState.billingAvailable && storeState.status !== 'loading' && (
             <p className="vip-store__availability">
@@ -786,8 +826,9 @@ export default function Store() {
 
       {activeShelf === 'all-access' && (
         <p className="vip-store__terms">
-          These are one-time, non-consumable purchases charged to your Apple or Google account. Use
-          Restore Purchases after reinstalling or moving to another device.{' '}
+          {LOCAL_WEB_STORE_SANDBOX
+            ? 'Purchases are simulated and stay in this browser. No payment is collected.'
+            : 'These are one-time, non-consumable purchases charged to your Apple or Google account. Use Restore Purchases after reinstalling or moving to another device.'}{' '}
           <button type="button" onClick={() => navigate('/legal')}>
             Privacy and terms
           </button>

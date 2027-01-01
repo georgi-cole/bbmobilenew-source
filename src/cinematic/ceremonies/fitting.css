@@ -504,14 +504,16 @@
   width: 44%;
 }
 .nom-calibrated {
+  --nom-floor: 60.1cqh;
   container-type: size;
 }
 .c-nominations.nom-calibrated .nom-pod {
   top: 0;
   height: 100%;
+  container-type: inline-size;
 }
 .c-nominations.nom-calibrated .nom-person {
-  bottom: 39.9cqh;
+  bottom: calc(100% - var(--nom-floor));
   width: var(--nom-body-width, 100%);
   height: auto;
   aspect-ratio: 2 / 3;
@@ -519,7 +521,8 @@
   opacity: 0;
 }
 .c-nominations.nom-calibrated .nom-platform {
-  top: calc(60.1cqh - var(--platform-surface-offset));
+  /* The contact point is 64px down in the 400px-wide platform artwork. */
+  top: calc(var(--nom-floor) - 16cqw);
   bottom: auto;
   left: 0;
   width: 100%;
@@ -541,7 +544,7 @@
 .nom-contact {
   position: absolute;
   z-index: 3;
-  top: 59.65cqh;
+  top: calc(var(--nom-floor) - 0.45cqh);
   left: 23%;
   width: 54%;
   height: 1cqh;

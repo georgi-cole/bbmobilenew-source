@@ -18,13 +18,17 @@
     --competition-desk-width: clamp(208px, 23%, 278px);
     --competition-frame-gap: clamp(11px, 1.4vw, 22px);
     --competition-frame-top: 68px;
+    --competition-arena-end: calc(var(--competition-desk-width) + 2 * var(--competition-frame-gap));
     touch-action: auto;
   }
 
+  .app-shell--wide-player > .minigame-stage > .minigame-host--arena-only {
+    --competition-arena-end: var(--competition-frame-gap);
+  }
+
   .app-shell--wide-player .minigame-host-playing {
-    inset: var(--competition-frame-top)
-      calc(var(--competition-desk-width) + 2 * var(--competition-frame-gap))
-      var(--competition-frame-gap) var(--competition-frame-gap);
+    inset: var(--competition-frame-top) var(--competition-arena-end) var(--competition-frame-gap)
+      var(--competition-frame-gap);
     contain: layout paint;
     --minigame-stage-top-padding: 12px;
     border: 1px solid #d6bd8b35;
@@ -118,6 +122,20 @@
 
   .minigame-competition-desk__rules:hover {
     background: #3a2a48;
+  }
+
+  .minigame-competition-header__tools {
+    display: flex;
+    align-items: center;
+    gap: clamp(8px, 1.4vw, 20px);
+    margin-inline-start: auto;
+    color: #bdadbf;
+    font-size: 0.83rem;
+  }
+
+  .minigame-competition-header__tools .minigame-competition-desk__rules {
+    min-height: 36px;
+    padding-inline: 0.85rem;
   }
 
   .minigame-competition-desk__cast h3 {

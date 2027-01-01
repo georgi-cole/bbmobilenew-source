@@ -1759,6 +1759,10 @@ function FullGameScreen() {
               onPublicTiebreakResolved: handlePublicEvictionTiebreakResolved,
               onDone: handleVoteResultsDone,
             }}
+            keepVoteSpotlightForVerdict={
+              !game.awaitingVoteDeductionPrompt &&
+              game.players.some((player) => player.id === game.pendingEviction?.evicteeId)
+            }
             priorityAnnouncement={confessionalTvAnnouncement}
             onPriorityAnnouncementDismiss={dismissConfessionalTvPrompt}
             externalAnnouncement={
@@ -1822,6 +1826,9 @@ function FullGameScreen() {
               publicSaveResultAnnouncement ??
               audienceInsightAnnouncement ??
               preAdAnnouncement
+            }
+            voteSpotlightVerdict={
+              postVoteAnnouncement?.keepInSpotlight ? postVoteAnnouncement : null
             }
             onExternalAnnouncementDismiss={
               socialModuleUnavailableAnnouncement

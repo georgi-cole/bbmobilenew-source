@@ -4,11 +4,14 @@ import {
   initializeDurablePersistence,
   setDurableItem,
 } from '../store/durablePersistence'
+import { LOCAL_WEB_STORE_SANDBOX } from '../config/localWebStoreSandbox'
 
-export const SURVIVAL_RUN_LEDGER_KEY = 'bbmobilenew:survival-run-purchases:v1'
+export const SURVIVAL_RUN_LEDGER_KEY = LOCAL_WEB_STORE_SANDBOX
+  ? 'bbmobilenew:qa-survival-runs:v1'
+  : 'bbmobilenew:survival-run-purchases:v1'
 
 export interface SurvivalRunPurchaseRecord {
-  platform: 'android' | 'ios'
+  platform: 'android' | 'ios' | 'qa'
   transactionId: string
   units: number
   finished: boolean
@@ -45,7 +48,9 @@ function readLedger(): SurvivalRunLedger {
     for (const [key, record] of Object.entries(parsed.purchases)) {
       if (
         !record ||
-        (record.platform !== 'ios' && record.platform !== 'android') ||
+        (LOCAL_WEB_STORE_SANDBOX
+          ? record.platform !== 'qa'
+          : record.platform !== 'ios' && record.platform !== 'android') ||
         typeof record.transactionId !== 'string' ||
         !record.transactionId.trim() ||
         key !== `${record.platform}:${record.transactionId}` ||
@@ -141,6 +146,7 @@ export function recordSurvivalRunPurchase(
   return mutateLedger((ledger) => {
     const key = `${purchase.platform}:${purchase.transactionId}`
     if (
+      (purchase.platform === 'qa') !== LOCAL_WEB_STORE_SANDBOX ||
       !purchase.transactionId.trim() ||
       !Number.isSafeInteger(purchase.units) ||
       purchase.units < 1
@@ -151,7 +157,15 @@ export function recordSurvivalRunPurchase(
         throw new Error('The store returned inconsistent purchase details.')
       return
     }
-    ledger.purchases[key] = { ...purchase, finished: false }
+    ledger.purchases[key] = { ...purchase, finished: purchase.platform === 'qa' }
+  })
+}
+
+export async function resetLocalWebSurvivalRuns(): Promise<void> {
+  if (!LOCAL_WEB_STORE_SANDBOX) throw new Error('The local store sandbox is disabled.')
+  await mutateLedger((ledger) => {
+    ledger.purchases = {}
+    ledger.redemptions = {}
   })
 }
 

@@ -2,8 +2,10 @@ import { isPracticeDayRuntime } from '../onboarding/practiceDayRuntime'
 import type { StoreEntitlementKey } from './vipConfig'
 import { getSeasonLaunchIntent } from '../modes/seasonLaunchIntent'
 import { hasEffectiveStoreEntitlement, isEffectiveVipActive } from './effectiveEntitlements'
+import { LOCAL_WEB_STORE_SANDBOX } from '../config/localWebStoreSandbox'
 
 const VIP_STORAGE_KEY = 'bbmobilenew:vip:v2'
+const LOCAL_WEB_STORE_KEY = 'bbmobilenew:qa-web-store:v1'
 
 export interface StoreEntitlements {
   survivalMode: boolean
@@ -52,7 +54,9 @@ function normalizeEntitlements(raw: unknown): StoreEntitlements {
 
 export function loadCachedVipEntitlement(): PersistedVipEntitlement {
   try {
-    const raw = isPracticeDayRuntime ? null : localStorage.getItem(VIP_STORAGE_KEY)
+    const raw = isPracticeDayRuntime
+      ? null
+      : localStorage.getItem(LOCAL_WEB_STORE_SANDBOX ? LOCAL_WEB_STORE_KEY : VIP_STORAGE_KEY)
     if (!raw) {
       return {
         isActive: false,
@@ -78,11 +82,22 @@ export function loadCachedVipEntitlement(): PersistedVipEntitlement {
 }
 
 export function saveCachedVipEntitlement(value: PersistedVipEntitlement): void {
+  if (LOCAL_WEB_STORE_SANDBOX) return
   try {
     localStorage.setItem(VIP_STORAGE_KEY, JSON.stringify(value))
   } catch {
     // Storage may be unavailable in private browsing. Native refresh still works.
   }
+}
+
+export function saveLocalWebStoreEntitlement(value: PersistedVipEntitlement): void {
+  if (!LOCAL_WEB_STORE_SANDBOX) throw new Error('The local store sandbox is disabled.')
+  localStorage.setItem(LOCAL_WEB_STORE_KEY, JSON.stringify(value))
+}
+
+export function resetLocalWebStoreEntitlements(): void {
+  if (!LOCAL_WEB_STORE_SANDBOX) throw new Error('The local store sandbox is disabled.')
+  localStorage.removeItem(LOCAL_WEB_STORE_KEY)
 }
 
 export function hasCachedVipAccess(): boolean {

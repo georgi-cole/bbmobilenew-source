@@ -44,7 +44,7 @@ import ConfessionalDecisionBriefing from './ConfessionalDecisionBriefing'
 interface Props {
   decision: ActiveConfessionalDecision
   presentation: RequiredConfessionalPresentation
-  onDecisionCommitted: (summary: string) => void
+  onDecisionCommitted: (summary: string, playerIds?: readonly string[]) => void
 }
 
 interface PlayerCardProps {
@@ -276,9 +276,8 @@ function NominationsDecision({ presentation, onDecisionCommitted }: Omit<Props, 
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [committing, setCommitting] = useState(false)
 
-  const selectedNames = selectedIds
-    .map((id) => optionUnits.find((unit) => unit.id === id)?.label)
-    .filter((name): name is string => Boolean(name))
+  const selectedUnits = selectedIds.flatMap((id) => optionUnits.filter((unit) => unit.id === id))
+  const selectedNames = selectedUnits.map((unit) => unit.label)
   const autoNomineeName = autoNomineeId
     ? (optionUnits.find((unit) => unit.memberIds.includes(autoNomineeId))?.label ?? null)
     : null
@@ -325,7 +324,11 @@ function NominationsDecision({ presentation, onDecisionCommitted }: Omit<Props, 
         ? `Secret votes cast for ${formatNameList(selectedNames)}.`
         : autoNomineeName
           ? `Nominated ${formatNameList(selectedNames)}; ${autoNomineeName} is the last-place nominee.`
-          : `Nominated ${formatNameList(selectedNames)}.`
+          : `Nominated ${formatNameList(selectedNames)}.`,
+      [
+        ...selectedUnits.flatMap((unit) => unit.memberIds),
+        ...(autoNomineeId ? [autoNomineeId] : []),
+      ]
     )
   }
 
@@ -549,7 +552,8 @@ function EvictionVoteDecision({ presentation, onDecisionCommitted }: Omit<Props,
         onDecisionCommitted(
           isCupidArrowActive(game)
             ? `Our pair cast both votes to eliminate ${unit.label}.`
-            : `Voted to eliminate ${unit.label}.`
+            : `Voted to eliminate ${unit.label}.`,
+          unit.memberIds
         )
       }}
     />
@@ -594,7 +598,7 @@ function MissionPowerDecision({ presentation, onDecisionCommitted }: Omit<Props,
         onCommit={(unit) => {
           dispatch(selectMissionBackup({ id: pending.id, targetId: unit.id }))
           if (store.getState().game.missionPowers?.decision?.id !== pending.id)
-            onDecisionCommitted(`Named ${unit.label} as the backup.`)
+            onDecisionCommitted(`Named ${unit.label} as the backup.`, unit.memberIds)
         }}
       />
     )
@@ -708,7 +712,8 @@ function SaveTargetDecision({ presentation, onDecisionCommitted }: Omit<Props, '
       onCommit={(unit) => {
         dispatch(secondSave ? submitVipSecondSaveTarget(unit.id) : submitPovSaveTarget(unit.id))
         onDecisionCommitted(
-          !game.specialVeto?.activeType ? `Intends to save ${unit.label}.` : `Saved ${unit.label}.`
+          !game.specialVeto?.activeType ? `Intends to save ${unit.label}.` : `Saved ${unit.label}.`,
+          unit.memberIds
         )
       }}
     />
@@ -742,7 +747,7 @@ function ReplacementDecision({ presentation, onDecisionCommitted }: Omit<Props, 
         if (isDiamond) dispatch(submitDiamondReplacement(unit.id))
         else if (isCoup1 || isCoup2) dispatch(submitCoupReplacement(unit.id))
         else dispatch(setReplacementNominee(unit.id))
-        onDecisionCommitted(`Named ${unit.label} as the backup nominee.`)
+        onDecisionCommitted(`Named ${unit.label} as the backup nominee.`, unit.memberIds)
       }}
     />
   )
@@ -768,7 +773,8 @@ function DoubleVoteDecision({ presentation, onDecisionCommitted }: Omit<Props, '
     onDecisionCommitted(
       first.id === second.id
         ? `Cast both votes against ${first.name}.`
-        : `Cast votes against ${first.name} and ${second.name}.`
+        : `Cast votes against ${first.name} and ${second.name}.`,
+      [first.id, second.id]
     )
   }
 
@@ -882,7 +888,8 @@ function TieBreakDecision({ presentation, onDecisionCommitted }: Omit<Props, 'de
     else if (game.awaitingPosTieBreak) dispatch(submitPosTieBreak(selectedIds[0]))
     else dispatch(submitTieBreak(selectedIds[0]))
     onDecisionCommitted(
-      `Chose to eliminate ${formatNameList(selectedUnits.map((unit) => unit.label))}.`
+      `Chose to eliminate ${formatNameList(selectedUnits.map((unit) => unit.label))}.`,
+      selectedUnits.flatMap((unit) => unit.memberIds)
     )
   }
 

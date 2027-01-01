@@ -540,10 +540,13 @@
 
 .required-confessional__decision-reveal {
   position: relative;
-  display: grid;
-  gap: 12px;
-  margin-top: 18px;
-  padding: 15px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 18px;
+  margin-top: 10px;
+  padding: clamp(12px, 2vw, 18px);
   border: 1px solid rgba(233, 190, 90, 0.35);
   border-radius: 16px;
   background:
@@ -611,53 +614,61 @@
   text-transform: uppercase;
 }
 
-.required-confessional__decision-complete {
-  margin: 0;
+.required-confessional__receipt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 14rem;
+  min-width: 0;
 }
 
-.required-confessional__decision-complete--summary {
-  color: #fff6de;
-  font-size: 1.02rem;
+.required-confessional__receipt-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.required-confessional__receipt-summary {
+  margin: 0;
+  color: #fff3e6;
+  font-size: clamp(0.9rem, 1.6vw, 1.1rem);
   font-weight: 700;
-  line-height: 1.4;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .required-confessional__confirmed-players {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-  gap: 9px;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
 }
 
-.required-confessional__confirmed-player {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 10px 7px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.055);
-  color: #f7f0ff;
-  font-size: 0.76rem;
-  font-weight: 700;
-  text-align: center;
-}
-
-.required-confessional__confirmed-player .pa {
+.required-confessional__confirmed-players .pa {
+  position: relative;
+  width: clamp(42px, 6vw, 62px);
+  height: clamp(42px, 6vw, 62px);
   pointer-events: none;
 }
 
-.required-confessional__confirmed-player span {
-  overflow: hidden;
-  max-width: 100%;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.required-confessional__confirmed-players .pa + .pa {
+  margin-inline-start: -0.85rem;
 }
 
-.required-confessional__decision-complete--return {
-  padding-top: 2px;
-  color: rgba(233, 224, 249, 0.75);
+.required-confessional__receipt-return {
+  min-height: 44px;
+  padding: 0.55rem 0.95rem;
+  border: 1px solid #e4c5aa59;
+  border-radius: 0.65rem;
+  color: #fff3e6;
+  background: #e4c5aa16;
+  font: inherit;
   font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.required-confessional__receipt-return:hover {
+  background: #e4c5aa2c;
 }
 
 .rcd-tiebreak-advice {
@@ -787,6 +798,6 @@
     width: 100%;
     max-width: 43rem;
     flex-shrink: 0;
-    margin-inline: auto;
+    margin: auto;
   }
 }

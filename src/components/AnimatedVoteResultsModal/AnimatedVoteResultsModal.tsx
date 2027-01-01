@@ -66,6 +66,7 @@ export interface AnimatedVoteResultsModalProps {
   countdownMs?: number
   variant?: 'modal' | 'tv'
   resultMode?: 'house' | 'public'
+  spotlight?: boolean
 }
 
 const MIN_BAR_PCT = 4
@@ -182,6 +183,7 @@ export default function AnimatedVoteResultsModal({
   countdownMs = 4000,
   variant = 'modal',
   resultMode = 'house',
+  spotlight = false,
 }: AnimatedVoteResultsModalProps) {
   const [revealStep, setRevealStep] = useState(0)
   const [outcomeVisible, setOutcomeVisible] = useState(false)
@@ -388,7 +390,7 @@ export default function AnimatedVoteResultsModal({
                         progress={totalVotes > 0 ? shown / totalVotes : 0}
                         tone={isLeading ? 'leading' : 'trailing'}
                       />
-                      <span className="visually-hidden">
+                      <span className={spotlight ? 'avrm__tv-spotlight-name' : 'visually-hidden'}>
                         {t.partner ? `${t.nominee.name} and ${t.partner.name}` : t.nominee.name}
                       </span>
                       <span
@@ -484,7 +486,7 @@ export default function AnimatedVoteResultsModal({
           isTied &&
           !outcomeVisible &&
           !publicTiebreak &&
-          variant !== 'tv' && (
+          (variant !== 'tv' || spotlight) && (
             <div className="avrm__tie-banner" role="status" aria-live="assertive">
               <span className="avrm__tie-icon">⚖️</span>
               <span className="avrm__tie-text">

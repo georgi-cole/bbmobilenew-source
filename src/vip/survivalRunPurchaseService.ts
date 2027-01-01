@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { NativePurchases, PURCHASE_TYPE, type Transaction } from '@capgo/native-purchases'
 import { IS_MOBILE_DEV_BUILD } from '../config/buildTarget'
+import { LOCAL_WEB_STORE_SANDBOX } from '../config/localWebStoreSandbox'
 import { assertAdultServicesAllowed } from '../safety/playerSafety'
 import { initializeDurablePersistence } from '../store/durablePersistence'
 import { configureNativePurchaseLifecycle } from './nativePurchaseLifecycle'
@@ -222,6 +223,18 @@ export function refreshSurvivalRuns(): Promise<void> {
   publish({ loading: true, error: null })
   refreshing = (async () => {
     await initializeSurvivalRunPurchases()
+    if (LOCAL_WEB_STORE_SANDBOX) {
+      publish({
+        billingAvailable: true,
+        product: {
+          productId: SURVIVAL_RUN_PRODUCT.productId,
+          title: SURVIVAL_RUN_PRODUCT.title,
+          description: SURVIVAL_RUN_PRODUCT.description,
+          price: SURVIVAL_RUN_PRODUCT.nominalPriceLabel,
+        },
+      })
+      return
+    }
     const platform = nativePlatform()
     if (!platform) {
       publish({ billingAvailable: false, product: null })
@@ -274,6 +287,15 @@ export async function purchaseSurvivalRun(): Promise<boolean> {
   if (snapshot.purchasing) return false
   publish({ purchasing: true, error: null })
   try {
+    if (LOCAL_WEB_STORE_SANDBOX) {
+      await initializeSurvivalRunPurchases()
+      await recordSurvivalRunPurchase({
+        platform: 'qa',
+        transactionId: crypto.randomUUID(),
+        units: 1,
+      })
+      return true
+    }
     assertAdultServicesAllowed()
     const platform = nativePlatform()
     if (!platform) throw new Error('Purchases are only available in the iOS and Android app.')

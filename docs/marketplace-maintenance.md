@@ -995,3 +995,8 @@ store listings or change configured prices.
 - 2027-01-01. Reviewed the Game Modes and Extras layouts and the pinned
   competition controls. The cards use existing catalog descriptions and open
   the existing purchase details. Prices, eligibility, and access rules apply.
+
+- 2027-01-01. Added optional local web purchase simulation for VIP, standalone
+  products, and Survival runs. Set `VITE_LOCAL_WEB_STORE_SANDBOX=true` when
+  serving a development build on loopback. The Test Store uses separate
+  browser records and can reset its own purchases.

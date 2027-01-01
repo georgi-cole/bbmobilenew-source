@@ -291,6 +291,7 @@ export default function MinigameHost({
     return resolvePremiumGameForAccess(game, hasPremiumChallengesAccess)
   }, [game, hasPremiumChallengesAccess])
   const reactComponentKey = launchedGame.reactComponentKey
+  const showCompetitionDesk = !launchedGame.providesLiveRoster && Boolean(participants?.length)
   const hasSavedResult = Boolean(savedChallenge?.attempt && 'result' in savedChallenge.attempt)
   const hasFinishedSavedAttempt =
     savedChallenge?.id === sessionId && savedChallenge.attempt?.status === 'finished'
@@ -1487,6 +1488,7 @@ export default function MinigameHost({
       <div
         className={[
           'minigame-host',
+          !showCompetitionDesk ? 'minigame-host--arena-only' : '',
           launchedGame.reactComponentKey === 'NumberTrivia' ||
           launchedGame.reactComponentKey === 'SnakeGame' ||
           launchedGame.reactComponentKey === 'BlackjackTournament' ||
@@ -1656,20 +1658,32 @@ export default function MinigameHost({
             <header className="minigame-competition-header">
               <h2>{rulesGame.title}</h2>
               <p>{rulesGame.category}</p>
+              {!showCompetitionDesk && (
+                <div className="minigame-competition-header__tools">
+                  <span>{rulesGame.metricLabel}</span>
+                  <button
+                    type="button"
+                    className="minigame-competition-desk__rules"
+                    onClick={() => setUtilityView('rules')}
+                  >
+                    View rules
+                  </button>
+                </div>
+              )}
             </header>
-            <aside className="minigame-competition-desk" aria-label="Competition info">
-              <dl className="minigame-competition-desk__scoring">
-                <dt>Scoring</dt>
-                <dd>{rulesGame.metricLabel}</dd>
-              </dl>
-              <button
-                type="button"
-                className="minigame-competition-desk__rules"
-                onClick={() => setUtilityView('rules')}
-              >
-                View rules
-              </button>
-              {Boolean(participants?.length) && (
+            {showCompetitionDesk && (
+              <aside className="minigame-competition-desk" aria-label="Competition info">
+                <dl className="minigame-competition-desk__scoring">
+                  <dt>Scoring</dt>
+                  <dd>{rulesGame.metricLabel}</dd>
+                </dl>
+                <button
+                  type="button"
+                  className="minigame-competition-desk__rules"
+                  onClick={() => setUtilityView('rules')}
+                >
+                  View rules
+                </button>
                 <section className="minigame-competition-desk__cast" aria-label="Competitors">
                   <h3>Competitors</h3>
                   <ul>
@@ -1680,8 +1694,8 @@ export default function MinigameHost({
                     ))}
                   </ul>
                 </section>
-              )}
-            </aside>
+              </aside>
+            )}
           </>
         )}
 

@@ -564,7 +564,7 @@ describe('TvZone — announcement overlay', () => {
     vi.useRealTimers()
   })
 
-  it('renders the vote results reveal inside the main tv viewport', () => {
+  it('lifts the house vote from the TV while rendering a single tally', () => {
     const store = makeStore()
     const nominees = [makePlayer('p1', 'Blue'), makePlayer('p2', 'Kian')]
 
@@ -579,12 +579,11 @@ describe('TvZone — announcement overlay', () => {
       },
     })
 
-    const viewport = document.querySelector('.tv-zone__viewport')
-    const reveal = document.querySelector('.tv-zone__viewport .avrm')
-
-    expect(viewport).toBeTruthy()
-    expect(reveal).toBeTruthy()
-    expect(screen.getByLabelText(/vote results/i)).toHaveClass('avrm--tv')
+    const reveal = screen.getByRole('status', { name: 'Vote results' })
+    expect(reveal).toHaveClass('avrm--tv')
+    expect(reveal.closest('.live-vote-spotlight__panel')).toBeInTheDocument()
+    expect(document.querySelector('.tv-zone__viewport .avrm')).toBeNull()
+    expect(document.querySelector('.live-vote-spotlight__backdrop')).toBeInTheDocument()
   })
 
   it('clears the previous viewport message while the vote results reveal is active', () => {
@@ -615,7 +614,7 @@ describe('TvZone — announcement overlay', () => {
     expect(document.querySelector('.tv-zone__now')).toHaveStyle({ opacity: '0' })
   })
 
-  it('dims the surrounding screen while the vote results reveal is active', () => {
+  it('keeps the TV viewport clear during an audience vote reveal', () => {
     const store = makeStore()
     const tvZoneRect = {
       left: 80,
@@ -633,6 +632,7 @@ describe('TvZone — announcement overlay', () => {
 
     renderTvZone(store, {
       voteResultsReveal: {
+        resultMode: 'public',
         nominees: [
           { nominee: makePlayer('p1', 'Blue'), voteCount: 2 },
           { nominee: makePlayer('p2', 'Kian'), voteCount: 1 },

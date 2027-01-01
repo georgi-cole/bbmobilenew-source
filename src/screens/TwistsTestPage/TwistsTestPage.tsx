@@ -11,7 +11,8 @@
  *  - View overlay results inline.
  */
 import { useState, useMemo } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
+import { LOCAL_WEB_STORE_SANDBOX } from '../../config/localWebStoreSandbox'
 import SpectatorView from '../../components/ui/SpectatorView'
 import type { SpectatorVariant } from '../../components/ui/SpectatorView'
 import PublicFavoriteOverlay from '../../components/PublicFavoriteOverlay/PublicFavoriteOverlay'
@@ -393,6 +394,14 @@ function TwistsTestContent({
       <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.85rem', marginBottom: '1.5rem' }}>
         Manual QA page for Back 2 the Game, Public's Favorite, and both Twin Shock outcomes.
       </p>
+
+      {LOCAL_WEB_STORE_SANDBOX && (
+        <p style={{ margin: '0 0 1.5rem' }}>
+          <Link to="/store" state={{ returnTo: '/twists-test' }} style={{ color: '#f4cf7f' }}>
+            Open Test Store
+          </Link>
+        </p>
+      )}
 
       <section
         style={{

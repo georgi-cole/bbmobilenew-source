@@ -59,7 +59,7 @@
   }
 
   .app-shell--wide-player .diary-room__confess {
-    --diary-scene-art: clamp(7.5rem, 27%, 20rem);
+    --diary-scene-art: clamp(9rem, 31%, 22rem);
     --diary-scene-padding: clamp(0.9rem, 2vw, 1.4rem);
     isolation: isolate;
     min-width: 0;
@@ -77,13 +77,15 @@
   .app-shell--wide-player .diary-room__confess::before {
     content: '';
     position: absolute;
-    inset: 0 auto 0 0;
+    inset: var(--diary-scene-padding) auto var(--diary-scene-padding) var(--diary-scene-padding);
     z-index: -1;
-    width: var(--diary-scene-art);
-    border-radius: 1rem 0 0 1rem;
+    width: calc(var(--diary-scene-art) - var(--diary-scene-padding));
+    border-radius: 0.65rem;
     background:
-      linear-gradient(90deg, #100c1920 35%, #1b1426 100%),
-      var(--diary-room-confessional-painting) center 40% / cover;
+      linear-gradient(180deg, #100c1910 60%, #100c1940),
+      var(--diary-room-confessional-painting) center / contain no-repeat,
+      radial-gradient(ellipse at 50% 42%, #332437, #120e1c 75%);
+    box-shadow: inset 0 0 0 1px #e6caef14;
     pointer-events: none;
   }
 

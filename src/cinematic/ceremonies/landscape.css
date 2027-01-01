@@ -4,6 +4,16 @@
   container: ceremony-frame / size;
 }
 
+@container ceremony-frame (aspect-ratio < 5/4) {
+  .film-ambush .role-back-left {
+    left: 3%;
+  }
+
+  .film-ambush .role-back-right {
+    right: 3%;
+  }
+}
+
 @container ceremony-frame (min-aspect-ratio: 5/4) {
   .loh-figure,
   .loh-seated,
@@ -28,21 +38,55 @@
     left: 64%;
   }
 
-  .c-nominations .nom-pod {
-    top: 23%;
-    max-width: 45cqh;
+  .c-nominations.nom-calibrated {
+    --nom-floor: 64cqh;
+    --nom-body-width: min(100%, 36cqh);
   }
 
-  .c-nominations:not(.nom-three, .nom-solo) .nom-first {
-    left: 12%;
+  .c-nominations.nom-calibrated.paired-film {
+    --nom-body-width: min(72%, 33cqh);
   }
 
-  .c-nominations:not(.nom-three, .nom-solo) .nom-second {
-    right: 12%;
+  .c-nominations.nom-calibrated .nom-pod {
+    left: var(--nom-pod-center, 50%);
+    right: auto;
+    width: min(38%, 43cqh);
+    translate: -50% 0;
   }
 
-  .c-nominations .nom-label {
-    font-size: clamp(0.82rem, 1.5cqw, 1.1rem);
+  .c-nominations.nom-calibrated .nom-first {
+    --nom-pod-center: 29%;
+  }
+
+  .c-nominations.nom-calibrated .nom-second {
+    --nom-pod-center: 71%;
+  }
+
+  .c-nominations.nom-solo .nom-first,
+  .c-nominations.nom-three .nom-second {
+    --nom-pod-center: 50%;
+  }
+
+  .c-nominations.nom-three .nom-first {
+    --nom-pod-center: 22%;
+  }
+
+  .c-nominations.nom-three .nom-third {
+    --nom-pod-center: 78%;
+  }
+
+  .c-nominations.nom-calibrated .nom-person:not(.pair-first, .pair-second) {
+    left: 50%;
+    translate: -50% 0;
+  }
+
+  .c-nominations.nom-calibrated .nom-label {
+    top: calc(var(--nom-floor) + 22cqw + 1.5cqh);
+    font-size: clamp(0.82rem, 3cqh, 1.1rem);
+  }
+
+  .c-nominations.nom-public .c-caption {
+    bottom: 7%;
   }
 
   .cine-person {
@@ -51,6 +95,98 @@
 
   .cine-voting {
     max-width: 35cqh;
+  }
+
+  /* Raise the camera's eyeline while reserving headroom for its animated push. */
+  .film-ambush .cine-person {
+    left: var(--ambush-mark, 50%);
+    right: auto;
+    bottom: 28%;
+    width: 36cqh;
+    translate: -50% 0;
+  }
+
+  .film-ambush .ambush-original-left {
+    --ambush-mark: 32%;
+  }
+
+  .film-ambush .ambush-original-right {
+    --ambush-mark: 68%;
+  }
+
+  .film-ambush :is(.role-back-left, .role-back-right) {
+    bottom: 34%;
+    width: 29cqh;
+  }
+
+  .film-ambush .role-back-left {
+    --ambush-mark: 23%;
+  }
+
+  .film-ambush .role-back-right {
+    --ambush-mark: 77%;
+  }
+
+  .decision-film {
+    --exit-door-push: 1.65;
+    --decision-verdict-pan: -11%;
+    --decision-verdict-zoom: 1.16;
+  }
+
+  .decision-film .exit-camera {
+    --exit-plate-height: 150cqw;
+    --exit-door-height: calc(0.425 * var(--exit-plate-height));
+    inset: 0;
+    width: 100%;
+    aspect-ratio: auto;
+    translate: none;
+  }
+
+  /* Crop the chamber plate around the doorway's landing, where the depth mask
+     hands off the walking pose. The door leaves use that same coordinate. */
+  .decision-film .exit-background {
+    top: calc(42.5cqh - var(--exit-door-height));
+    bottom: auto;
+    height: var(--exit-plate-height);
+    object-fit: fill;
+  }
+
+  .decision-film .exit-camera .cine-gates {
+    top: auto;
+    bottom: 57.5%;
+    height: var(--exit-door-height);
+  }
+
+  .decision-film .cine-departure,
+  .paired-film.decision-film .cine-departure {
+    left: 50%;
+    width: 23cqh;
+    translate: -50% 0;
+  }
+
+  .paired-film.decision-film .cine-departure {
+    width: 47cqh;
+  }
+
+  .decision-film .cine-departure .cine-rear {
+    transform: scale(1.33);
+    transform-origin: 50% 96%;
+  }
+
+  .decision-film .decision-person {
+    left: var(--decision-mark, 50%);
+    width: 32cqh;
+    translate: -50% 0;
+  }
+
+  .decision-film .decision-holder {
+    --decision-mark: 25%;
+    bottom: 16%;
+    width: 36cqh;
+  }
+
+  .decision-film .decision-evictee {
+    --decision-mark: 72%;
   }
 
   .c-caption,

@@ -3,6 +3,58 @@ import { expect, test, type Page } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { seedTwinScene } from './support/twinShockScene'
 
+test('keeps both faces above the crop in the short tablet Twin Shock film', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 1280, height: 624 })
+  await page.addInitScript(() => {
+    sessionStorage.setItem('bb:homeHubSplashShownThisSession', 'true')
+    localStorage.setItem('bb:allowLocation', 'denied')
+  })
+  await page.goto('./', { waitUntil: 'domcontentloaded' })
+  await page.getByRole('navigation', { name: 'Main menu' }).waitFor()
+  const storeModuleUrl = await page.evaluate(() =>
+    performance
+      .getEntriesByType('resource')
+      .map((entry) => entry.name)
+      .find((url) => new URL(url).pathname.endsWith('/src/store/store.ts'))
+  )
+  if (!storeModuleUrl) throw new Error('The running app store module is unavailable')
+  await seedTwinScene(page, storeModuleUrl, 'combined', 0)
+
+  const intro = page.getByRole('dialog', { name: 'Lia and Ali Twin Shock introduction' })
+  await expect(intro).toHaveAttribute('data-layout', 'landscape')
+
+  // Crown-to-chin range of both faces as fractions of the original photo height.
+  for (const [chapter, crown, chin] of [
+    ['childhood', 0.16, 0.43],
+    ['grown', 0.28, 0.49],
+    ['reveal', 0.21, 0.43],
+  ] as const) {
+    await expect(intro).toHaveAttribute('data-stage', chapter, { timeout: 10_000 })
+    const photo = intro.locator(`.twin-intro__photo--${chapter}`)
+    const copy = intro.locator(`.twin-intro__chapter--${chapter}`)
+    await expect(photo).toHaveCSS('transform', 'none')
+    const crop = await photo.evaluate(async (element) => {
+      const style = getComputedStyle(element)
+      const source = style.backgroundImage.match(/^url\("(.*)"\)$/)?.[1]
+      if (!source) throw new Error('Twin Shock photo source is missing')
+      const image = new Image()
+      image.src = source
+      await image.decode()
+      const { width, height } = element.getBoundingClientRect()
+      const renderedHeight =
+        image.naturalHeight * Math.max(width / image.naturalWidth, height / image.naturalHeight)
+      const top = (1 - height / renderedHeight) * (parseFloat(style.backgroundPositionY) / 100)
+      return { top, bottom: top + height / renderedHeight }
+    })
+    expect(crop.top).toBeLessThan(crown)
+    expect(crop.bottom).toBeGreaterThan(chin)
+    const photoBox = (await photo.boundingBox())!
+    const copyBox = (await copy.boundingBox())!
+    expect(photoBox.x + photoBox.width).toBeLessThan(copyBox.x)
+  }
+})
+
 async function waitForChapterTransition(page: Page) {
   await expect
     .poll(() =>

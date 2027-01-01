@@ -7,6 +7,7 @@
   height: 100dvh;
   overflow: hidden;
   isolation: isolate;
+  container: twin-film / size;
   color: #f8f8ff;
   background: #08050f;
   font-family:
@@ -36,7 +37,7 @@
 }
 
 .twin-intro--video-ready .twin-intro__photo {
-  opacity: 0 !important;
+  opacity: 0;
   animation-play-state: paused;
 }
 
@@ -62,10 +63,11 @@
 }
 
 .twin-intro__photo {
+  --twin-photo-opacity: 0;
   position: absolute;
   inset: -3%;
   z-index: 0;
-  opacity: 0;
+  opacity: var(--twin-photo-opacity);
   background-position: center;
   background-size: cover;
   filter: saturate(0.9) brightness(0.76);
@@ -95,11 +97,11 @@
 .twin-intro--grown .twin-intro__photo--grown,
 .twin-intro--reveal .twin-intro__photo--reveal,
 .twin-intro--verdict .twin-intro__photo--reveal {
-  opacity: 1;
+  --twin-photo-opacity: 1;
 }
 
 .twin-intro--signal .twin-intro__photo--reveal {
-  opacity: 0.24;
+  --twin-photo-opacity: 0.24;
   filter: saturate(0.3) brightness(0.28) blur(3px);
 }
 
@@ -454,19 +456,54 @@
   inset: var(--game-cinematic-top) auto auto var(--game-cinematic-left);
   width: var(--game-cinematic-width);
   height: var(--game-cinematic-height);
-  container: twin-film / size;
 }
 
 @container twin-film (min-aspect-ratio: 5/4) {
+  .twin-intro__video {
+    visibility: hidden;
+  }
+
   .twin-intro__photo {
-    background-position: center 28%;
+    inset: 0 auto 0 0;
+    width: min(55cqw, 125cqh);
+    transform: none;
+    animation: none;
+    mask-image: linear-gradient(to right, #000 86%, transparent);
+  }
+
+  .twin-intro__photo--childhood {
+    background-position: center 12%;
+  }
+
+  .twin-intro__photo--grown {
+    background-position: center 27%;
+  }
+
+  .twin-intro__photo--reveal {
+    background-position: center 18%;
+  }
+
+  .twin-intro--video-ready .twin-intro__photo {
+    opacity: var(--twin-photo-opacity);
   }
 
   .twin-intro__chapter,
   .twin-intro__verdict {
-    width: min(76%, 46rem);
-    left: 0;
-    right: 0;
-    margin-inline: auto;
+    inset: auto max(18px, 4cqw) max(24px, 8cqh) min(56cqw, 126cqh);
+    text-align: left;
+  }
+
+  .twin-intro__chapter h2,
+  .twin-intro__verdict h2 {
+    font-size: clamp(2rem, min(5.2cqw, 10cqh), 5rem);
+  }
+
+  .twin-intro__chapter > p,
+  .twin-intro__verdict > p {
+    margin-inline: 0;
+  }
+
+  .twin-intro__names {
+    margin-inline: 0;
   }
 }

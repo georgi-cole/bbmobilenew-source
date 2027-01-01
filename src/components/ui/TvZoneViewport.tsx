@@ -1,17 +1,19 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 
 /** Shared television cabinet. Progression and game effects belong to its caller. */
 export default function TvZoneViewport({
   children,
   occupancyChip,
   className = '',
+  bezelRef,
 }: {
   children: ReactNode
   occupancyChip?: { label: string; ariaLabel: string } | null
   className?: string
+  bezelRef?: Ref<HTMLDivElement>
 }) {
   return (
-    <div className="tv-zone__bezel">
+    <div className="tv-zone__bezel" ref={bezelRef}>
       <div className="tv-zone__bezel-frame">
         {occupancyChip && (
           <span className="tv-zone__occupancy-chip" aria-label={occupancyChip.ariaLabel}>
