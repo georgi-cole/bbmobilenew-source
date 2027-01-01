@@ -188,7 +188,9 @@ export function useEvictionFlow({
   const [postEvictionVoteBreakdown, setPostEvictionVoteBreakdown] =
     useState<VoteBreakdownSnapshot | null>(null)
   const [evictionPresentationSettling, setEvictionPresentationSettling] = useState(false)
-  const [postVoteAnnouncement, setPostVoteAnnouncement] = useState<Announcement | null>(null)
+  const [postVoteAnnouncement, setPostVoteAnnouncement] = useState<
+    (Announcement & { keepInSpotlight: boolean }) | null
+  >(null)
   const [aiTiebreakStage, setAiTiebreakStage] = useState<AiTiebreakStage | null>(null)
   const [activeAiTiebreakContext, setActiveAiTiebreakContext] = useState<AiTiebreakContext | null>(
     null
@@ -432,6 +434,7 @@ export function useEvictionFlow({
             })
           : defaultAnnouncement
       setPostVoteAnnouncement({
+        keepInSpotlight: game.voteResultsMode !== 'public',
         key:
           game.voteResultsMode === 'public' && game.voxPopuli?.publicVoteContext === 'final3'
             ? 'vox_final_three_verdict'

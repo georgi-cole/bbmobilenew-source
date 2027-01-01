@@ -68,6 +68,7 @@ const tvZoneGameEquality = createGameFieldEquality([
 ])
 import GameTopChip from '../GameTopChip/GameTopChip'
 import TvZoneViewport from './TvZoneViewport'
+import LiveVoteSpotlight from './LiveVoteSpotlight'
 import TVLog from '../TVLog/TVLog'
 import TvAnnouncementOverlay, {
   type Announcement,
@@ -390,6 +391,8 @@ type TvZoneProps = {
   onPriorityAnnouncementDismiss?: () => void
   onTribunalInvitationChoice?: (choice: 'agree' | 'exit') => void
   externalAnnouncement?: Announcement | null
+  keepVoteSpotlightForVerdict?: boolean
+  voteSpotlightVerdict?: Announcement | null
   onExternalAnnouncementDismiss?: () => void
   /** Compact board occupancy chip shown when the roster header yields space to the board. */
   occupancyChip?: {
@@ -626,7 +629,11 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
     )
   }, [latestEvent, tvVisibleFeed, gameState.phase, gameState.week, isBroadcastRelevant])
   const publicSaveRevealActive = Boolean(props.publicSaveReveal)
-  const voteResultsRevealActive = Boolean(props.voteResultsReveal)
+  const voteResults = props.voteResultsReveal
+  const voteResultsRevealActive = Boolean(voteResults)
+  const voteUsesAudiencePresentation =
+    voteResults?.resultMode === 'public' || Boolean(voteResults?.publicTiebreak)
+  const voteSpotlightAnchor = useRef<HTMLDivElement>(null)
   const [voteResultsAudioDurationMs, setVoteResultsAudioDurationMs] = useState<number | null>(null)
   const democraciaResultsRevealActive = Boolean(props.democraciaResultsReveal)
   const priorityAnnouncement = props.priorityAnnouncement ?? null
@@ -706,7 +713,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
   })
 
   useLayoutEffect(() => {
-    if (!voteResultsRevealActive) return
+    if (!voteUsesAudiencePresentation) return
 
     const updateBackdropMetrics = () => {
       const zone = tvZoneRef.current
@@ -746,7 +753,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
       window.removeEventListener('scroll', handleViewportChange, true)
       observer?.disconnect()
     }
-  }, [voteResultsRevealActive])
+  }, [voteUsesAudiencePresentation])
 
   // A stream beat is a normal queued event. Completing it advances the durable
   // cursor, so route changes and saves cannot skip or restart completed beats.
@@ -1172,6 +1179,10 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
     !voteResultsRevealActive &&
     !democraciaResultsRevealActive &&
     !audiencePreviewRevealActive
+  const focusedVoteVerdict =
+    showInlineAnnouncement && activeAnnouncement === props.voteSpotlightVerdict
+      ? displayedAnnouncement
+      : null
   const ambushCardVisible =
     ambushCardSelected &&
     showInlineAnnouncement &&
@@ -1642,16 +1653,22 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
 
   // Listen for central FAB 'tv:announcement-dismiss' events
   useEffect(() => {
-    const handler = () => handleDismiss()
+    const handler = () => {
+      if (!focusedVoteVerdict) handleDismiss()
+    }
     window.addEventListener('tv:announcement-dismiss', handler)
     return () => window.removeEventListener('tv:announcement-dismiss', handler)
-  }, [handleDismiss])
+  }, [focusedVoteVerdict, handleDismiss])
 
   // The Cupid-break broadcast is deliberately persistent through its full
   // cinematic and TV handoff. Once the player presses Play, clear that one
   // card so the next Safety/shock announcement can take the screen.
   useEffect(() => {
     const handlePlay = (event: Event) => {
+      if (focusedVoteVerdict) {
+        event.preventDefault()
+        return
+      }
       // A full-screen sequence owns Play; don't also consume an older TV card.
       if (props.playOwnedExternally) return
       if (
@@ -1768,6 +1785,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
   }, [
     activeDetoxEventId,
     activeAnnouncement,
+    focusedVoteVerdict,
     ambushCardSelected,
     ambushCardVisible,
     ambushQueuedFirst,
@@ -1962,7 +1980,19 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
   const isCupidOutlinePulse = cupidOutlinePulseActive
   // Mounting the Day 1 → Day 2 weather handoff starts this one-shot CSS pulse.
   const isWeekendElectricPulse = weekendDayTransitionActive
-  const isLiveVoteFocus = voteResultsRevealActive
+  const isLiveVoteFocus = voteUsesAudiencePresentation
+
+  const voteResultsKey = voteResults?.nominees
+    .map(({ nominee, voteCount }) => `${nominee.id}:${voteCount}`)
+    .join('|')
+
+  const voteResultsPresentation = voteResults && {
+    ...voteResults,
+    revealIntervalMs: syncedVoteRevealIntervalMs,
+    postRevealDelayMs: VOTE_RESULTS_POST_REVEAL_MS,
+    countdownMs: VOTE_RESULTS_OUTCOME_MS,
+    variant: 'tv' as const,
+  }
 
   const handleSave = useCallback(async () => {
     if (!canSave || !activeProfileId) return
@@ -2199,6 +2229,7 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
 
       {/* ── Bezel + Viewport ────────────────────────────────────────────────── */}
       <TvZoneViewport
+        bezelRef={voteSpotlightAnchor}
         occupancyChip={showOccupancyChip ? occupancyChip : null}
         className={[
           visualDailyTransitionPhase || depressionShockRainyTv || depressionShockSunnyTv
@@ -2354,32 +2385,37 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
 
         {/* Cupid hands back to the standard faux-TV message stage after OK.
                 Other announcements keep their established title-card overlay. */}
-        {showInlineAnnouncement && activeAnnouncement && !cupidFollowUpVisible && (
-          <TvAnnouncementOverlay
-            key={`${gameState.gameId}-${activeAnnouncementSequenceId || `${activeAnnouncement.key}-${activeAnnouncement.title}`}`}
-            announcement={cupidFollowUpVisible ? cupidFollowUpAnnouncement : displayedAnnouncement!}
-            onInfo={handleInfo}
-            onDismiss={handleDismiss}
-            onTribunalChoice={props.onTribunalInvitationChoice}
-            paused={modalOpen}
-            infoButtonRef={announcementInfoButtonRef}
-            hideTitle={cupidFollowUpVisible}
-            showInfoButton={
-              activeAnnouncement.key !== 'tribunal_invitation' &&
-              (cupidFollowUpVisible || activeAnnouncement.key !== 'cupid_arrow')
-            }
-            // The pair reveal belongs to the avatar storm. Keeping the
-            // follow-up copy short prevents the TV body from colliding
-            // with the roster below it.
-            cupidPairs={cupidFollowUpVisible ? [] : (gameState.cupidArrow?.pairs ?? [])}
-            cupidPlayers={gameState.players}
-            // ShockIntroOverlay already owns the only full-screen
-            // presentation for this sequence. The inline card is the
-            // deliberate faux-TV handoff, so it must never replay the
-            // legacy full-screen prelude after OK.
-            playShockPrelude={false}
-          />
-        )}
+        {showInlineAnnouncement &&
+          activeAnnouncement &&
+          !focusedVoteVerdict &&
+          !cupidFollowUpVisible && (
+            <TvAnnouncementOverlay
+              key={`${gameState.gameId}-${activeAnnouncementSequenceId || `${activeAnnouncement.key}-${activeAnnouncement.title}`}`}
+              announcement={
+                cupidFollowUpVisible ? cupidFollowUpAnnouncement : displayedAnnouncement!
+              }
+              onInfo={handleInfo}
+              onDismiss={handleDismiss}
+              onTribunalChoice={props.onTribunalInvitationChoice}
+              paused={modalOpen}
+              infoButtonRef={announcementInfoButtonRef}
+              hideTitle={cupidFollowUpVisible}
+              showInfoButton={
+                activeAnnouncement.key !== 'tribunal_invitation' &&
+                (cupidFollowUpVisible || activeAnnouncement.key !== 'cupid_arrow')
+              }
+              // The pair reveal belongs to the avatar storm. Keeping the
+              // follow-up copy short prevents the TV body from colliding
+              // with the roster below it.
+              cupidPairs={cupidFollowUpVisible ? [] : (gameState.cupidArrow?.pairs ?? [])}
+              cupidPlayers={gameState.players}
+              // ShockIntroOverlay already owns the only full-screen
+              // presentation for this sequence. The inline card is the
+              // deliberate faux-TV handoff, so it must never replay the
+              // legacy full-screen prelude after OK.
+              playShockPrelude={false}
+            />
+          )}
 
         {cupidFollowUpVisible && (
           <button
@@ -2417,26 +2453,23 @@ export default function TvZone({ onSocialCueHostChange, ...props }: TvZoneProps)
             participants={props.democraciaResultsReveal.participants}
           />
         )}
-        {props.voteResultsReveal && (
-          <AnimatedVoteResultsModal
-            key={props.voteResultsReveal.nominees
-              .map(({ nominee, voteCount }) => `${nominee.id}:${voteCount}`)
-              .join('|')}
-            nominees={props.voteResultsReveal.nominees}
-            resultMode={props.voteResultsReveal.resultMode}
-            evictee={props.voteResultsReveal.evictee}
-            evicteeIds={props.voteResultsReveal.evicteeIds}
-            onTiebreakerRequired={props.voteResultsReveal.onTiebreakerRequired}
-            publicTiebreak={props.voteResultsReveal.publicTiebreak}
-            onPublicTiebreakResolved={props.voteResultsReveal.onPublicTiebreakResolved}
-            onDone={props.voteResultsReveal.onDone}
-            revealIntervalMs={syncedVoteRevealIntervalMs}
-            postRevealDelayMs={VOTE_RESULTS_POST_REVEAL_MS}
-            countdownMs={VOTE_RESULTS_OUTCOME_MS}
-            variant="tv"
-          />
+        {voteUsesAudiencePresentation && voteResultsPresentation && (
+          <AnimatedVoteResultsModal key={voteResultsKey} {...voteResultsPresentation} />
         )}
       </TvZoneViewport>
+      {((voteResultsPresentation && !voteUsesAudiencePresentation) || focusedVoteVerdict) && (
+        <LiveVoteSpotlight
+          anchorRef={voteSpotlightAnchor}
+          result={voteResultsPresentation}
+          resultKey={voteResultsKey}
+          keepForVerdict={props.keepVoteSpotlightForVerdict}
+          verdict={
+            focusedVoteVerdict
+              ? { announcement: focusedVoteVerdict, onDismiss: handleDismiss }
+              : null
+          }
+        />
+      )}
 
       {/* ── Event log (TVLog with duplicate suppression, compact two-line mobile feed) ──── */}
       <TVLog

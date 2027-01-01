@@ -294,9 +294,12 @@ test('Percentage Panic fits the question, all contestants and lock button on tab
   await start.click()
 
   const studio = page.getByRole('region', { name: 'Percentage Panic studio' })
+  const competition = page.getByRole('dialog', { name: 'Percentage Panic minigame' })
   const roster = studio.locator('.pp-roster')
   const lock = studio.getByRole('button', { name: 'Lock guess' })
   await expect(roster.locator('.pp-contestant')).toHaveCount(16)
+  await expect(competition.getByRole('complementary', { name: 'Competition info' })).toHaveCount(0)
+  await expect(competition.getByRole('button', { name: 'View rules' })).toBeVisible()
   await expect(lock).toBeInViewport()
   await expect.poll(() => visibleHitPoint(lock)).not.toBeNull()
   expect(await roster.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
@@ -338,6 +341,25 @@ test('Boxpocalypse keeps the next round reachable on a short tablet', async ({ p
   await clickVisibleCenter(page, nextRound)
   await expect(arena.locator('.boxed-out__round')).toHaveText('ROUND 2 / 10')
   await expect(arena.getByRole('button', { name: /^Box A:/ })).toBeEnabled()
+})
+
+test('Blackjack uses the full arena and keeps its tournament standings', async ({ page }) => {
+  await page.setViewportSize(eeePadViewports[0])
+  await page.goto(
+    './#/minigame-lab?game=blackjackTournament&players=15&skipRules=1&skipCountdown=1&freeze=1'
+  )
+  await closeDebugPanelIfOpen(page)
+  const competition = page.getByRole('dialog', { name: 'Blackjack Tournament minigame' })
+  const standings = competition.getByRole('complementary', { name: 'Tournament standings' })
+  await expect(standings).toBeVisible()
+  await expect(competition.getByRole('complementary', { name: 'Competition info' })).toHaveCount(0)
+  const host = (await competition.boundingBox())!
+  const arena = (await competition.locator('.minigame-host-playing').boundingBox())!
+  expect(arena.width).toBeGreaterThan(host.width * 0.94)
+  await clickVisibleCenter(page, competition.getByRole('button', { name: 'View rules' }))
+  const rules = page.getByRole('dialog', { name: 'Blackjack Tournament rules' })
+  await clickVisibleCenter(page, rules.getByRole('button', { name: 'Return to game' }))
+  await expect(standings).toBeVisible()
 })
 
 test('the required elimination vote stays tappable when rotating the Eee Pad', async ({ page }) => {
@@ -386,6 +408,76 @@ test('the required elimination vote stays tappable when rotating the Eee Pad', a
   }
   await clickVisibleCenter(page, confirm)
   await expect.poll(async () => (await readAppState(page)).game.awaitingHumanVote).toBe(false)
+  const receipt = page.getByRole('region', { name: 'Confirmed decision' })
+  await expect(receipt.getByText('Ballot sealed')).toBeVisible()
+  await expect(receipt.locator('.pa')).toHaveCount(1)
+  await expect
+    .poll(async () => (await receipt.locator('.pa').boundingBox())?.width ?? 0)
+    .toBeGreaterThanOrEqual(42)
+  for (const viewport of [...eeePadViewports, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport)
+    await expect(receipt.getByRole('button', { name: 'Continue ceremony' })).toBeInViewport()
+  }
+})
+
+test('the house vote leaves and returns to the Live Stream across tablet orientations', async ({
+  page,
+}) => {
+  test.setTimeout(60_000)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.setViewportSize(eeePadViewports[0])
+  await page.goto('./')
+  await page.getByRole('navigation', { name: 'Main menu' }).waitFor()
+  await closeDebugPanelIfOpen(page)
+  const moduleBase = new URL('./', page.url()).href
+  await page.evaluate(async (base) => {
+    const { store } = await import(`${base}src/store/store.ts`)
+    const { createInitialGameState, hydrateGame } = await import(`${base}src/store/gameSlice.ts`)
+    const game = createInitialGameState({ seed: 8312 })
+    const nomineeIds = game.players
+      .filter((player: { isUser: boolean }) => !player.isUser)
+      .slice(2, 4)
+      .map((player: { id: string }) => player.id)
+    store.dispatch(
+      hydrateGame({
+        ...game,
+        status: 'active',
+        phase: 'eviction_results',
+        nomineeIds,
+        voteResults: { [nomineeIds[0]]: 4, [nomineeIds[1]]: 2 },
+        voteResultsMode: 'house',
+        pendingEviction: { evicteeId: nomineeIds[0], evictionMessage: 'A Hubmate was eliminated.' },
+      })
+    )
+    window.location.hash = '/game'
+  }, moduleBase)
+
+  const spotlight = page.locator('.live-vote-spotlight')
+  const tally = spotlight.getByRole('status', { name: 'Vote results' })
+  const dock = page.locator('.game-screen-shell .tv-zone__bezel')
+  await expect(spotlight).toHaveAttribute('data-stage', 'focused')
+  await spotlight.evaluate((element) => element.setAttribute('data-tally-seen', 'true'))
+  await expect(tally.locator('.avrm__tv-spotlight-name').first()).toBeVisible()
+  await expect
+    .poll(
+      async () =>
+        ((await tally.boundingBox())?.width ?? 0) - ((await dock.boundingBox())?.width ?? 0)
+    )
+    .toBeGreaterThan(150)
+  await page.setViewportSize(eeePadViewports[1])
+  await expect(tally).toBeInViewport({ ratio: 0.99 })
+  await expect(spotlight.getByText('By a vote of 4 to 2', { exact: true })).toBeVisible({
+    timeout: 15_000,
+  })
+  await expect(spotlight).toHaveAttribute('data-tally-seen', 'true')
+  await expect(spotlight).toHaveAttribute('data-stage', 'focused')
+  await page.waitForFunction(
+    () => document.querySelector('.live-vote-spotlight[data-stage="returning"]') !== null,
+    null,
+    { timeout: 15_000 }
+  )
+  await expect(spotlight).toHaveCount(0)
+  await expect(dock).toBeVisible()
 })
 
 test('the rules handbook places the broadcast and reference side by side on desktop', async ({

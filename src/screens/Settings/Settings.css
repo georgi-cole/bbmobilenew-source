@@ -263,6 +263,23 @@
   min-height: 0;
 }
 
+.settings-row--dropdown {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 48%);
+}
+
+.settings-row--dropdown .settings-select {
+  width: 100%;
+  min-width: 0;
+  justify-self: end;
+}
+
+.settings-row--dropdown .settings-helper-text {
+  grid-column: 1 / -1;
+  margin: 0;
+  line-height: 1.4;
+}
+
 .settings-row__label {
   position: relative;
   z-index: 1;
@@ -449,9 +466,7 @@
     transform 0.15s ease;
 }
 .settings-select:hover {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025)),
-    rgba(35, 35, 46, 0.96);
+  background-color: rgba(35, 35, 46, 0.96);
   transform: translateY(-1px);
 }
 .settings-select:focus {
@@ -1084,6 +1099,6 @@ body.high-contrast {
   }
 
   .app-shell--wide-player .settings-layout-group .settings-select {
-    max-width: min(11.5rem, 48%);
+    max-width: 11.5rem;
   }
 }

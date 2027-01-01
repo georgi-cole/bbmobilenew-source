@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
 import type { StoreProduct } from '../../vip/vipPurchaseService'
 import type { StoreProductDefinition } from '../../vip/vipConfig'
+import { LOCAL_WEB_STORE_SANDBOX } from '../../config/localWebStoreSandbox'
 import StoreProductIcon from './StoreProductIcon'
 import './StoreProductModal.css'
 
@@ -243,7 +244,9 @@ export default function StoreProductModal({
 
               <div className="store-product-modal__purchase-area">
                 <div className="store-product-modal__price">
-                  <span>Permanent unlock</span>
+                  <span>
+                    {LOCAL_WEB_STORE_SANDBOX ? 'Test purchase · No charge' : 'Permanent unlock'}
+                  </span>
                   <strong>{product?.price || 'Price unavailable'}</strong>
                 </div>
                 <StorePurchaseButton

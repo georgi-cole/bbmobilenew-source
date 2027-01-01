@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SurvivalRunsProduct from './SurvivalRunsProduct'
 
@@ -36,7 +37,7 @@ describe('Survival runs store product', () => {
   })
 
   it('sells repeatable recovery credits and never changes into permanent ownership', async () => {
-    render(<SurvivalRunsProduct />)
+    render(<SurvivalRunsProduct />, { wrapper: MemoryRouter })
 
     expect(screen.getByRole('heading', { name: 'Survival runs' })).toBeVisible()
     expect(screen.getByText('€0.99')).toBeVisible()
@@ -53,7 +54,7 @@ describe('Survival runs store product', () => {
 
   it('requires real native pricing before enabling a purchase', () => {
     creditState.billingAvailable = false
-    render(<SurvivalRunsProduct />)
+    render(<SurvivalRunsProduct />, { wrapper: MemoryRouter })
 
     expect(screen.getByText('Price unavailable')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Buy 1 Survival run' })).toBeDisabled()
@@ -67,7 +68,7 @@ describe('Survival runs store product', () => {
         finish = resolve
       })
     )
-    render(<SurvivalRunsProduct />)
+    render(<SurvivalRunsProduct />, { wrapper: MemoryRouter })
 
     const buy = screen.getByRole('button', { name: 'Buy 1 Survival run' })
     fireEvent.click(buy)

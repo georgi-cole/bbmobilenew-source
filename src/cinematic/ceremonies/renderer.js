@@ -330,8 +330,6 @@ function calibrateNominationBlock(root, cast) {
   root.classList.add('nom-calibrated')
   const paired = root.classList.contains('paired-film')
   for (const [index, pod] of [...root.querySelectorAll('.nom-pod')].entries()) {
-    const width = root.classList.contains('nom-three') ? 31 : paired ? 48 : 44
-    pod.style.setProperty('--platform-surface-offset', `${width * (64 / 400)}cqw`)
     for (const person of pod.querySelectorAll('.nom-person')) {
       const actor = Object.values(cast).find((entry) => entry?.id === person.dataset.character)
       const pose = actor.poses.front

@@ -4,6 +4,7 @@ import StoreProductIcon from '../../components/StoreProductModal/StoreProductIco
 import { SURVIVAL_RUN_PRODUCT } from '../../vip/vipConfig'
 import { useSurvivalRuns } from '../../vip/useSurvivalRuns'
 import { ADULT_STORE_PURCHASE_REQUIRED_MESSAGE } from '../../safety/playerSafety'
+import { LOCAL_WEB_STORE_SANDBOX } from '../../config/localWebStoreSandbox'
 
 /** Consumable credits stay separate from permanent and VIP ownership. */
 export default function SurvivalRunsProduct() {
@@ -77,7 +78,11 @@ export default function SurvivalRunsProduct() {
           </button>
         </span>
       </div>
-      <p className="vip-store__survival-runs-note">{SURVIVAL_RUN_PRODUCT.legalNote}</p>
+      <p className="vip-store__survival-runs-note">
+        {LOCAL_WEB_STORE_SANDBOX
+          ? 'Each simulated purchase adds one test recovery. No payment is collected.'
+          : SURVIVAL_RUN_PRODUCT.legalNote}
+      </p>
       {(notice || survivalRuns.error) && (
         <div
           className={

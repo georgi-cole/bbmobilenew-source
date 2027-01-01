@@ -407,68 +407,72 @@ export default function Settings() {
 
       case 'dropdown': {
         const value = item.get(settings)
+        const descriptionId = item.description ? `setting-${item.id}-help` : undefined
         return (
-          <div key={item.id} className="settings-row settings-row--col">
-            <div className="settings-row settings-row--nested">
-              <label className="settings-row__label" htmlFor={`setting-${item.id}`}>
-                {item.label}
-              </label>
-              <select
-                aria-label={item.label}
-                id={`setting-${item.id}`}
-                className="settings-select"
-                value={value}
-                onChange={(event) => {
-                  const option = item.options.find(
-                    (candidate) => candidate.value === event.target.value
-                  )
-                  if (item.id === 'animationMode' && option?.vipOnly && !isVipActive) {
-                    item.onChange(dispatch, event.target.value)
-                    navigate('/store')
-                    return
-                  }
-                  if (
-                    item.id === 'animationMode' &&
-                    event.target.value === 'cinematic' &&
-                    supportsCinematicDownloads() &&
-                    pack.status !== 'ready'
-                  ) {
-                    requestCinematicPack()
-                    return
-                  }
-                  if (item.id === 'animationMode') {
-                    cinematicPackDownloads.choose(
-                      event.target.value === 'cinematic' ? 'cinematic' : 'standard'
-                    )
-                    if (
-                      event.target.value === 'standard' &&
-                      value === 'cinematic' &&
-                      supportsCinematicDownloads() &&
-                      pack.status === 'ready'
-                    ) {
-                      setPackError(null)
-                      setConfirmRemovePack(true)
-                    }
-                  }
+          <div key={item.id} className="settings-row settings-row--dropdown">
+            <label className="settings-row__label" htmlFor={`setting-${item.id}`}>
+              {item.label}
+            </label>
+            <select
+              aria-label={item.label}
+              aria-describedby={descriptionId}
+              id={`setting-${item.id}`}
+              className="settings-select"
+              value={value}
+              onChange={(event) => {
+                const option = item.options.find(
+                  (candidate) => candidate.value === event.target.value
+                )
+                if (item.id === 'animationMode' && option?.vipOnly && !isVipActive) {
                   item.onChange(dispatch, event.target.value)
-                }}
-              >
-                {item.options.map((option) => (
-                  <option
-                    key={option.value}
-                    value={option.value}
-                    disabled={option.value === 'adult' && realityAgeEligibility !== 'adult'}
-                  >
-                    {option.label}
-                    {option.vipOnly ? ` · ${t('common.vip')}` : ''}
-                    {option.value === 'adult' && realityAgeEligibility !== 'adult'
-                      ? ` · ${t('settings.requiresAdult')}`
-                      : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {item.description && <p className="settings-helper-text">{item.description}</p>}
+                  navigate('/store')
+                  return
+                }
+                if (
+                  item.id === 'animationMode' &&
+                  event.target.value === 'cinematic' &&
+                  supportsCinematicDownloads() &&
+                  pack.status !== 'ready'
+                ) {
+                  requestCinematicPack()
+                  return
+                }
+                if (item.id === 'animationMode') {
+                  cinematicPackDownloads.choose(
+                    event.target.value === 'cinematic' ? 'cinematic' : 'standard'
+                  )
+                  if (
+                    event.target.value === 'standard' &&
+                    value === 'cinematic' &&
+                    supportsCinematicDownloads() &&
+                    pack.status === 'ready'
+                  ) {
+                    setPackError(null)
+                    setConfirmRemovePack(true)
+                  }
+                }
+                item.onChange(dispatch, event.target.value)
+              }}
+            >
+              {item.options.map((option) => (
+                <option
+                  key={option.value}
+                  value={option.value}
+                  disabled={option.value === 'adult' && realityAgeEligibility !== 'adult'}
+                >
+                  {option.label}
+                  {option.vipOnly ? ` · ${t('common.vip')}` : ''}
+                  {option.value === 'adult' && realityAgeEligibility !== 'adult'
+                    ? ` · ${t('settings.requiresAdult')}`
+                    : ''}
+                </option>
+              ))}
+            </select>
+            {item.description && (
+              <p id={descriptionId} className="settings-helper-text">
+                {item.description}
+              </p>
+            )}
           </div>
         )
       }

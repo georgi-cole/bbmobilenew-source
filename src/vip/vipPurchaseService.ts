@@ -15,11 +15,19 @@ import {
 import {
   createEmptyStoreEntitlements,
   loadCachedVipEntitlement,
+  saveLocalWebStoreEntitlement,
   type StoreEntitlements,
 } from './vipStorage'
-import { getVipBillingProductId, isVipBillingProductId } from './vipUpgrade'
+import {
+  getVipBillingProductId,
+  isVipBillingProductId,
+  resolveVipUpgradeOffer,
+  VIP_BASE_PRICE_CENTS,
+  VIP_STANDALONE_NOMINAL_PRICE_CENTS,
+} from './vipUpgrade'
 import { TEMPORARY_STORE_UNLOCKS_ENABLED } from './effectiveEntitlements'
 import { IS_MOBILE_DEV_BUILD } from '../config/buildTarget'
+import { LOCAL_WEB_STORE_SANDBOX } from '../config/localWebStoreSandbox'
 import { configureNativePurchaseLifecycle } from './nativePurchaseLifecycle'
 import { withNativeBilling } from './nativeBillingQueue'
 
@@ -37,6 +45,29 @@ export interface VipStoreSnapshot {
   entitlements: StoreEntitlements
   products: Partial<Record<StoreProductKey, StoreProduct>>
   verifiedAt: string | null
+}
+
+function loadLocalWebStoreSnapshot(): VipStoreSnapshot {
+  const { isActive, entitlements, lastVerifiedAt } = loadCachedVipEntitlement()
+  const upgrade = resolveVipUpgradeOffer(entitlements)
+  const formatPrice = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' })
+  const products: Partial<Record<StoreProductKey, StoreProduct>> = {}
+  for (const definition of STORE_PRODUCT_CATALOG) {
+    if (!definition.availableInRelease) continue
+    const { key, title, description } = definition
+    const priceCents =
+      key === 'vip'
+        ? (upgrade?.tier.priceCents ?? VIP_BASE_PRICE_CENTS)
+        : VIP_STANDALONE_NOMINAL_PRICE_CENTS[key]
+    products[key] = {
+      key,
+      title,
+      description,
+      productId: key === 'vip' ? getVipBillingProductId(entitlements) : definition.productId,
+      price: priceCents == null ? 'Test price' : formatPrice.format(priceCents / 100),
+    }
+  }
+  return { billingAvailable: true, isActive, entitlements, products, verifiedAt: lastVerifiedAt }
 }
 
 function toStoreProduct(
@@ -240,6 +271,7 @@ async function finishUnfinishedPermanentPurchases(): Promise<void> {
 export async function loadVipStoreSnapshot(options?: {
   restore?: boolean
 }): Promise<VipStoreSnapshot> {
+  if (LOCAL_WEB_STORE_SANDBOX) return loadLocalWebStoreSnapshot()
   const verifiedAt = new Date().toISOString()
 
   // A locally installed mobile-dev build deliberately does not contact StoreKit
@@ -303,6 +335,19 @@ export async function loadVipStoreSnapshot(options?: {
 }
 
 export async function purchaseStoreProduct(productKey: StoreProductKey): Promise<VipStoreSnapshot> {
+  if (LOCAL_WEB_STORE_SANDBOX) {
+    const definition = getStoreProductDefinition(productKey)
+    if (!definition.availableInRelease) throw new Error('This product is unavailable.')
+    const owned = loadCachedVipEntitlement()
+    if (owned.isActive || (definition.entitlement && owned.entitlements[definition.entitlement])) {
+      return loadLocalWebStoreSnapshot()
+    }
+    if (definition.entitlement) owned.entitlements[definition.entitlement] = true
+    else owned.isActive = true
+    owned.lastVerifiedAt = new Date().toISOString()
+    saveLocalWebStoreEntitlement(owned)
+    return loadLocalWebStoreSnapshot()
+  }
   if (IS_MOBILE_DEV_BUILD) {
     throw new Error('Purchases are disabled in the mobile developer build.')
   }

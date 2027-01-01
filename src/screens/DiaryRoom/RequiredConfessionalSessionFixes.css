@@ -43,13 +43,7 @@
 
 @media (min-width: 600px) {
   .required-confessional[data-decision-type='eviction_vote'] .rcd-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 820px) {
-  .required-confessional[data-decision-type='eviction_vote'] .rcd-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   }
 }
 
